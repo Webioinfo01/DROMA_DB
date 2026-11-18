@@ -9,7 +9,7 @@
 
 ```
 Input/
-├── droma.sqlite            1.9G  预训练+微调主库（GDSC2 细胞系 + 全部类器官/PDX 药敏与组学）
+├── droma.sqlite            2.5G  预训练+微调主库（GDSC2 细胞系 + 全部类器官/PDX 药敏与组学 + CMP_mRNA）
 ├── ctrdb.sqlite            350M  验证：46 张队列表（表达）；响应标注在 droma 的 sample_anno
 ├── raw/                     20G  验证原始数据（下载即得，不再变动）
 │   ├── TCGA_raw/                 10 项目 5,054 个 GDC STAR counts TSV
@@ -80,11 +80,15 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
 
 见 `others/CMP/README.md`。
 
-- 规模：宽矩阵 **41,145 基因 × 1,898 模型**（1,641 细胞系 + 255 HCMI 类器官；
+- 规模：宽矩阵 **41,145 基因 × 1,898 模型**（1,643 细胞系 + 255 HCMI 类器官；
   Broad 1,203 + Sanger 695），版本 `rnaseq_merged_20260323`。
 - ⚠️ **单位已是 log2(TPM+1)**（全矩阵 max=18.4，ACTB≈11.9）——禁止再 log。
 - 命名对齐按 **Cellosaurus CVCL**（CMP `RRID` ↔ `sample_anno.HarmonizedIdentifier`），
-  **1,366/1,898 可对齐**；未对齐 532 = 255 类器官 + 277 条 droma 无药响的细胞系。
+  v2 对齐 **1,572/1,643 细胞系（95.7%）**；未对齐 71 细胞系 + 255 类器官。
+  规则与拒绝案例见 `others/CMP/README.md`。
+- **2026-11-18 已入库为 `CMP_mRNA`**（40,897 基因 × 1,898 模型，列名=droma SampleID），
+  `sample_anno` 增 1,898 行 `ProjectID='CMP'`，`projects` 增 CMP 行；构建脚本
+  `scripts/build_cmp_mrna.py`，变更日志 `others/CMP/cmp_mrna_change_log.csv`。
 - ⚠️ Broad/Sanger 内部差异小（逐基因中位差 -0.004，r=0.99）可整体 pool；
   但 **CMP 与 `GDSC_mRNA` 有系统偏移（r≈0.81，中位差 ~0.8）**，禁止混入同一预训练矩阵。
 - 定位：现行主线用 Broad×PRISM 训练，Sanger×GDSC2 作主留出面板；
