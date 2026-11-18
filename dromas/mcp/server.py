@@ -100,12 +100,50 @@ def list_projects() -> list[TextContent]:
             "dataset_type": item["dataset_type"],
             "samples": item["sample_count"],
             "drugs": item["drug_count"],
+            "analyzable": item["analyzable"],
             "metrics": item["metrics"],
             "feature_types": item["feature_types"],
+            "subsets": item["subsets"],
         }
         for item in data["projects"]
     ]
     return [_text({"n": data["n"], "projects": compact})]
+
+
+@mcp.tool
+def list_metrics(project: str) -> list[TextContent]:
+    """Describe the drug sensitivity metrics available in one project.
+
+    Each metric entry carries its label, unit, direction and the table it is
+    read from. Both metrics are lower = more sensitive.
+
+    Args:
+        project: project name, e.g. "CCLE" (see list_projects).
+    """
+    data = _get("/api/metrics", {"project": project})
+    return [_text(data)]
+
+
+@mcp.tool
+def list_tumor_types(project: str) -> list[TextContent]:
+    """List tumor types annotated in one project (for the tumor_type filter).
+
+    Args:
+        project: project name, e.g. "CCLE" (see list_projects).
+    """
+    data = _get("/api/tumor_types", {"project": project})
+    return [_text(data)]
+
+
+@mcp.tool
+def list_clinical_options() -> list[TextContent]:
+    """List the drugs and tumor types available in the CTRDB clinical layer.
+
+    These are the valid values for the `drug` and `tumor_type` arguments of
+    clinical_validate. Counts are annotated samples per value.
+    """
+    data = _get("/api/clinical_options")
+    return [_text(data)]
 
 
 @mcp.tool
@@ -114,6 +152,7 @@ def list_features(
     feature_type: str = "mRNA",
     query: str | None = None,
     limit: int = 50,
+    subset: str | None = None,
 ) -> list[TextContent]:
     """Search feature ids (genes, proteins, drugs) of one project.
 
@@ -123,16 +162,18 @@ def list_features(
             "mutation_gene", "mutation_site", "fusion" or "drug".
         query: optional case-insensitive substring filter, e.g. "TP53".
         limit: maximum number of ids to return.
+        subset: for project "CMP" only, one of "broad_cellline",
+            "sanger_cellline", "sanger_pdo" (see list_projects -> subsets).
     """
-    data = _get(
-        "/api/features",
-        {
-            "project": project,
-            "type": feature_type,
-            "q": query or "",
-            "limit": limit,
-        },
-    )
+    params: dict[str, Any] = {
+        "project": project,
+        "type": feature_type,
+        "q": query or "",
+        "limit": limit,
+    }
+    if subset is not None:
+        params["subset"] = subset
+    data = _get("/api/features", params)
     return [_text(data)]
 
 

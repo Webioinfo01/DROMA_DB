@@ -13,6 +13,31 @@ API, the browser page and the MCP adapter are transport shells, so a number
 shown in the web UI and the same number returned to an MCP client cannot
 diverge.
 
+## Three interfaces, one engine
+
+Each interface is tuned for its audience but exposes the same capability set,
+so nothing is web-only or MCP-only:
+
+| Capability | Web (interactive) | R (programmers) | HTTP | MCP (AI clients) |
+|---|---|---|---|---|
+| Inventory: projects, metrics, feature types, CMP subsets | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
+| Search genes / drugs / features | suggestion dropdowns | `dromas_api_features()` | `GET /api/features` (supports `subset=`) | `list_features` |
+| Tumor types per project | Tumor type dropdown | `dromas_api_tumor_types()` | `GET /api/tumor_types` | `list_tumor_types` |
+| Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
+| E: one drug x one feature + scatter/forest figures | Pair analysis tab | `analyzeDrugOmicPair()` + `plotCorrelation()` / `createForestPlot()` | `POST /api/pair` | `drug_omic_pair` |
+| F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
+| G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
+
+Conventions shared by all three: drug metrics are `auc` (default) and
+`log10_ic50`, both **lower = more sensitive**; every analysis returns
+`{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
+
+For the web audience the page is a self-contained `inst/web/index.html`
+(dropdowns are pre-populated from the discovery endpoints). For programmers,
+`?DROMAS` on any exported function shows the arguments. For AI clients, each
+MCP tool docstring lists valid values and the discovery tools return them with
+counts.
+
 ## Layout
 
 ```

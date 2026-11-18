@@ -34,6 +34,9 @@ async def main() -> None:
         tools = {tool.name for tool in await client.list_tools()}
         expected = {
             "list_projects",
+            "list_metrics",
+            "list_tumor_types",
+            "list_clinical_options",
             "list_features",
             "drug_omic_pair",
             "batch_screen",
@@ -41,8 +44,35 @@ async def main() -> None:
         }
         assert expected <= tools, tools
 
+        metrics = _json_block(await client.call_tool("list_metrics",
+                                                     {"project": "CCLE"}))
+        assert {m["name"] for m in metrics["metrics"]} == {"auc", "log10_ic50"}
+        assert all("lower" in m["direction"].lower() for m in metrics["metrics"])
+
         projects = _json_block(await client.call_tool("list_projects", {}))
         assert projects["n"] >= 20
+        cmp_row = next(p for p in projects["projects"] if p["project"] == "CMP")
+        assert not cmp_row["analyzable"]
+        assert {s["subset"] for s in cmp_row["subsets"]} == {
+            "broad_cellline",
+            "sanger_cellline",
+            "sanger_pdo",
+        }
+
+        tumors = _json_block(await client.call_tool("list_tumor_types",
+                                                    {"project": "CCLE"}))
+        assert any(t["tumor_type"] == "breast cancer" for t in tumors["tumor_types"])
+
+        clinical_opts = _json_block(await client.call_tool("list_clinical_options", {}))
+        assert any(d["value"] == "Paclitaxel" for d in clinical_opts["drugs"])
+        assert any(t["value"] == "breast cancer" for t in clinical_opts["tumor_types"])
+
+        cmp_features = _json_block(await client.call_tool(
+            "list_features",
+            {"project": "CMP", "query": "TP53", "limit": 5,
+             "subset": "sanger_pdo"},
+        ))
+        assert cmp_features["table"] == "cmp_mrna_sanger_pdo"
 
         pair = await client.call_tool(
             "drug_omic_pair",
@@ -78,7 +108,7 @@ async def main() -> None:
         assert abs(clinical_data["roc_auc"] - 0.669) < 0.01
         assert _count_images(clinical) == 2
 
-    print("MCP smoke test passed: 5 tools, pair/batch/clinical return data + images")
+    print("MCP smoke test passed: 8 tools, discovery + pair/batch/clinical with images")
 
 
 if __name__ == "__main__":
