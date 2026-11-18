@@ -221,11 +221,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   border-inline-start: 1px solid var(--line);
 }
 .coverage-stats dt { color: var(--muted); font-size: 0.94rem; line-height: 1.3; }
-.coverage-detail {
-  grid-column: 2;
-  color: var(--muted);
-  font-size: 0.93rem;
-}
 .coverage-stats dd {
   margin: 0;
   color: var(--accent);
@@ -428,7 +423,6 @@ td:first-child { font-weight: 600; }
   .hero-figure { width: min(100%, 560px); }
   .coverage, .workflows { grid-template-columns: 1fr; }
   .coverage-stats div:first-child { padding-inline-start: 0; border: 0; }
-  .coverage-detail { grid-column: 1; }
   .workflows { gap: 10px; }
   .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

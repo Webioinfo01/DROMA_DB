@@ -150,15 +150,10 @@ function loadClinicalOptions() {
 function renderCoverage(coverage) {
   el("count-samples").textContent = fmt(coverage.n_samples);
   el("count-drugs").textContent = fmt(coverage.n_drugs);
-  el("count-response-samples").textContent = fmt(coverage.n_response_samples);
   el("count-datasets").textContent = fmt(coverage.n_datasets);
-  el("coverage-detail").textContent =
-    `${fmt(coverage.n_response_datasets)} preclinical response datasets · ` +
-    `${fmt(coverage.n_omics_types)} omics feature types · ` +
-    `${fmt(coverage.n_metrics)} drug sensitivity metrics`;
+  el("count-omics-types").textContent = fmt(coverage.n_omics_types);
   el("coverage-status").hidden = true;
   el("coverage-stats").hidden = false;
-  el("coverage-detail").hidden = false;
 }
 
 function renderDatasets() {
