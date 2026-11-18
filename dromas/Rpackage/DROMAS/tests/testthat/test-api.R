@@ -1,0 +1,122 @@
+test_that("dromas_api_projects() lists projects with metrics and feature types", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_projects(con)
+  expect_identical(res$status, "ok")
+  expect_gte(res$n, 20L)
+  cc <- Filter(function(p) p$project_name == "CCLE", res$projects)[[1]]
+  expect_identical(cc$dataset_type, "CellLine")
+  expect_true("mRNA" %in% unlist(cc$feature_types))
+  expect_identical(unlist(cc$metrics), c("auc", "log10_ic50"))
+})
+
+test_that("dromas_api_metrics() describes direction and unit", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_metrics(con, "CCLE")
+  expect_identical(res$status, "ok")
+  expect_length(res$metrics, 2L)
+  expect_identical(res$metrics[[1]]$name, "auc")
+  expect_identical(res$metrics[[1]]$direction, "lower_is_more_sensitive")
+  expect_identical(res$metrics[[2]]$name, "log10_ic50")
+  expect_identical(res$metrics[[2]]$unit, "log10(\u00b5M)")
+  expect_identical(res$metrics[[2]]$table, "CCLE_drug_ic50_log10")
+})
+
+test_that("dromas_api_features() searches genes and drugs", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  genes <- dromas_api_features(con, "CCLE", "mRNA", query = "TP53", limit = 5)
+  expect_identical(genes$table, "CCLE_mRNA")
+  expect_true("TP53" %in% unlist(genes$features))
+
+  drugs <- dromas_api_features(con, "CCLE", "drug", query = "Pacli")
+  expect_true("Paclitaxel" %in% unlist(drugs$features))
+})
+
+test_that("dromas_api_pair() returns data, meta and figures", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_pair(con, list(
+    project = "CCLE", drug = "Paclitaxel", feature = "CACNA1H"
+  ))
+  expect_identical(res$status, "ok")
+  expect_identical(res$feature, "CACNA1H")
+  expect_identical(nrow(res$data), 1L)
+  expect_gt(nchar(res$plots$scatter), 1000)
+  expect_null(res$plots$forest)
+
+  multi <- dromas_api_pair(con, list(
+    project = c("CCLE", "GDSC2"), drug = "Paclitaxel", feature = "CACNA1H"
+  ))
+  expect_identical(nrow(multi$data), 2L)
+  expect_false(is.null(multi$plots$forest))
+})
+
+test_that("dromas_api_pair() validates required parameters", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  expect_error(dromas_api_pair(con, list(project = "CCLE")),
+               "required")
+  expect_error(dromas_api_pair(con, list(drug = "Paclitaxel")),
+               "required")
+})
+
+test_that("dromas_api_batch() caps rows and returns a volcano plot", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_batch(con, list(
+    project = "CCLE", drug = "Paclitaxel",
+    max_features = 150, top_n = 20
+  ))
+  expect_identical(res$status, "ok")
+  expect_lte(res$n_features, 150L)
+  expect_lte(nrow(res$data), 20L)
+  expect_gt(res$n_significant, 0L)
+  expect_gt(nchar(res$plots$volcano), 1000)
+})
+
+test_that("dromas_api_clinical() returns ROC and box plots", {
+  skip_if_no_db()
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  res <- dromas_api_clinical(con, ctrdb, list(
+    drug = "Paclitaxel", feature = "CACNA1H",
+    tumor_type = "breast cancer"
+  ))
+  expect_identical(res$status, "ok")
+  expect_lt(abs(res$roc_auc - 0.669), 0.01)
+  expect_gt(nchar(res$plots$roc), 1000)
+  expect_gt(nchar(res$plots$box), 1000)
+})
+
+test_that("dromas_api_health() reports database facts", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_health(con, dromas_test_db())
+  expect_identical(res$status, "ok")
+  expect_gt(res$n_tables, 90L)
+  expect_gt(res$n_projects, 20L)
+  expect_identical(res$n_projects_auc, 17L)
+  expect_identical(res$n_projects_log10_ic50, 9L)
+})

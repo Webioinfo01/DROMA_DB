@@ -1,0 +1,131 @@
+# DROMAS plumber API
+#
+# One compute service for both the web page and the MCP adapter. The file is
+# also importable: sourcing it returns a `plumber` router and only starts the
+# server when run as a script.
+#
+# Environment:
+#   DROMAS_DB    path to droma.sqlite (default: Input/droma.sqlite or the
+#                package snapshot)
+#   DROMAS_CTRDB path to ctrdb.sqlite
+#   DROMAS_PORT  listen port (default 8000)
+
+suppressPackageStartupMessages({
+  library(DROMAS)
+  library(plumber)
+})
+
+.find_default_db <- function() {
+  env <- Sys.getenv("DROMAS_DB", unset = "")
+  if (nzchar(env)) return(env)
+  candidates <- c(
+    file.path(getwd(), "Input", "droma.sqlite"),
+    file.path(getwd(), "..", "Input", "droma.sqlite"),
+    file.path(getwd(), "..", "..", "Input", "droma.sqlite")
+  )
+  hit <- candidates[file.exists(candidates)]
+  if (length(hit) > 0L) return(normalizePath(hit[[1]]))
+  stop("DROMAS_DB is not set and Input/droma.sqlite was not found")
+}
+
+.find_default_ctrdb <- function(db_path) {
+  env <- Sys.getenv("DROMAS_CTRDB", unset = "")
+  if (nzchar(env)) return(env)
+  candidate <- file.path(dirname(db_path), "ctrdb.sqlite")
+  if (file.exists(candidate)) candidate else ""
+}
+
+.db_path <- .find_default_db()
+.ctrdb_path <- .find_default_ctrdb(.db_path)
+con <- dromas_connect(.db_path)
+ctrdb <- if (nzchar(.ctrdb_path) && file.exists(.ctrdb_path)) {
+  dromas_connect(.ctrdb_path)
+} else {
+  NULL
+}
+
+.handle <- function(res, expr) {
+  tryCatch(
+    expr,
+    error = function(e) {
+      res$status <- 400L
+      list(status = "error", message = conditionMessage(e))
+    }
+  )
+}
+
+.require_ctrdb <- function() {
+  if (is.null(ctrdb)) {
+    stop("CTRDB is not configured (set DROMAS_CTRDB)", call. = FALSE)
+  }
+  ctrdb
+}
+
+# JSON with scalars unboxed and full numeric precision (p-values matter)
+.serializer <- function() {
+  function(val, req, res, errorHandler) {
+    tryCatch({
+      json <- jsonlite::toJSON(val, auto_unbox = TRUE, null = "null",
+                               na = "null", digits = NA)
+      res$setHeader("Content-Type", "application/json; charset=utf-8")
+      res$body <- json
+      res
+    }, error = function(e) errorHandler(res, e))
+  }
+}
+
+pr <- plumber::pr()
+pr <- plumber::pr_set_serializer(pr, .serializer())
+
+pr <- plumber::pr_get(pr, "/api/health", function(res) {
+  .handle(res, dromas_api_health(con, .db_path))
+})
+
+pr <- plumber::pr_get(pr, "/api/projects", function(res) {
+  .handle(res, dromas_api_projects(con))
+})
+
+pr <- plumber::pr_get(pr, "/api/metrics", function(res, project = "CCLE") {
+  .handle(res, dromas_api_metrics(con, project))
+})
+
+pr <- plumber::pr_get(pr, "/api/features",
+                      function(res, project, type = "mRNA",
+                               metric = "auc", q = NULL, limit = 1000) {
+  .handle(res, dromas_api_features(
+    con, project, type = type, metric = metric, query = q,
+    limit = as.integer(limit)
+  ))
+})
+
+pr <- plumber::pr_post(pr, "/api/pair", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_pair(con, params)
+  })
+})
+
+pr <- plumber::pr_post(pr, "/api/batch", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_batch(con, params)
+  })
+})
+
+pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
+  .handle(res, {
+    ctrdb_con <- .require_ctrdb()
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_clinical(con, ctrdb_con, params)
+  })
+})
+
+web_dir <- system.file("web", package = "DROMAS")
+if (nzchar(web_dir) && dir.exists(web_dir)) {
+  pr <- plumber::pr_static(pr, "/", web_dir)
+}
+
+if (sys.nframe() == 0L) {
+  port <- as.integer(Sys.getenv("DROMAS_PORT", unset = "8000"))
+  plumber::pr_run(pr, host = "0.0.0.0", port = port)
+}

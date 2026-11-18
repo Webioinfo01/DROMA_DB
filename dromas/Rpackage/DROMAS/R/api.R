@@ -1,0 +1,293 @@
+# R/api.R — pure request handlers shared by the plumber service
+#
+# Keeping the handlers free of plumber objects makes them unit-testable and
+# keeps `inst/api/plumber.R` a thin routing layer. Every handler takes plain
+# lists (as decoded from JSON) and returns a JSON-serialisable list.
+
+#' Read a parameter with a default
+#' @noRd
+.dromas_param <- function(params, name, default = NULL) {
+  value <- params[[name]]
+  if (is.null(value) || (length(value) == 1L && is.na(value))) default else value
+}
+
+#' Coerce to a single string
+#' @noRd
+.dromas_param_chr <- function(params, name, default = NULL) {
+  value <- .dromas_param(params, name, default)
+  if (is.null(value)) return(NULL)
+  as.character(value)[[1]]
+}
+
+#' Coerce to a single number
+#' @noRd
+.dromas_param_num <- function(params, name, default) {
+  value <- .dromas_param(params, name, default)
+  as.numeric(value)[[1]]
+}
+
+#' Coerce to a single integer, preserving NULL
+#' @noRd
+.dromas_param_int <- function(params, name, default = NULL) {
+  value <- .dromas_param(params, name, default)
+  if (is.null(value)) return(NULL)
+  as.integer(value)[[1]]
+}
+
+#' Coerce to a logical flag
+#' @noRd
+.dromas_param_lgl <- function(params, name, default) {
+  value <- .dromas_param(params, name, default)
+  isTRUE(as.logical(value)[[1]])
+}
+
+#' Project, metric and feature-type inventory for the web UI
+#'
+#' @param con A read-only DROMAS connection.
+#' @return A list with `projects`, each carrying its available metrics and
+#'   omics feature types.
+#' @export
+dromas_api_projects <- function(con) {
+  projects <- dromas_project_info(con)
+  rows <- lapply(seq_len(nrow(projects)), function(i) {
+    p <- projects$project_name[[i]]
+    metrics <- tryCatch(dromas_available_metrics(con, p),
+                        error = function(e) character(0))
+    list(
+      project_name = p,
+      dataset_type = projects$dataset_type[[i]],
+      data_types = projects$data_types[[i]],
+      sample_count = projects$sample_count[[i]],
+      drug_count = projects$drug_count[[i]],
+      metrics = as.list(metrics),
+      feature_types = as.list(.dromas_available_feature_types(con, p))
+    )
+  })
+  list(status = "ok", n = length(rows), projects = rows)
+}
+
+#' Metric metadata for one project
+#'
+#' @param con A read-only DROMAS connection.
+#' @param project Project name.
+#' @return A list with `project` and `metrics` (each with label, unit,
+#'   direction, description and table name).
+#' @export
+dromas_api_metrics <- function(con, project) {
+  available <- dromas_available_metrics(con, project)
+  metrics <- lapply(available, function(metric) {
+    info <- dromas_metric_info(metric)
+    info$table <- dromas_resolve_table(con, project, "drug", metric)
+    info
+  })
+  list(status = "ok", project = project, metrics = metrics)
+}
+
+#' Search feature ids of one table
+#'
+#' @param con A read-only DROMAS connection.
+#' @param project Project name.
+#' @param type Feature type (`"mRNA"`, `"cnv"`, ..., or `"drug"`).
+#' @param metric Drug metric when `type = "drug"`.
+#' @param query Optional case-insensitive substring filter.
+#' @param limit Maximum number of ids.
+#' @return A list with `features` (character vector) and `n`.
+#' @export
+dromas_api_features <- function(con, project, type = "mRNA",
+                                metric = "auc", query = NULL,
+                                limit = 1000L) {
+  table <- dromas_matrix_table(con, project, type, metric = metric)
+  sql <- sprintf("SELECT feature_id FROM %s",
+                 as.character(DBI::dbQuoteIdentifier(con, table)))
+  params <- list()
+  if (!is.null(query) && nzchar(query)) {
+    sql <- paste0(sql, " WHERE lower(feature_id) LIKE ?")
+    params <- list(paste0("%", tolower(query), "%"))
+  }
+  sql <- paste0(sql, " ORDER BY feature_id LIMIT ?")
+  params <- c(params, list(as.integer(limit)))
+  ids <- DBI::dbGetQuery(con, sql, params = params)$feature_id
+  list(status = "ok", project = project, type = type, table = table,
+       n = length(ids), features = as.list(ids))
+}
+
+#' POST /api/pair handler
+#'
+#' @param con A read-only DROMAS connection.
+#' @param params Decoded JSON body with `project` (string or vector), `drug`,
+#'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
+#'   `censor_filter`, `tumor_type`.
+#' @return A list with `data`, `meta`, `merged` and `plots` (base64 PNGs).
+#' @export
+dromas_api_pair <- function(con, params) {
+  project <- .dromas_param(params, "project")
+  drug <- .dromas_param_chr(params, "drug")
+  feature <- .dromas_param_chr(params, "feature")
+  if (is.null(project) || length(project) == 0L) {
+    stop("'project' is required", call. = FALSE)
+  }
+  if (is.null(drug) || is.null(feature)) {
+    stop("'drug' and 'feature' are required", call. = FALSE)
+  }
+
+  res <- analyzeDrugOmicPair(
+    con,
+    project = as.character(project),
+    feature = feature,
+    drug = drug,
+    feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
+    metric = .dromas_param_chr(params, "metric", "auc"),
+    zscore = .dromas_param_lgl(params, "zscore", TRUE),
+    min_samples = .dromas_param_num(params, "min_samples", 3L),
+    censor_filter = .dromas_param_chr(params, "censor_filter", "all"),
+    tumor_type = .dromas_param(params, "tumor_type", "all")
+  )
+
+  scatter_plot <- if (length(res$pairs) > 1L) {
+    plotMultipleCorrelations(
+      res$pairs,
+      x_label = paste0(feature, " (", res$feature_type, ")"),
+      y_label = paste0("Drug response (", res$metric, ")")
+    )
+  } else {
+    plotCorrelation(
+      res$pairs[[1]],
+      x_label = if (isTRUE(.dromas_param_lgl(params, "zscore", TRUE))) {
+        paste0(feature, " expression (z-score)")
+      } else {
+        paste0(feature, " expression")
+      },
+      y_label = paste0("Drug response (", res$metric, ")"),
+      title = paste(feature, "vs", drug)
+    )
+  }
+
+  if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
+    res$meta <- as.list(res$meta[1, ])
+  }
+  if (is.data.frame(res$merged) && nrow(res$merged) == 1L) {
+    res$merged <- as.list(res$merged[1, ])
+  }
+
+  res$plots <- list(
+    scatter = dromas_to_png_base64(scatter_plot),
+    forest = if (nrow(res$data) > 1L) {
+      dromas_to_png_base64(createForestPlot(res))
+    } else {
+      NULL
+    }
+  )
+  res$status <- "ok"
+  res
+}
+
+#' POST /api/batch handler
+#'
+#' @param con A read-only DROMAS connection.
+#' @param params Decoded JSON body with `project`, `drug`, `feature_type`,
+#'   `metric`, `p_threshold`, `effect_threshold`, `max_features`, `top_n`.
+#' @return A list with `data` (top hits), `meta` (counts) and `plots`
+#'   (volcano PNG).
+#' @export
+dromas_api_batch <- function(con, params) {
+  project <- .dromas_param_chr(params, "project")
+  drug <- .dromas_param_chr(params, "drug")
+  if (is.null(project) || is.null(drug)) {
+    stop("'project' and 'drug' are required", call. = FALSE)
+  }
+  p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
+  effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
+
+  res <- batchFindSignificantFeatures(
+    con,
+    project = project,
+    drug = drug,
+    feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
+    metric = .dromas_param_chr(params, "metric", "auc"),
+    min_samples = .dromas_param_num(params, "min_samples", 3L),
+    p_threshold = p_threshold,
+    effect_threshold = effect_threshold,
+    adjust_method = .dromas_param_chr(params, "adjust_method", "BH"),
+    max_features = .dromas_param_int(params, "max_features", NULL),
+    censor_filter = .dromas_param_chr(params, "censor_filter", "all")
+  )
+
+  top_n <- .dromas_param_int(params, "top_n", 500L)
+  volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
+                             effect_threshold = effect_threshold)
+
+  list(
+    status = "ok",
+    project = project,
+    drug = drug,
+    feature_type = res$feature_type,
+    metric = res$metric,
+    metric_info = res$metric_info,
+    n_features = nrow(res$data),
+    n_significant = nrow(res$significant),
+    data = utils::head(res$data, top_n),
+    plots = list(volcano = dromas_to_png_base64(volcano, width = 7,
+                                                height = 5))
+  )
+}
+
+#' POST /api/clinical handler
+#'
+#' @param con A read-only DROMAS connection.
+#' @param ctrdb A read-only connection to `ctrdb.sqlite`.
+#' @param params Decoded JSON body with `drug`, `feature`, `tumor_type`,
+#'   `data_type`, `normalization`.
+#' @return A list with `data`, `meta`, `roc_auc` and `plots` (ROC + boxplot).
+#' @export
+dromas_api_clinical <- function(con, ctrdb, params) {
+  drug <- .dromas_param_chr(params, "drug")
+  feature <- .dromas_param_chr(params, "feature")
+  if (is.null(drug) || is.null(feature)) {
+    stop("'drug' and 'feature' are required", call. = FALSE)
+  }
+
+  res <- analyzeClinicalDrugResponse(
+    con, ctrdb,
+    drug = drug,
+    feature = feature,
+    tumor_type = .dromas_param(params, "tumor_type", "all"),
+    data_type = .dromas_param(params, "data_type", "all"),
+    normalization = .dromas_param_chr(params, "normalization", "none")
+  )
+
+  if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
+    res$meta <- as.list(res$meta[1, ])
+  }
+
+  res$plots <- list(
+    roc = dromas_to_png_base64(plotClinicalDrugResponseRoc(res)),
+    box = dromas_to_png_base64(plotGroupComparison(
+      res, title = paste(feature, "vs", drug)
+    ))
+  )
+  res$status <- "ok"
+  res
+}
+
+#' GET /api/health handler
+#'
+#' @param con A read-only DROMAS connection.
+#' @param db_path Path of the database behind `con` (for reporting only).
+#' @return Runtime status, table count and metric coverage.
+#' @export
+dromas_api_health <- function(con, db_path = NULL) {
+  tables <- .dromas_table_names(con)
+  projects <- dromas_project_info(con)
+  with_auc <- sum(grepl("_drug_auc$", tables))
+  with_ic50 <- sum(grepl("_drug_ic50_log10$", tables))
+  list(
+    status = "ok",
+    database = if (is.null(db_path)) NA_character_ else basename(db_path),
+    n_tables = length(tables),
+    n_projects = nrow(projects),
+    n_projects_auc = with_auc,
+    n_projects_log10_ic50 = with_ic50,
+    r_version = paste(R.version$major, R.version$minor, sep = "."),
+    dromas_version = as.character(utils::packageVersion("DROMAS"))
+  )
+}
