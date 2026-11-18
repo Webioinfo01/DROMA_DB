@@ -67,7 +67,8 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
   但别再照着"越大越敏感"去多翻一次。
 - ⚠️ **`others/umpdo_aac_snapshot_pre_refactor.csv` 的 `aac` 是反方向**（ic50 0.082→aac 0.996，
   高=敏感）。那是类器官侧从 IC50 反算的中间量，与细胞系 `*_drug_auc` 不可直接对齐；
-  类器官在库里只保留 `*_drug_ic50`（µM）。
+  该 CSV 同时含 `ic50` 列（µM），是类器官 IC50 的**唯一源副本**，删库内表后靠它还原
+  （实测 `10**log10表` 与之误差 < 1.4e-14 µM）；类器官在库里只保留 `*_drug_ic50_log10`。
 - **SMILES** 来自 `drug_structure`（56k 条）；27 个 GDSC2 药缺失：16 个 PubChem 补回
   （`Input/others/drug/smiles_fix.csv`），11 个工具化合物整药剔除。
 - ⚠️ **跨数据集 AAC 分布差一个量级**（各研究最高测试浓度不同，天花板效应），
@@ -131,8 +132,12 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
 
 | 表 | 内容 |
 |---|---|
-| `<proj>_drug_ic50` | 药 × 细胞宽表（与 `UMPDO*_drug_ic50` 同布局，`feature_id` 在最后一列），单位 **µM** |
+| `<proj>_drug_ic50_log10` | 药 × 细胞宽表（与 `UMPDO*_drug_ic50_log10` 同布局，`feature_id` 在最后一列），值 = **log10(IC50 / µM)** |
 | `<proj>_drug_ic50_censor` | 每个 (药, 细胞) 一行：`censor`、`n_rep`、`n_meas`、`n_right`、`n_left`、`n_extrap`、`n_interp`、`dmin`、`dmax`、`r2_median` |
+
+> **库内只存 log10 版，不存 µM 原值表**（2026-11-18）。µM 值可用 `10 ** log10表` 还原
+> （实测与源快照误差 < 1.4e-14 µM），存两份只会招致混用。`dmin`/`dmax` 仍是 µM ——
+> 那是检测上下限，不是测量值。
 
 **方法**：4 参数 Hill `E = E_inf + (1−E_inf)/(1+(c/EC50)^HS)`，多起点 L-BFGS-B（3 起点，
 观测穿越点 ±1.5 decade）。`ic50_fit` 由拟合参数反解 `E=0.5`，要求 `E_inf < 50`。
@@ -172,9 +177,9 @@ spearman(曲线活力均值, db_ic50) = +0.47 ~ +0.71，正号即高=不敏感�
    `right` 的取值被钉在 `dmax`，而 `dmax` 基本是**每个药的常数**（GDSC2/Prism 每药内
    `dmax` 不同取值数中位 = 1）——直接拿宽表当回归标签，模型很容易退化成学**剂量网格**
    而不是生物学。要么用删失回归（Tobit），要么把 right 子集单独当二分类标签。
-2. **宽表没有 `censor` 列，长表没有 `ic50` 值列**。想知道某个格子是测量还是边界，
-   必须把 `*_drug_ic50` 和 `*_drug_ic50_censor` 按 (drug, cell) join 起来。
-3. **`*_drug_auc` 与 `*_drug_ic50` 列序不同**（载入时对列名做了排序）。两表列集合相同但
+2. **宽表没有 `censor` 列，长表没有 IC50 值列**。想知道某个格子是测量还是边界，
+   必须把 `*_drug_ic50_log10` 和 `*_drug_ic50_censor` 按 (drug, cell) join 起来。
+3. **`*_drug_auc` 与 `*_drug_ic50_log10` 列序不同**（载入时对列名做了排序）。两表列集合相同但
    列序不同，按位置取列会错配 67%~94%。一律按列名 join。
 4. **不能和 UMPDO 的源 IC50 混量纲**：UMPDO 上限 20 µM，重建的 IC50 上限 GDSC1 达
    30,626 µM、CTRP2 有 45.5% 的值 > 20 µM。混用前须各自归一化（如 log10 + per-drug 标准化）。

@@ -121,8 +121,9 @@ origin 必推，服务器按需（服务器不跑就不推，免得白白制造 
 - **数据以服务器为准**。mac 的 `Input/` 只读、不重建；要用数据从服务器 rsync
   回来。
 - `Input/droma.sqlite` 三边**不一致**（2026-11-18 实测）：
-  - mac 2.1G（含 `*_drug_auc` 全套 AUC 表，`droma_bak_pre_auc.sqlite` 是加
-    AUC 之前的备份）
+  - mac 2.4G（101 表；`*_drug_auc` 全套 AUC 表 + `*_drug_ic50_log10` +
+    `_zscore` 组学表；AUC 改造前的备份 `droma_bak_pre_auc.sqlite` 已删，
+    其内容可由当前库无损重建：16 张 `new = 1 − old`、8 张值相同、3 张 log10）
   - mlab 1.9G（旧版，2026-10-16）
   - biotrainee 2.1G（2026-10-22，与 mac 同代）
   - 跨机比较前先核对文件大小与 `projects` 表行数，别默认三边一样。
@@ -132,12 +133,14 @@ origin 必推，服务器按需（服务器不跑就不推，免得白白制造 
 - `ctrdb.sqlite`（350M，46 张队列表表达）三边一致。响应标注在
   `droma.sqlite` 的 `sample_anno` / `CTRDB_raw`，不在 ctrdb 里。
 - **尺度口径不能混**（详见 `Input/README.md`）：
-  - `*_drug_auc` 全是 **AAC**（0–1，越大越敏感），与 Sanger 官方 AUC **反向**；
-    `*_drug_ic50` 是 µM 实数。两者量纲不同，不许混用。
+  - `*_drug_auc` 是**归一化活力 AUC**（0–1，**高 = 不敏感/耐药**），与 Sanger 官方
+    AUC **同向**，不是 AAC（2026-11-18 复核实测：`AUC <- 1 - aac/100` 载入）。
+    `*_drug_ic50_log10` 是 **log10(µM)**，同向（都是高 = 耐药）。两者量纲不同，
+    不许混用。µM 原值用 `10 ** log10表` 还原。
   - 表达谱：`GDSC_mRNA` / `CCLE_mRNA` / `UMPDO*_mRNA` / `Xeva_mRNA` 是
-    log2(TPM+1)；`LICOB_mRNA` / `HKUPDO_mRNA` 是 z-score，**不可逆**，单独
-    使用。
-  - **跨数据集 AAC 分布差一个量级**（各研究最高测试浓度不同，天花板效应），
+    log2(TPM+1)；`LICOB_mRNA_zscore` / `HKUPDO_mRNA_zscore` 是 z-score，
+    **不可逆**，单独使用。
+  - **跨数据集 AUC 分布差一个量级**（各研究最高测试浓度不同，天花板效应），
     混训前必须 per-drug 归一化，否则模型学的是"数据集指纹"而不是药效。
 - 数据走 rsync，永不进 git。
 

@@ -22,7 +22,7 @@ venv/
 /scratch/
 
 # ── Input/：数据层 ───────────────────────────────────────
-# 数据库：droma.sqlite 2.1G / ctrdb.sqlite 350M / droma_bak_pre_auc.sqlite 2.1G。
+# 数据库：droma.sqlite 2.4G / ctrdb.sqlite 350M。
 # mac、mlab、biotrainee 三边内容不完全相同，以服务器为准（见 AGENTS.md「数据」）。
 Input/*.sqlite
 Input/*.sqlite-shm
