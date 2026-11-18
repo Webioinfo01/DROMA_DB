@@ -1,692 +1,167 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DROMAS · Drug–omic association analysis</title>
-<style>
-  :root {
-    --paper: #fbfbfa;
-    --surface: #ffffff;
-    --ink: #1d1d1b;
-    --muted: #6f6e6a;
-    --line: #e4e3df;
-    --line-strong: #c9c8c3;
-    --accent: #a63328;
-    --accent-soft: #f7eeec;
-    --serif: Georgia, "Times New Roman", "Songti SC", serif;
-    --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC",
-            "Microsoft YaHei", sans-serif;
-    --radius: 3px;
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--paper);
-    color: var(--ink);
-    font: 14.5px/1.6 var(--sans);
-  }
-  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 28px; }
-
-  /* ---- masthead ------------------------------------------------------- */
-  .masthead { border-bottom: 2px solid var(--ink); background: var(--surface); }
-  .masthead-row {
-    display: flex; align-items: center; gap: 22px;
-    padding: 30px 0 22px;
-  }
-  .logo { flex: 0 0 auto; width: 84px; height: 84px; }
-  .logo svg { width: 100%; height: 100%; display: block; }
-  .brand h1 {
-    margin: 0;
-    font: 400 38px/1.05 var(--serif);
-    letter-spacing: 0.03em;
-  }
-  .brand .latin {
-    margin: 4px 0 0;
-    font: italic 15px/1.3 var(--serif);
-    color: var(--muted);
-  }
-  .brand .tagline {
-    margin: 6px 0 0;
-    font-size: 13px;
-    color: var(--ink);
-    letter-spacing: 0.02em;
-  }
-
-  /* ---- tabs ----------------------------------------------------------- */
-  .tabs {
-    border-bottom: 1px solid var(--line-strong);
-    background: var(--surface);
-    padding-top: 6px;
-  }
-  .tabs .wrap { display: flex; flex-wrap: wrap; gap: 26px; padding-top: 0; padding-bottom: 0; }
-  .tabs button {
-    appearance: none; background: none; border: 0;
-    border-bottom: 2px solid transparent;
-    padding: 12px 2px 10px;
-    font: 600 12.5px/1 var(--sans);
-    letter-spacing: 0.1em; text-transform: uppercase;
-    color: var(--muted); cursor: pointer;
-    transition: color 0.15s ease, border-color 0.15s ease;
-  }
-  .tabs button:hover { color: var(--ink); }
-  .tabs button.active { color: var(--ink); border-bottom-color: var(--accent); }
-  .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-  /* ---- panels & cards -------------------------------------------------- */
-  main { padding: 34px 0 60px; }
-  .panel { display: none; }
-  .panel.active { display: block; }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 26px 28px 30px;
-  }
-  .card h2 {
-    margin: 0 0 4px;
-    font: 400 22px/1.25 var(--serif);
-  }
-  .hint { margin: 0 0 20px; font-size: 13px; color: var(--muted); }
-  .hint code { font-size: 12px; }
-
-  /* ---- form ----------------------------------------------------------- */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
-    gap: 16px 18px;
-  }
-  label {
-    display: block;
-    font-size: 11.5px; font-weight: 600;
-    letter-spacing: 0.08em; text-transform: uppercase;
-    color: var(--muted);
-    margin-bottom: 5px;
-  }
-  input, select {
-    width: 100%;
-    font: 14px/1.3 var(--sans);
-    color: var(--ink);
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    padding: 8px 10px;
-  }
-  input:focus, select:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-soft);
-  }
-  .run {
-    margin-top: 20px;
-    appearance: none; border: 0; cursor: pointer;
-    background: var(--accent); color: #ffffff;
-    font: 600 13px/1 var(--sans);
-    letter-spacing: 0.06em; text-transform: uppercase;
-    padding: 12px 26px; border-radius: var(--radius);
-    transition: transform 0.08s ease, background 0.15s ease;
-  }
-  .run:hover { background: #8e2b22; }
-  .run:active { transform: translateY(1px); }
-  .run:disabled { background: var(--line-strong); cursor: wait; }
-  .run:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
-  .status { min-height: 20px; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
-  .status.error { color: var(--accent); font-weight: 600; }
-
-  /* ---- results -------------------------------------------------------- */
-  #pair-result, #batch-result, #clin-result, #browse-result { margin-top: 8px; }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 18px 0 6px;
-    font-size: 13.5px;
-    background: var(--surface);
-  }
-  thead th {
-    text-align: left;
-    font-size: 11px; font-weight: 700;
-    letter-spacing: 0.08em; text-transform: uppercase;
-    color: var(--ink);
-    border-bottom: 1.5px solid var(--ink);
-    padding: 8px 10px;
-    white-space: nowrap;
-  }
-  tbody td {
-    padding: 7px 10px;
-    border-bottom: 1px solid var(--line);
-    vertical-align: top;
-  }
-  tbody tr:last-child td { border-bottom: 1px solid var(--line-strong); }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-
-  .note {
-    font-size: 12.5px; color: var(--muted);
-    margin: 10px 0 0;
-    max-width: 72ch;
-  }
-  .note strong { color: var(--ink); }
-
-  .figures {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 20px;
-    margin: 22px 0 6px;
-  }
-  .figures figure { margin: 0; }
-  .figures img {
-    width: 100%; display: block;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: #fff;
-  }
-  .figures figcaption {
-    margin-top: 7px;
-    font-size: 12px; line-height: 1.5; color: var(--muted);
-  }
-  .figures figcaption b { color: var(--ink); }
-
-  code {
-    background: var(--accent-soft);
-    color: var(--accent);
-    padding: 1px 5px; border-radius: 2px;
-    font-size: 12px;
-  }
-
-  /* ---- footer --------------------------------------------------------- */
-  footer {
-    border-top: 1px solid var(--line-strong);
-    background: var(--surface);
-    padding: 26px 0 34px;
-    font-size: 12.5px; color: var(--muted);
-  }
-  footer p { margin: 0 0 8px; max-width: 78ch; }
-  footer .etymology { font-family: var(--serif); font-style: italic; }
-  footer .karkinos { color: var(--accent); font-style: normal; }
-
-  @media (max-width: 640px) {
-    .masthead-row { gap: 14px; padding: 22px 0 16px; }
-    .logo { width: 60px; height: 60px; }
-    .brand h1 { font-size: 28px; }
-    .wrap { padding: 0 16px; }
-    .card { padding: 20px 16px 24px; }
-    .tabs { gap: 16px; }
-  }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
+  <title>DROMAS | Cancer pharmacogenomics</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
 </head>
 <body>
-
-<header class="masthead">
-  <div class="wrap masthead-row">
-    <!-- logo placeholder: replace with the final DROMAS mark (see also logo.svg) -->
-    <div class="logo" aria-hidden="true">
-      <svg viewBox="0 0 96 96" role="img" aria-label="DROMAS logo: crab plover holding a crab">
-        <circle cx="48" cy="48" r="45" fill="#ffffff" stroke="#1d1d1b" stroke-width="2.5"/>
-        <path d="M 44,73 L 42,86 L 37,89 M 42,86 L 46,89 M 55,71 L 57,84 L 52,87 M 57,84 L 61,87"
-              fill="none" stroke="#1d1d1b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M 18,54 L 30,50
-                 C 36,44 48,42 56,40
-                 C 60,36 60,28 66,24
-                 C 72,20 82,24 83,32
-                 L 84,34
-                 C 80,40 74,44 70,48
-                 C 66,52 64,56 62,62
-                 C 60,70 50,76 40,74
-                 C 30,72 22,64 18,54 Z"
-              fill="#ffffff" stroke="#1d1d1b" stroke-width="2.5" stroke-linejoin="round"/>
-        <path d="M 82,30 L 91,38 L 82,42 Z" fill="#1d1d1b" stroke="#1d1d1b" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M 55,27 C 60,19 72,17 81,23 C 76,25 70,23 64,25 C 60,26 57,29 56,32 Z" fill="#1d1d1b"/>
-        <circle cx="71" cy="29" r="2.3" fill="#1d1d1b"/>
-        <path d="M 34,53 C 42,48 55,48 62,55 C 58,63 47,67 39,63 C 34,60 32,57 34,53 Z" fill="#1d1d1b"/>
-        <ellipse cx="71" cy="75" rx="8" ry="5.8" fill="#a63328"/>
-        <circle cx="61" cy="69" r="3.3" fill="#a63328"/>
-        <circle cx="81" cy="69" r="3.3" fill="#a63328"/>
-        <path d="M 66,80 L 63,83 M 71,80.5 L 71,84 M 76,79.5 L 77,81.5" stroke="#a63328" stroke-width="2.4" stroke-linecap="round"/>
-        <circle cx="68.5" cy="73.5" r="1.4" fill="#ffffff"/>
-        <circle cx="73.5" cy="73.5" r="1.4" fill="#ffffff"/>
-      </svg>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#overview" aria-label="DROMAS home">
+        <img src="logo.svg" alt="" width="42" height="42">
+        <span>DROMAS</span>
+      </a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="#overview" data-page-link="overview" aria-current="page">Overview</a>
+        <a href="#datasets" data-page-link="datasets">Datasets</a>
+        <a href="#analysis" data-page-link="analysis">Analysis</a>
+      </nav>
     </div>
-    <div class="brand">
-      <h1>DROMAS</h1>
-      <p class="latin">Dromas ardeola &middot; 食蟹鸻 &middot; crab plover</p>
-      <p class="tagline">Drug&ndash;omic association analysis on harmonized pharmacogenomic data</p>
-    </div>
-  </div>
-  <nav class="tabs" aria-label="Analyses">
-    <div class="wrap">
-      <button data-tab="pair" class="active">Pair analysis</button>
-      <button data-tab="batch">Batch screen</button>
-      <button data-tab="clinical">Clinical validation</button>
-      <button data-tab="browse">Data browser</button>
-    </div>
-  </nav>
-</header>
+  </header>
 
-<main>
-  <div class="wrap">
-
-  <section class="panel active" id="panel-pair">
-    <div class="card">
-      <h2>Single drug &times; single feature</h2>
-      <p class="hint">Spearman correlation per dataset, Fisher-z random-effects meta-analysis, with scatter and forest figures.</p>
-      <div class="grid">
-        <div><label for="pair-project">Project</label><select id="pair-project"></select></div>
-        <div><label for="pair-drug">Drug</label><input id="pair-drug" list="pair-drug-list" value="Paclitaxel"><datalist id="pair-drug-list"></datalist></div>
-        <div><label for="pair-feature">Feature</label><input id="pair-feature" list="pair-feature-list" value="CACNA1H"><datalist id="pair-feature-list"></datalist></div>
-        <div><label for="pair-ftype">Feature type</label><select id="pair-ftype"></select></div>
-        <div><label for="pair-metric">Sensitivity metric</label><select id="pair-metric"></select></div>
-        <div><label for="pair-tumor">Tumor type</label><select id="pair-tumor"><option value="all">all</option></select></div>
-      </div>
-      <button class="run" id="pair-run">Analyse</button>
-      <div class="status" id="pair-status"></div>
-      <div id="pair-result"></div>
-    </div>
-  </section>
-
-  <section class="panel" id="panel-batch">
-    <div class="card">
-      <h2>Genome-wide screen for one drug</h2>
-      <p class="hint">One Spearman test per feature, BH-adjusted q-values, volcano figure.</p>
-      <div class="grid">
-        <div><label for="batch-project">Project</label><select id="batch-project"></select></div>
-        <div><label for="batch-drug">Drug</label><input id="batch-drug" list="batch-drug-list" value="Paclitaxel"><datalist id="batch-drug-list"></datalist></div>
-        <div><label for="batch-ftype">Feature type</label><select id="batch-ftype"></select></div>
-        <div><label for="batch-metric">Sensitivity metric</label><select id="batch-metric"></select></div>
-        <div><label for="batch-p">p threshold</label><input id="batch-p" type="number" value="0.05" step="0.01" min="0" max="1"></div>
-        <div><label for="batch-effect">|effect| threshold</label><input id="batch-effect" type="number" value="0.2" step="0.05" min="0" max="1"></div>
-        <div><label for="batch-max">Max features (blank = all)</label><input id="batch-max" type="number" placeholder="all"></div>
-      </div>
-      <button class="run" id="batch-run">Screen</button>
-      <div class="status" id="batch-status"></div>
-      <div id="batch-result"></div>
-    </div>
-  </section>
-
-  <section class="panel" id="panel-clinical">
-    <div class="card">
-      <h2>Clinical validation in CTRDB</h2>
-      <p class="hint">Responders vs non-responders per cohort (Cliff&rsquo;s delta), pooled meta-analysis, ROC / AUC.</p>
-      <div class="grid">
-        <div><label for="clin-drug">Drug</label><input id="clin-drug" list="clin-drug-list" value="Paclitaxel"><datalist id="clin-drug-list"></datalist></div>
-        <div><label for="clin-feature">Feature</label><input id="clin-feature" list="clin-feature-list" value="CACNA1H"><datalist id="clin-feature-list"></datalist></div>
-        <div><label for="clin-tumor">Tumor type</label><select id="clin-tumor"><option value="all">all</option></select></div>
-        <div><label for="clin-norm">Normalization</label>
-          <select id="clin-norm"><option value="none">none</option><option value="zscore">z-score (per cohort)</option></select>
+  <main id="main" tabindex="-1">
+    <div data-page="overview">
+      <section class="hero-band" aria-labelledby="overview-title">
+        <div class="wrap hero">
+          <div class="hero-copy">
+            <p class="eyebrow">Cancer pharmacogenomics</p>
+            <h1 id="overview-title" tabindex="-1">Explore drug response across cancer models</h1>
+            <p class="intro">Connect drug sensitivity with molecular profiles from cell lines, patient-derived models, and clinical cohorts.</p>
+            <div class="hero-actions">
+              <a class="button primary" href="#datasets">Browse datasets <span aria-hidden="true">&rarr;</span></a>
+              <a class="button secondary" href="#analysis">Run an analysis</a>
+            </div>
+          </div>
+          <!-- Binned sample density from the CCLE pair in droma_v1.0.0.sqlite. -->
+          <figure class="hero-figure">
+            <figcaption>
+              <span class="figure-kicker">CCLE example</span>
+              <strong>Paclitaxel and CACNA1H</strong>
+            </figcaption>
+            <img src="ccle-density.webp" width="1080" height="546" alt="Smoothed sample density by standardized CACNA1H expression and paclitaxel AUC. The highest density is among cell lines with low expression.">
+            <p class="figure-note">467 matched cell lines from the DROMAS reference snapshot</p>
+          </figure>
         </div>
-      </div>
-      <button class="run" id="clin-run">Validate</button>
-      <div class="status" id="clin-status"></div>
-      <div id="clin-result"></div>
+      </section>
+
+      <section class="wrap coverage" aria-labelledby="coverage-title">
+        <h2 id="coverage-title">Database coverage</h2>
+        <p class="coverage-status" id="coverage-status" role="status">Loading dataset counts&hellip;</p>
+        <dl class="coverage-stats" id="coverage-stats" hidden>
+          <div><dt>Datasets</dt><dd id="count-projects"></dd></div>
+          <div><dt>Preclinical response datasets</dt><dd id="count-response"></dd></div>
+          <div><dt>Omics feature types</dt><dd id="count-omics"></dd></div>
+          <div><dt>Drug sensitivity metrics</dt><dd id="count-metrics"></dd></div>
+        </dl>
+      </section>
+
+      <section class="wrap workflows" aria-labelledby="workflows-title">
+        <h2 id="workflows-title">Analysis workflows</h2>
+        <ul class="workflow-list">
+          <li><a href="#analysis"><strong>Pair analysis</strong><span>Test one drug against one molecular feature.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+          <li><a href="#batch"><strong>Batch screen</strong><span>Screen molecular features for associations with one drug.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+          <li><a href="#clinical"><strong>Clinical validation</strong><span>Compare responders and non-responders in CTRDB cohorts.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+        </ul>
+      </section>
     </div>
-  </section>
 
-  <section class="panel" id="panel-browse">
-    <div class="card">
-      <h2>Projects and available metrics</h2>
-      <p class="hint"><span style="font-family:var(--serif)">auc</span> and <span style="font-family:var(--serif)">log10_ic50</span>; for both metrics, lower values mean greater sensitivity.</p>
-      <div id="browse-result" class="note">Loading&hellip;</div>
+    <section class="wrap page" data-page="datasets" aria-labelledby="datasets-title" hidden>
+      <header class="page-heading">
+        <h1 id="datasets-title" tabindex="-1">Datasets</h1>
+        <p class="intro">Browse the models, drug response metrics, and molecular profiles available in DROMAS.</p>
+      </header>
+      <p class="metric-note">Lower dose-response AUC and log10(IC50) values indicate greater drug sensitivity.</p>
+      <p class="status" id="browse-status" role="status">Loading datasets&hellip;</p>
+      <div id="browse-result"></div>
+    </section>
+
+    <section class="wrap page" data-page="analysis" aria-labelledby="analysis-title" hidden>
+      <header class="page-heading">
+        <h1 id="analysis-title" tabindex="-1">Analysis</h1>
+        <p class="intro">Study drug response in preclinical models and clinical cohorts.</p>
+      </header>
+      <nav class="tool-nav" aria-label="Analysis workflows">
+        <a href="#analysis" data-tool-link="pair" aria-current="page">Pair analysis</a>
+        <a href="#batch" data-tool-link="batch">Batch screen</a>
+        <a href="#clinical" data-tool-link="clinical">Clinical validation</a>
+      </nav>
+
+      <section data-tool-panel="pair" aria-labelledby="pair-title">
+        <form class="tool-form" id="pair-form">
+          <h2 id="pair-title" tabindex="-1">Drug and feature association</h2>
+          <p class="hint">Measure the Spearman correlation between drug response and a molecular feature.</p>
+          <div class="form-grid">
+            <div><label for="pair-project">Dataset</label><select id="pair-project" required><option value="">Loading datasets&hellip;</option></select></div>
+            <div><label for="pair-drug">Drug</label><input id="pair-drug" list="pair-drug-list" value="Paclitaxel" required><datalist id="pair-drug-list"></datalist></div>
+            <div><label for="pair-feature">Feature</label><input id="pair-feature" list="pair-feature-list" value="CACNA1H" required><datalist id="pair-feature-list"></datalist></div>
+            <div><label for="pair-ftype">Feature type</label><select id="pair-ftype" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="pair-metric">Drug sensitivity metric</label><select id="pair-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="pair-tumor">Tumor type</label><select id="pair-tumor"><option value="all">All tumor types</option></select></div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="pair-run" type="submit" disabled>Run analysis <span aria-hidden="true">&rarr;</span></button>
+            <p class="status" id="pair-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="pair-result"></div>
+      </section>
+
+      <section data-tool-panel="batch" aria-labelledby="batch-title" hidden>
+        <form class="tool-form" id="batch-form">
+          <h2 id="batch-title" tabindex="-1">Genome-wide feature screen</h2>
+          <p class="hint">Test each molecular feature against one drug and report adjusted q-values.</p>
+          <div class="form-grid">
+            <div><label for="batch-project">Dataset</label><select id="batch-project" required><option value="">Loading datasets&hellip;</option></select></div>
+            <div><label for="batch-drug">Drug</label><input id="batch-drug" list="batch-drug-list" value="Paclitaxel" required><datalist id="batch-drug-list"></datalist></div>
+            <div><label for="batch-ftype">Feature type</label><select id="batch-ftype" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="batch-metric">Drug sensitivity metric</label><select id="batch-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="batch-p">Maximum p-value</label><input id="batch-p" type="number" value="0.05" step="any" min="0" max="1" required></div>
+            <div><label for="batch-effect">Minimum absolute effect</label><input id="batch-effect" type="number" value="0.2" step="any" min="0" max="1" required></div>
+            <div><label for="batch-max">Feature limit <span class="optional">Optional</span></label><input id="batch-max" type="number" min="1" placeholder="All features"></div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="batch-run" type="submit" disabled>Run screen <span aria-hidden="true">&rarr;</span></button>
+            <p class="status" id="batch-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="batch-result"></div>
+      </section>
+
+      <section data-tool-panel="clinical" aria-labelledby="clinical-title" hidden>
+        <form class="tool-form" id="clin-form">
+          <h2 id="clinical-title" tabindex="-1">Clinical validation in CTRDB</h2>
+          <p class="hint">Compare gene expression in responders and non-responders and assess discrimination with ROC AUC.</p>
+          <div class="form-grid clinical-grid">
+            <div><label for="clin-drug">Drug</label><input id="clin-drug" list="clin-drug-list" value="Paclitaxel" required><datalist id="clin-drug-list"></datalist></div>
+            <div><label for="clin-feature">Gene</label><input id="clin-feature" list="clin-feature-list" value="CACNA1H" required><datalist id="clin-feature-list"></datalist></div>
+            <div><label for="clin-tumor">Tumor type</label><select id="clin-tumor"><option value="all">All tumor types</option></select></div>
+            <div>
+              <label for="clin-norm">Normalization</label>
+              <select id="clin-norm"><option value="none">None</option><option value="zscore">Z-score per cohort</option></select>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="clin-run" type="submit">Run validation <span aria-hidden="true">&rarr;</span></button>
+            <p class="status" id="clin-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="clin-result"></div>
+      </section>
+    </section>
+    <noscript><p class="wrap note">Enable JavaScript to browse the database and run analyses.</p></noscript>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p><strong>DROMAS</strong> <span>Drug Response and Multi-omics Association Analysis</span></p>
+      <p>Named after the crab plover (<i>Dromas ardeola</i>).</p>
     </div>
-  </section>
-
-  </div>
-</main>
-
-<footer>
-  <div class="wrap">
-    <p class="etymology">Cancer derives from Greek <span class="karkinos">&kappa;&alpha;&rho;&kappa;&#8150;&nu;&omicron;&sigmaf;</span> (karkinos, crab). The crab plover, <em>Dromas ardeola</em>, is the only shorebird with a bill built to crush shells. DROMAS is named for the bird.</p>
-    <p>DROMAS v0.1 &middot; one statistics engine (R package DROMAS), one compute backend (plumber API), three interfaces: this page for interactive use, the R package for programmers, the MCP server for AI clients.</p>
-  </div>
-</footer>
-
-<script>
-const API = "";  // same origin; the plumber service hosts this page
-
-const state = { projects: [] };
-
-function el(id) { return document.getElementById(id); }
-
-function esc(value) {
-  return String(value).replace(/[&<>"']/g, c => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[c]);
-}
-
-function setStatus(id, message, isError) {
-  const node = el(id);
-  node.textContent = message || "";
-  node.className = "status" + (isError ? " error" : "");
-}
-
-async function api(path, options) {
-  const res = await fetch(API + path, options);
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok || body.status === "error") {
-    throw new Error(body.message || ("HTTP " + res.status));
-  }
-  return body;
-}
-
-function post(path, payload) {
-  return api(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-}
-
-function fmt(value, digits) {
-  if (value === null || value === undefined) return "–";
-  if (typeof value === "number") {
-    if (!isFinite(value)) return "–";
-    if (Number.isInteger(value) && Math.abs(value) < 1e6) return String(value);
-    return value.toPrecision(digits || 3);
-  }
-  return String(value);
-}
-
-function table(rows, columns) {
-  if (!rows || !rows.length) return '<p class="note">No rows.</p>';
-  const head = columns.map(c => `<th>${esc(c.label)}</th>`).join("");
-  const body = rows.map(row => {
-    const cells = columns.map(c => {
-      const raw = row[c.key];
-      const cls = typeof raw === "number" ? ' class="num"' : "";
-      return `<td${cls}>${esc(fmt(raw, c.digits))}</td>`;
-    }).join("");
-    return `<tr>${cells}</tr>`;
-  }).join("");
-  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
-}
-
-function figures(plots, captions) {
-  const entries = Object.entries(plots || {}).filter(([, v]) => v);
-  if (!entries.length) return "";
-  let n = 0;
-  return '<div class="figures">' + entries.map(([name, b64]) => {
-    n += 1;
-    const caption = (captions && captions[name]) || name;
-    return `<figure><img alt="${esc(caption)}" src="data:image/png;base64,${b64}">
-     <figcaption><b>Fig. ${n}</b> | ${esc(caption)}</figcaption></figure>`;
-  }).join("") + "</div>";
-}
-
-function fillSelect(node, values, selected) {
-  node.innerHTML = values.map(v =>
-    `<option value="${esc(v)}"${v === selected ? " selected" : ""}>${esc(v)}</option>`
-  ).join("");
-}
-
-function projectByName(name) {
-  return state.projects.find(p => p.project_name === name);
-}
-
-function metricsFor(name) {
-  const p = projectByName(name);
-  return (p && p.metrics) || [];
-}
-
-function featureTypesFor(name) {
-  const p = projectByName(name);
-  return (p && p.feature_types && p.feature_types.length) ? p.feature_types : ["mRNA"];
-}
-
-function syncMetricSelect(projectId, metricId) {
-  const metrics = metricsFor(el(projectId).value);
-  fillSelect(el(metricId), metrics.length ? metrics : ["auc"]);
-  syncFeatureTypes(projectId, projectId.replace("project", "ftype"));
-}
-
-function syncFeatureTypes(projectId, ftypeId) {
-  fillSelect(el(ftypeId), featureTypesFor(el(projectId).value));
-}
-
-function debounce(fn, wait) {
-  let timer;
-  return (...args) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), wait);
-  };
-}
-
-async function loadDatalist(inputId, listId, project, type, metric) {
-  const list = el(listId);
-  if (!project) return;
-  const q = el(inputId).value.trim();
-  try {
-    const data = await api(`/api/features?project=${encodeURIComponent(project)}&type=${encodeURIComponent(type)}&metric=${encodeURIComponent(metric || "auc")}&q=${encodeURIComponent(q)}&limit=200`);
-    list.innerHTML = (data.features || []).map(f => `<option value="${esc(f)}"></option>`).join("");
-  } catch (e) { /* suggestions are best-effort */ }
-}
-
-// suggestions refresh as the user types (the id space is too large to preload)
-function wireDatalist(inputId, listId, resolve) {
-  el(inputId).addEventListener("input", debounce(() => {
-    const { project, type, metric } = resolve();
-    loadDatalist(inputId, listId, project, type, metric);
-  }, 200));
-}
-
-async function loadTumorSelect(project) {
-  const node = el("pair-tumor");
-  try {
-    const data = await api(`/api/tumor_types?project=${encodeURIComponent(project)}`);
-    fillSelect(node, ["all", ...(data.tumor_types || []).map(t => t.tumor_type)], "all");
-  } catch (e) {
-    fillSelect(node, ["all"], "all");
-  }
-}
-
-async function loadClinicalOptions() {
-  const data = await api("/api/clinical_options");
-  fillSelect(el("clin-tumor"),
-    ["all", ...(data.tumor_types || []).map(t => t.value)],
-    (data.tumor_types || []).some(t => t.value === "breast cancer")
-      ? "breast cancer" : "all");
-  el("clin-drug-list").innerHTML = (data.drugs || [])
-    .map(d => `<option value="${esc(d.value)}"></option>`).join("");
-}
-
-// --- projects -------------------------------------------------------------
-async function loadProjects() {
-  const data = await api("/api/projects");
-  state.projects = data.projects || [];
-  // only projects with at least one drug metric can run pair/batch analyses
-  const names = state.projects.filter(p => p.analyzable)
-    .map(p => p.project_name);
-  fillSelect(el("pair-project"), names, "CCLE");
-  fillSelect(el("batch-project"), names, "CCLE");
-
-  syncMetricSelect("pair-project", "pair-metric");
-  syncMetricSelect("batch-project", "batch-metric");
-
-  el("browse-result").innerHTML = table(
-    state.projects.map(p => ({
-      project: p.project_name,
-      type: p.dataset_type,
-      samples: p.sample_count,
-      drugs: p.drug_count,
-      metrics: (p.metrics || []).join(", ") || "–",
-      omics: (p.feature_types || []).join(", ") || "–",
-      subsets: (p.subsets || [])
-        .map(s => `${s.subset} (${s.dataset_type}, ${s.n_samples})`)
-        .join("; ") || "–"
-    })),
-    [
-      { key: "project", label: "Project" },
-      { key: "type", label: "Dataset type" },
-      { key: "samples", label: "Samples" },
-      { key: "drugs", label: "Drugs" },
-      { key: "metrics", label: "Metrics" },
-      { key: "omics", label: "Omics layers" },
-      { key: "subsets", label: "Subsets" }
-    ]
-  );
-
-  loadDatalist("pair-drug", "pair-drug-list", "CCLE", "drug", "auc");
-  loadDatalist("pair-feature", "pair-feature-list", "CCLE", "mRNA", "auc");
-  loadDatalist("batch-drug", "batch-drug-list", "CCLE", "drug", "auc");
-  loadTumorSelect("CCLE");
-  loadClinicalOptions().catch(() => { /* suggestions are best-effort */ });
-  loadDatalist("clin-feature", "clin-feature-list", "CCLE", "mRNA", "auc");
-
-  wireDatalist("pair-drug", "pair-drug-list", () => ({
-    project: el("pair-project").value, type: "drug", metric: el("pair-metric").value
-  }));
-  wireDatalist("pair-feature", "pair-feature-list", () => ({
-    project: el("pair-project").value, type: el("pair-ftype").value, metric: el("pair-metric").value
-  }));
-  wireDatalist("batch-drug", "batch-drug-list", () => ({
-    project: el("batch-project").value, type: "drug", metric: el("batch-metric").value
-  }));
-  wireDatalist("clin-feature", "clin-feature-list", () => ({
-    project: "CCLE", type: "mRNA", metric: "auc"
-  }));
-}
-
-// --- pair -----------------------------------------------------------------
-el("pair-project").addEventListener("change", () => {
-  syncMetricSelect("pair-project", "pair-metric");
-  loadDatalist("pair-drug", "pair-drug-list", el("pair-project").value, "drug", el("pair-metric").value);
-  loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
-  loadTumorSelect(el("pair-project").value);
-});
-
-el("pair-metric").addEventListener("change", () => {
-  loadDatalist("pair-drug", "pair-drug-list", el("pair-project").value, "drug", el("pair-metric").value);
-  loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
-});
-
-el("pair-ftype").addEventListener("change", () => {
-  loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
-});
-
-el("pair-run").addEventListener("click", async () => {
-  const button = el("pair-run");
-  button.disabled = true;
-  setStatus("pair-status", "Running…");
-  el("pair-result").innerHTML = "";
-  try {
-    const data = await post("/api/pair", {
-      project: el("pair-project").value,
-      drug: el("pair-drug").value.trim(),
-      feature: el("pair-feature").value.trim(),
-      feature_type: el("pair-ftype").value,
-      metric: el("pair-metric").value,
-      tumor_type: el("pair-tumor").value.trim() || "all"
-    });
-    const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
-    setStatus("pair-status", `metric ${data.metric} · ${data.metric_info ? data.metric_info.description : ""}`);
-    el("pair-result").innerHTML =
-      table(data.data, [
-        { key: "study", label: "Dataset" },
-        { key: "dataset_type", label: "Type" },
-        { key: "effect", label: "Spearman rho", digits: 4 },
-        { key: "p", label: "p", digits: 3 },
-        { key: "n", label: "n" }
-      ]) +
-      `<p class="note"><strong>Pooled effect</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value, 3))}, ${esc(fmt(meta.n_datasets))} dataset(s)).</p>` +
-      figures(data.plots, { scatter: "Expression vs drug response", forest: "Per-dataset effects with pooled estimate" });
-  } catch (e) {
-    setStatus("pair-status", e.message, true);
-  } finally {
-    button.disabled = false;
-  }
-});
-
-// --- batch ----------------------------------------------------------------
-el("batch-project").addEventListener("change", () => {
-  syncMetricSelect("batch-project", "batch-metric");
-  loadDatalist("batch-drug", "batch-drug-list", el("batch-project").value, "drug", el("batch-metric").value);
-});
-
-el("batch-metric").addEventListener("change", () => {
-  loadDatalist("batch-drug", "batch-drug-list", el("batch-project").value, "drug", el("batch-metric").value);
-});
-
-el("batch-run").addEventListener("click", async () => {
-  const button = el("batch-run");
-  button.disabled = true;
-  setStatus("batch-status", "Screening… this can take a few seconds");
-  el("batch-result").innerHTML = "";
-  try {
-    const maxRaw = el("batch-max").value.trim();
-    const payload = {
-      project: el("batch-project").value,
-      drug: el("batch-drug").value.trim(),
-      feature_type: el("batch-ftype").value,
-      metric: el("batch-metric").value,
-      p_threshold: Number(el("batch-p").value),
-      effect_threshold: Number(el("batch-effect").value),
-      top_n: 50
-    };
-    if (maxRaw) payload.max_features = Number(maxRaw);
-    const data = await post("/api/batch", payload);
-    setStatus("batch-status", `${data.n_features} features · ${data.n_significant} significant (p ≤ ${payload.p_threshold})`);
-    el("batch-result").innerHTML =
-      table(data.data.slice(0, 25), [
-        { key: "feature_id", label: "Feature" },
-        { key: "effect_size", label: "rho", digits: 4 },
-        { key: "p_value", label: "p", digits: 3 },
-        { key: "q_value", label: "q", digits: 3 },
-        { key: "n_samples", label: "n" },
-        { key: "direction", label: "Direction" }
-      ]) +
-      figures(data.plots, { volcano: "Volcano: effect size vs −log10(p)" });
-  } catch (e) {
-    setStatus("batch-status", e.message, true);
-  } finally {
-    button.disabled = false;
-  }
-});
-
-// --- clinical -------------------------------------------------------------
-el("clin-run").addEventListener("click", async () => {
-  const button = el("clin-run");
-  button.disabled = true;
-  setStatus("clin-status", "Running…");
-  el("clin-result").innerHTML = "";
-  try {
-    const data = await post("/api/clinical", {
-      drug: el("clin-drug").value.trim(),
-      feature: el("clin-feature").value.trim(),
-      tumor_type: el("clin-tumor").value.trim() || "all",
-      normalization: el("clin-norm").value
-    });
-    const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
-    setStatus("clin-status", `ROC AUC ${fmt(data.roc_auc, 3)} · ${meta.n_datasets} cohort(s)`);
-    el("clin-result").innerHTML =
-      table(data.data, [
-        { key: "cohort", label: "Cohort" },
-        { key: "tumor_type", label: "Tumor" },
-        { key: "effect_size", label: "Cliff's delta", digits: 4 },
-        { key: "p_value", label: "p", digits: 3 },
-        { key: "n_response", label: "Responders" },
-        { key: "n_non_response", label: "Non-resp." }
-      ]) +
-      `<p class="note"><strong>Pooled delta</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value, 3))}).</p>` +
-      figures(data.plots, { roc: "ROC curve (merged cohorts)", box: "Expression by response group" });
-  } catch (e) {
-    setStatus("clin-status", e.message, true);
-  } finally {
-    button.disabled = false;
-  }
-});
-
-// --- tabs -----------------------------------------------------------------
-document.querySelectorAll(".tabs button").forEach(button => {
-  button.addEventListener("click", () => {
-    document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
-    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
-    button.classList.add("active");
-    el("panel-" + button.dataset.tab).classList.add("active");
-  });
-});
-
-loadProjects().catch(e => {
-  el("browse-result").innerHTML = `<p class="status error">${esc(e.message)}</p>`;
-});
-</script>
+  </footer>
 </body>
 </html>

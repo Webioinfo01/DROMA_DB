@@ -32,8 +32,8 @@ Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
 
-For the web audience the page is a self-contained `inst/web/index.html`
-(dropdowns are pre-populated from the discovery endpoints). For programmers,
+The web interface is served from `inst/web/` and uses the discovery endpoints
+to populate selectors and dataset counts. For programmers,
 `?DROMAS` on any exported function shows the arguments. For AI clients, each
 MCP tool docstring lists valid values and the discovery tools return them with
 counts.
