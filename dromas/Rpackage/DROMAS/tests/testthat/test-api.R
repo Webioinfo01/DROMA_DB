@@ -128,10 +128,18 @@ test_that("dromas_api_projects() exposes CMP subsets", {
 
   res <- dromas_api_projects(con)
   cmp <- Filter(function(p) p$project_name == "CMP", res$projects)[[1]]
-  expect_identical(unlist(cmp$subsets),
+  expect_identical(vapply(cmp$subsets, `[[`, "", "subset"),
                    c("broad_cellline", "sanger_cellline", "sanger_pdo"))
+  expect_identical(vapply(cmp$subsets, `[[`, "", "dataset_type"),
+                   c("CellLine", "CellLine", "PDO"))
+  expect_identical(vapply(cmp$subsets, `[[`, 0L, "n_samples"),
+                   c(1203L, 440L, 255L))
   expect_true("mRNA" %in% unlist(cmp$feature_types))
   expect_length(cmp$metrics, 0L)
+  expect_false(cmp$analyzable)
+
+  cc <- Filter(function(p) p$project_name == "CCLE", res$projects)[[1]]
+  expect_true(cc$analyzable)
 })
 
 test_that("dromas_api_features() searches a CMP subset", {

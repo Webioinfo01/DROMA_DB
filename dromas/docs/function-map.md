@@ -17,7 +17,7 @@ what was kept, folded into another function, or dropped.
 | `availableMolecularProfiles` / `availableTreatmentResponses` | `dromas_available_metrics` + `.dromas_available_feature_types` | |
 | `getDROMAAnnotation` | inline queries against `sample_anno` | no global annotation cache |
 | `getOverlappingSamples` | `dromas_match_samples` / `dromas_resolve_samples` | name-first, then `sample_anno` alias matching |
-| — | `dromas_cmp_subsets`, `dromas_table_project`, `dromas_metric_info`, `dromas_default_projects`, `dromas_sample_aliases`, `dromas_load_drug_censor`, `dromas_resolve_omics_table` | new helpers for table resolution, metric metadata, Overlay filtering and cross-project expression fallback |
+| — | `dromas_cmp_subsets`, `dromas_table_project`, `dromas_metric_info`, `dromas_sample_aliases`, `dromas_load_drug_censor`, `dromas_resolve_omics_table` | new helpers for table resolution, metric metadata, CMP subset typing and cross-project expression fallback |
 | `getPatientExpressionData` | `dromas_load_patient_expression` | same auto-log rule; reads a single feature row |
 | `zscoreNormalize` | inline in `pair.R` | per-feature z-score |
 | `updateDROMADatabase`, `storeMatricesInDatabase`, `updateDROMAProjects`, `updateDROMAAnnotation` | — | write/manage operations, out of scope |

@@ -210,8 +210,11 @@ test_that("CMP is resolved through source x model-type subsets", {
   on.exit(dromas_disconnect(con), add = TRUE)
 
   subsets <- dromas_cmp_subsets(con)
-  expect_identical(subsets, c("broad_cellline", "sanger_cellline",
-                              "sanger_pdo"))
+  expect_identical(subsets$subset,
+                   c("broad_cellline", "sanger_cellline", "sanger_pdo"))
+  expect_identical(subsets$dataset_type, c("CellLine", "CellLine", "PDO"))
+  expect_identical(subsets$n_samples, c(1203L, 440L, 255L))
+  expect_true(all(subsets$n_features == 40897L))
 
   expect_error(dromas_matrix_table(con, "CMP", "mRNA"),
                "split into subsets")

@@ -96,30 +96,6 @@ test_that("dromas_project_info() returns projects metadata", {
   expect_error(dromas_project_info(con, project = "NOT_A_PROJECT"), "Unknown project")
 })
 
-test_that("dromas_default_projects() excludes Overlay datasets (fixture db)", {
-  tmp <- file.path(tempdir(), paste0("dromas_test_projects_",
-                                     as.integer(Sys.time()), "_",
-                                     paste0(sample(letters, 6), collapse = ""),
-                                     ".sqlite"))
-  on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
-  con <- DBI::dbConnect(RSQLite::SQLite(), tmp)
-  DBI::dbExecute(con, paste(
-    "CREATE TABLE projects (",
-    "  project_name TEXT, dataset_type TEXT, data_types TEXT,",
-    "  sample_count REAL, drug_count REAL)"))
-  DBI::dbExecute(con, paste(
-    "INSERT INTO projects (project_name, dataset_type) VALUES",
-    "  ('KEEP1', 'CellLine'),",
-    "  ('KEEP2', 'PDO'),",
-    "  ('DROPME', 'Overlay')"))
-  DBI::dbDisconnect(con)
-  # reconnect through the read-only helper
-  con <- dromas_connect(tmp)
-  on.exit(dromas_disconnect(con), add = TRUE)
-
-  expect_identical(dromas_default_projects(con), c("KEEP1", "KEEP2"))
-})
-
 test_that("dromas_match_samples() pairs CCLE_mRNA with CCLE_drug_auc", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

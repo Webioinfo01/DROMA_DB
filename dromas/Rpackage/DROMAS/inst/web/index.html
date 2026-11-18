@@ -253,7 +253,7 @@ async function loadProjects() {
   const data = await api("/api/projects");
   state.projects = data.projects || [];
   // only projects with at least one drug metric can run pair/batch analyses
-  const names = state.projects.filter(p => (p.metrics || []).length)
+  const names = state.projects.filter(p => p.analyzable)
     .map(p => p.project_name);
   fillSelect(el("pair-project"), names, "CCLE");
   fillSelect(el("batch-project"), names, "CCLE");
@@ -269,7 +269,9 @@ async function loadProjects() {
       drugs: p.drug_count,
       metrics: (p.metrics || []).join(", ") || "–",
       omics: (p.feature_types || []).join(", ") || "–",
-      subsets: (p.subsets || []).join(", ") || "–"
+      subsets: (p.subsets || [])
+        .map(s => `${s.subset} (${s.dataset_type}, ${s.n_samples})`)
+        .join("; ") || "–"
     })),
     [
       { key: "project", label: "Project" },

@@ -34,14 +34,32 @@
 #'
 #' CMP is stored as three source x model-type tables rather than one combined
 #' matrix: `cmp_mrna_broad_cellline`, `cmp_mrna_sanger_cellline` and
-#' `cmp_mrna_sanger_pdo`.
+#' `cmp_mrna_sanger_pdo`. Their type and size are registered in `cmp_subsets`;
+#' when that registry is absent (older snapshots) the tables are still
+#' discovered and the type columns are returned as `NA`.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
-#' @return Sorted character vector of subset names (the part after `cmp_mrna_`).
+#' @return A data.frame with `subset`, `table_name`, `dataset_type`,
+#'   `n_samples` and `n_features`, sorted by `subset`.
 #' @export
 dromas_cmp_subsets <- function(con) {
+  if (.dromas_table_exists(con, "cmp_subsets")) {
+    return(DBI::dbGetQuery(
+      con,
+      paste0("SELECT subset, table_name, dataset_type, n_samples, n_features ",
+             "FROM cmp_subsets ORDER BY subset")
+    ))
+  }
   tables <- .dromas_table_names(con)
-  sort(sub("^cmp_mrna_", "", tables[grepl("^cmp_mrna_", tables)]))
+  subset <- sort(sub("^cmp_mrna_", "", tables[grepl("^cmp_mrna_", tables)]))
+  data.frame(
+    subset = subset,
+    table_name = paste0("cmp_mrna_", subset),
+    dataset_type = NA_character_,
+    n_samples = NA_integer_,
+    n_features = NA_integer_,
+    stringsAsFactors = FALSE
+  )
 }
 
 #' Physical table for an omics feature type
@@ -74,19 +92,20 @@ dromas_matrix_table <- function(con, project, feature_type, metric = "auc",
 
   if (toupper(project) == "CMP" && identical(feature_type, "mRNA")) {
     subsets <- dromas_cmp_subsets(con)
-    if (length(subsets) == 0L) {
+    if (nrow(subsets) == 0L) {
       stop("No CMP mRNA tables found (expected cmp_mrna_*)", call. = FALSE)
     }
     if (is.null(subset)) {
-      stop("CMP is split into subsets: ", paste(subsets, collapse = ", "),
+      stop("CMP is split into subsets: ",
+           paste(subsets$subset, collapse = ", "),
            "; pass `subset` to choose one", call. = FALSE)
     }
-    if (!subset %in% subsets) {
+    if (!subset %in% subsets$subset) {
       stop("Unknown CMP subset: ", subset,
-           " (available: ", paste(subsets, collapse = ", "), ")",
+           " (available: ", paste(subsets$subset, collapse = ", "), ")",
            call. = FALSE)
     }
-    return(paste0("cmp_mrna_", subset))
+    return(subsets$table_name[subsets$subset == subset][[1]])
   }
 
   candidates <- c(paste0(project, "_", feature_type),

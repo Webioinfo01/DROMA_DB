@@ -10,10 +10,13 @@ dromas_cmp_subsets(con)
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
 }
 \value{
-Sorted character vector of subset names (the part after \code{cmp_mrna_}).
+A data.frame with \code{subset}, \code{table_name}, \code{dataset_type},
+\code{n_samples} and \code{n_features}, sorted by \code{subset}.
 }
 \description{
 CMP is stored as three source x model-type tables rather than one combined
 matrix: \code{cmp_mrna_broad_cellline}, \code{cmp_mrna_sanger_cellline} and
-\code{cmp_mrna_sanger_pdo}.
+\code{cmp_mrna_sanger_pdo}. Their type and size are registered in \code{cmp_subsets};
+when that registry is absent (older snapshots) the tables are still
+discovered and the type columns are returned as \code{NA}.
 }

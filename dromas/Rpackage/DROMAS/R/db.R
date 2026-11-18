@@ -234,24 +234,6 @@ dromas_project_info <- function(con, project = NULL) {
   info
 }
 
-#' Projects used by default (all non-Overlay datasets)
-#'
-#' @param con A read-only connection created by [dromas_connect()].
-#' @return Sorted character vector of `project_name` values whose
-#'   `dataset_type != 'Overlay'`.
-#' @export
-dromas_default_projects <- function(con) {
-  res <- DBI::dbGetQuery(
-    con,
-    paste0(
-      "SELECT project_name FROM projects ",
-      "WHERE dataset_type != 'Overlay' ",
-      "ORDER BY project_name"
-    )
-  )
-  res$project_name
-}
-
 #' Build the alias -> harmonized sample identifier table
 #'
 #' Reads `sample_anno` and returns one row per alias. Each `SampleID` is an

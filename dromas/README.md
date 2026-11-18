@@ -119,7 +119,8 @@ full annotation table:
 | `cmp_mrna_broad_cellline` | 1,203 | Broad cell lines |
 | `cmp_mrna_sanger_cellline` | 440 | Sanger cell lines |
 | `cmp_mrna_sanger_pdo` | 255 | Sanger organoids (PDO) |
-| `cmp_model_anno` | 1,898 rows | 21 annotation columns (`cmp_source`, `model_type`, RRID/CVCL, CCLE/COSMIC/Broad ids, DROMAS alignment) |
+| `cmp_model_anno` | 1,898 rows | 22 annotation columns (`cmp_source`, `model_type`, `dataset_type`, RRID/CVCL, CCLE/COSMIC/Broad ids, DROMAS alignment) |
+| `cmp_subsets` | 3 rows | subset → table, `dataset_type` (CellLine/PDO), sample and feature counts |
 
 `CMP` has no drug sensitivity of its own, so it only appears in browsing
 endpoints. Use `dromas_cmp_subsets(con)` and pass `subset` to

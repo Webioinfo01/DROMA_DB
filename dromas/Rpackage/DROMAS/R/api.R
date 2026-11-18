@@ -49,6 +49,7 @@
 #' @export
 dromas_api_projects <- function(con) {
   projects <- dromas_project_info(con)
+  cmp_subsets <- tryCatch(dromas_cmp_subsets(con), error = function(e) NULL)
   rows <- lapply(seq_len(nrow(projects)), function(i) {
     p <- projects$project_name[[i]]
     metrics <- tryCatch(dromas_available_metrics(con, p),
@@ -59,9 +60,16 @@ dromas_api_projects <- function(con) {
       data_types = projects$data_types[[i]],
       sample_count = projects$sample_count[[i]],
       drug_count = projects$drug_count[[i]],
+      analyzable = length(metrics) > 0L,
       metrics = as.list(metrics),
       feature_types = as.list(.dromas_available_feature_types(con, p)),
-      subsets = if (toupper(p) == "CMP") as.list(dromas_cmp_subsets(con)) else list()
+      subsets = if (toupper(p) == "CMP" && !is.null(cmp_subsets)) {
+        lapply(seq_len(nrow(cmp_subsets)), function(j) {
+          as.list(cmp_subsets[j, , drop = FALSE])
+        })
+      } else {
+        list()
+      }
     )
   })
   list(status = "ok", n = length(rows), projects = rows)
