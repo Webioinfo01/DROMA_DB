@@ -1,0 +1,582 @@
+{
+  "snapshot": "droma_v1.0.0.sqlite",
+  "created": "2026-11-18",
+  "sha256": "4ee27b64bad42e99406ef5efc9dd79af255709bc40313034139b4325d63946eb",
+  "size_bytes": 2565160960,
+  "integrity_check": "ok",
+  "table_count": 101,
+  "row_counts": {
+    "CCLE_cnv": 19989,
+    "CCLE_drug_auc": 24,
+    "CCLE_drug_dose": 11670,
+    "CCLE_drug_ic50_censor": 11566,
+    "CCLE_drug_ic50_log10": 24,
+    "CCLE_drug_viability": 11670,
+    "CCLE_fusion": 35609,
+    "CCLE_fusion_raw": 35609,
+    "CCLE_mRNA": 18881,
+    "CCLE_meth": 20192,
+    "CCLE_mutation_gene": 779882,
+    "CCLE_mutation_raw": 878117,
+    "CCLE_mutation_site": 852066,
+    "CCLE_proteinms_zscore": 11476,
+    "CCLE_proteinrppa_zscore": 214,
+    "CMP_mRNA": 40897,
+    "CTRDB_raw": 2745,
+    "CTRDB_raw_full": 2745,
+    "CTRP1_drug_auc": 354,
+    "CTRP1_drug_auc_raw": 354,
+    "CTRP2_drug_auc": 545,
+    "CTRP2_drug_dose": 395263,
+    "CTRP2_drug_ic50_censor": 387130,
+    "CTRP2_drug_ic50_log10": 545,
+    "CTRP2_drug_viability": 395263,
+    "FIMM_drug_auc": 52,
+    "GDSC1_drug_auc": 339,
+    "GDSC1_drug_dose": 377305,
+    "GDSC1_drug_ic50_censor": 286297,
+    "GDSC1_drug_ic50_log10": 339,
+    "GDSC1_drug_viability": 377305,
+    "GDSC2_drug_auc": 188,
+    "GDSC2_drug_dose": 215780,
+    "GDSC2_drug_ic50_censor": 127969,
+    "GDSC2_drug_ic50_log10": 188,
+    "GDSC2_drug_viability": 215780,
+    "GDSC_cnv": 21588,
+    "GDSC_mRNA": 16085,
+    "GDSC_mutation_gene": 4334,
+    "GDSC_mutation_raw": 4334,
+    "GDSC_mutation_site": 3824,
+    "GRAY_drug_auc": 106,
+    "GSE280749_drug_auc": 7,
+    "GSE280749_mRNA": 61510,
+    "HKUPDO_drug_auc": 37,
+    "HKUPDO_fusion": 267,
+    "HKUPDO_fusion_raw": 283,
+    "HKUPDO_mRNA_zscore": 9843,
+    "HKUPDO_mutation_gene": 18460,
+    "HKUPDO_mutation_raw": 20049,
+    "HKUPDO_mutation_site": 19538,
+    "LICOB_cnv": 23152,
+    "LICOB_drug_auc": 76,
+    "LICOB_drug_auc_raw": 76,
+    "LICOB_mRNA_zscore": 19327,
+    "LICOB_meth_zscore": 5102,
+    "LICOB_mutation_gene": 9775,
+    "LICOB_mutation_raw": 12742,
+    "LICOB_proteinms_zscore": 6826,
+    "NCI60_drug_auc": 54773,
+    "NCI60_mRNA": 17311,
+    "PDTXBreast_drug_auc": 98,
+    "Prism_drug_auc": 1442,
+    "Prism_drug_dose": 723738,
+    "Prism_drug_ic50_censor": 650587,
+    "Prism_drug_ic50_log10": 1442,
+    "Prism_drug_viability": 723738,
+    "Tavor_drug_auc": 46,
+    "Tavor_mRNA": 18218,
+    "UHNBreast_drug_auc": 8,
+    "UMPDO1_drug_ic50_log10": 49,
+    "UMPDO1_mRNA": 28668,
+    "UMPDO1_mutation_gene": 3572,
+    "UMPDO1_mutation_raw": 5492,
+    "UMPDO1_mutation_site": 5163,
+    "UMPDO2_cnv": 22156,
+    "UMPDO2_drug_ic50_log10": 49,
+    "UMPDO2_mRNA": 23540,
+    "UMPDO2_mutation_gene": 11869,
+    "UMPDO2_mutation_raw": 16263,
+    "UMPDO2_mutation_site": 16189,
+    "UMPDO3_drug_ic50_log10": 48,
+    "UMPDO3_mRNA": 39783,
+    "Xeva_cnv": 19112,
+    "Xeva_drug_auc": 38,
+    "Xeva_drug_auc_raw": 38,
+    "Xeva_mRNA": 16534,
+    "Xeva_mutation_gene": 121211,
+    "Xeva_mutation_raw": 121211,
+    "drug_anno": 58365,
+    "drug_structure": 56234,
+    "gCSI_cnv": 20147,
+    "gCSI_drug_auc": 44,
+    "gCSI_drug_dose": 16688,
+    "gCSI_drug_ic50_censor": 13291,
+    "gCSI_drug_ic50_log10": 44,
+    "gCSI_drug_viability": 16688,
+    "gCSI_mutation_gene": 13480,
+    "gCSI_mutation_raw": 13480,
+    "projects": 23,
+    "sample_anno": 12639
+  },
+  "projects": [
+    {
+      "project_name": "CCLE",
+      "dataset_type": "CellLine",
+      "data_types": "cnv,drug_auc,drug_ic50_log10,drug_dose,fusion,meth,mRNA,mutation_gene,mutation_site,proteinms,proteinrppa",
+      "sample_count": 1811,
+      "drug_count": 24.0
+    },
+    {
+      "project_name": "CMP",
+      "dataset_type": "Mixed",
+      "data_types": "mRNA",
+      "sample_count": 1898,
+      "drug_count": 0.0
+    },
+    {
+      "project_name": "CTRDB",
+      "dataset_type": "Clinical",
+      "data_types": "mRNA",
+      "sample_count": 2745,
+      "drug_count": 36.0
+    },
+    {
+      "project_name": "CTRP1",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc",
+      "sample_count": 241,
+      "drug_count": 354.0
+    },
+    {
+      "project_name": "CTRP2",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc,drug_ic50_log10,drug_dose",
+      "sample_count": 887,
+      "drug_count": 545.0
+    },
+    {
+      "project_name": "FIMM",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc",
+      "sample_count": 50,
+      "drug_count": 52.0
+    },
+    {
+      "project_name": "GDSC",
+      "dataset_type": "CellLine",
+      "data_types": "cnv,mRNA,mutation_gene,mutation_site",
+      "sample_count": 1028,
+      "drug_count": 0.0
+    },
+    {
+      "project_name": "GDSC1",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc,drug_ic50_log10,drug_dose",
+      "sample_count": 983,
+      "drug_count": 339.0
+    },
+    {
+      "project_name": "GDSC2",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc,drug_ic50_log10,drug_dose",
+      "sample_count": 806,
+      "drug_count": 188.0
+    },
+    {
+      "project_name": "GRAY",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc",
+      "sample_count": 71,
+      "drug_count": 106.0
+    },
+    {
+      "project_name": "GSE280749",
+      "dataset_type": "PDO",
+      "data_types": "drug_auc,mRNA",
+      "sample_count": 28,
+      "drug_count": 7.0
+    },
+    {
+      "project_name": "HKUPDO",
+      "dataset_type": "PDO",
+      "data_types": "drug_auc,fusion,mRNA,mutation_gene,mutation_site",
+      "sample_count": 69,
+      "drug_count": 37.0
+    },
+    {
+      "project_name": "LICOB",
+      "dataset_type": "PDO",
+      "data_types": "cnv,drug_auc,meth,mRNA,mutation_gene,proteinms",
+      "sample_count": 65,
+      "drug_count": 76.0
+    },
+    {
+      "project_name": "NCI60",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc,mRNA",
+      "sample_count": 162,
+      "drug_count": 54773.0
+    },
+    {
+      "project_name": "PDTXBreast",
+      "dataset_type": "PDC",
+      "data_types": "drug_auc",
+      "sample_count": 37,
+      "drug_count": 98.0
+    },
+    {
+      "project_name": "Prism",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc,drug_ic50_log10,drug_dose",
+      "sample_count": 521,
+      "drug_count": 1442.0
+    },
+    {
+      "project_name": "Tavor",
+      "dataset_type": "PDC",
+      "data_types": "drug_auc,mRNA",
+      "sample_count": 53,
+      "drug_count": 46.0
+    },
+    {
+      "project_name": "UHNBreast",
+      "dataset_type": "CellLine",
+      "data_types": "drug_auc",
+      "sample_count": 57,
+      "drug_count": 8.0
+    },
+    {
+      "project_name": "UMPDO1",
+      "dataset_type": "PDO",
+      "data_types": "drug_ic50_log10,mRNA,mutation_gene,mutation_site",
+      "sample_count": 112,
+      "drug_count": 49.0
+    },
+    {
+      "project_name": "UMPDO2",
+      "dataset_type": "PDO",
+      "data_types": "drug_ic50_log10,cnv,mRNA,mutation_gene,mutation_site",
+      "sample_count": 40,
+      "drug_count": 49.0
+    },
+    {
+      "project_name": "UMPDO3",
+      "dataset_type": "PDO",
+      "data_types": "drug_ic50_log10,mRNA",
+      "sample_count": 42,
+      "drug_count": 48.0
+    },
+    {
+      "project_name": "Xeva",
+      "dataset_type": "PDX",
+      "data_types": "cnv,drug_auc,mRNA,mutation_gene",
+      "sample_count": 266,
+      "drug_count": 38.0
+    },
+    {
+      "project_name": "gCSI",
+      "dataset_type": "CellLine",
+      "data_types": "cnv,drug_auc,drug_ic50_log10,drug_dose,mutation_gene",
+      "sample_count": 579,
+      "drug_count": 44.0
+    }
+  ],
+  "metric_coverage": {
+    "auc": [
+      "CCLE",
+      "CTRP1",
+      "CTRP2",
+      "FIMM",
+      "GDSC1",
+      "GDSC2",
+      "GRAY",
+      "GSE280749",
+      "HKUPDO",
+      "LICOB",
+      "NCI60",
+      "PDTXBreast",
+      "Prism",
+      "Tavor",
+      "UHNBreast",
+      "Xeva",
+      "gCSI"
+    ],
+    "log10_ic50": [
+      "CCLE",
+      "CTRP2",
+      "GDSC1",
+      "GDSC2",
+      "Prism",
+      "UMPDO1",
+      "UMPDO2",
+      "UMPDO3",
+      "gCSI"
+    ]
+  },
+  "table_dims": {
+    "CCLE_cnv": [
+      19989,
+      1044
+    ],
+    "CCLE_drug_auc": [
+      24,
+      504
+    ],
+    "CCLE_drug_ic50_log10": [
+      24,
+      504
+    ],
+    "CCLE_fusion": [
+      35609,
+      2
+    ],
+    "CCLE_fusion_raw": [
+      35609,
+      2
+    ],
+    "CCLE_mRNA": [
+      18881,
+      1407
+    ],
+    "CCLE_meth": [
+      20192,
+      844
+    ],
+    "CCLE_mutation_gene": [
+      779882,
+      2
+    ],
+    "CCLE_proteinms_zscore": [
+      11476,
+      376
+    ],
+    "CCLE_proteinrppa_zscore": [
+      214,
+      900
+    ],
+    "CMP_mRNA": [
+      40897,
+      1899
+    ],
+    "CTRP1_drug_auc": [
+      354,
+      242
+    ],
+    "CTRP1_drug_auc_raw": [
+      354,
+      242
+    ],
+    "CTRP2_drug_auc": [
+      545,
+      888
+    ],
+    "CTRP2_drug_ic50_log10": [
+      545,
+      888
+    ],
+    "FIMM_drug_auc": [
+      52,
+      51
+    ],
+    "GDSC1_drug_auc": [
+      339,
+      984
+    ],
+    "GDSC1_drug_ic50_log10": [
+      339,
+      984
+    ],
+    "GDSC2_drug_auc": [
+      188,
+      807
+    ],
+    "GDSC2_drug_ic50_log10": [
+      188,
+      807
+    ],
+    "GDSC_cnv": [
+      21588,
+      969
+    ],
+    "GDSC_mRNA": [
+      16085,
+      969
+    ],
+    "GDSC_mutation_gene": [
+      4334,
+      2
+    ],
+    "GRAY_drug_auc": [
+      106,
+      72
+    ],
+    "GSE280749_drug_auc": [
+      7,
+      21
+    ],
+    "GSE280749_mRNA": [
+      61510,
+      17
+    ],
+    "HKUPDO_drug_auc": [
+      37,
+      10
+    ],
+    "HKUPDO_fusion": [
+      267,
+      2
+    ],
+    "HKUPDO_fusion_raw": [
+      283,
+      34
+    ],
+    "HKUPDO_mRNA_zscore": [
+      9843,
+      53
+    ],
+    "HKUPDO_mutation_gene": [
+      18460,
+      2
+    ],
+    "LICOB_cnv": [
+      23152,
+      66
+    ],
+    "LICOB_drug_auc": [
+      76,
+      65
+    ],
+    "LICOB_drug_auc_raw": [
+      76,
+      65
+    ],
+    "LICOB_mRNA_zscore": [
+      19327,
+      66
+    ],
+    "LICOB_meth_zscore": [
+      5102,
+      66
+    ],
+    "LICOB_mutation_gene": [
+      9775,
+      2
+    ],
+    "LICOB_proteinms_zscore": [
+      6826,
+      66
+    ],
+    "NCI60_drug_auc": [
+      54773,
+      163
+    ],
+    "NCI60_mRNA": [
+      17311,
+      61
+    ],
+    "PDTXBreast_drug_auc": [
+      98,
+      38
+    ],
+    "Prism_drug_auc": [
+      1442,
+      480
+    ],
+    "Prism_drug_ic50_log10": [
+      1442,
+      480
+    ],
+    "Tavor_drug_auc": [
+      46,
+      54
+    ],
+    "Tavor_mRNA": [
+      18218,
+      44
+    ],
+    "UHNBreast_drug_auc": [
+      8,
+      58
+    ],
+    "UMPDO1_drug_ic50_log10": [
+      49,
+      79
+    ],
+    "UMPDO1_mRNA": [
+      28668,
+      91
+    ],
+    "UMPDO1_mutation_gene": [
+      3572,
+      2
+    ],
+    "UMPDO2_cnv": [
+      22156,
+      21
+    ],
+    "UMPDO2_drug_ic50_log10": [
+      49,
+      36
+    ],
+    "UMPDO2_mRNA": [
+      23540,
+      35
+    ],
+    "UMPDO2_mutation_gene": [
+      11869,
+      2
+    ],
+    "UMPDO3_drug_ic50_log10": [
+      48,
+      43
+    ],
+    "UMPDO3_mRNA": [
+      39783,
+      15
+    ],
+    "Xeva_cnv": [
+      19112,
+      191
+    ],
+    "Xeva_drug_auc": [
+      38,
+      253
+    ],
+    "Xeva_drug_auc_raw": [
+      38,
+      253
+    ],
+    "Xeva_mRNA": [
+      16534,
+      192
+    ],
+    "Xeva_mutation_gene": [
+      121211,
+      2
+    ],
+    "gCSI_cnv": [
+      20147,
+      330
+    ],
+    "gCSI_drug_auc": [
+      44,
+      570
+    ],
+    "gCSI_drug_ic50_log10": [
+      44,
+      570
+    ],
+    "gCSI_mutation_gene": [
+      13480,
+      2
+    ]
+  },
+  "manuscript_expectations": {
+    "note": "以下数字来自 GSE280749 入库前快照（21 datasets / 10,625 samples / 58,316 entries），当前库为 22 个项目且已重构 ic50 为 log10、新增 CMP_mRNA；差异属预期，仅作文档记录，本轮不作为测试断言。",
+    "cacna1h_paclitaxel": {
+      "cell_pdc_effect": -0.333,
+      "cell_pdc_n_datasets": 29,
+      "pdo_pdx_effect": -0.33,
+      "pdo_pdx_n_datasets": 2,
+      "ctrdb_effect": -0.242,
+      "ctrdb_n_cohorts": 2,
+      "gse194040_p": 0.002,
+      "merged_p": 0.027,
+      "roc_auc": 0.669
+    }
+  },
+  "notes": [
+    "CMP_mRNA 已入库（features x 1898 CVCL 样本），projects 中以 dataset_type='Mixed' 登记",
+    "药敏表命名: <project>_drug_auc 与 <project>_drug_ic50_log10（log10 µM），另有 <project>_drug_ic50_censor"
+  ]
+}

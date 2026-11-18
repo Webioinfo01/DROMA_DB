@@ -1,0 +1,10 @@
+data/snapshots/*.sqlite
+data/snapshots/*.sqlite-shm
+data/snapshots/*.sqlite-wal
+*.Rcheck/
+.Rhistory
+.RData
+.Rproj.user/
+__pycache__/
+*.pyc
+.venv/
