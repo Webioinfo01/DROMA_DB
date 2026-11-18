@@ -147,16 +147,18 @@ function loadClinicalOptions() {
   return clinicalOptionsRequest;
 }
 
-function renderCoverage() {
-  const responseProjects = projects.filter(p => p.analyzable);
-  const features = new Set(projects.flatMap(p => p.feature_types || []));
-  const metrics = new Set(projects.flatMap(p => p.metrics || []));
-  el("count-projects").textContent = fmt(projects.length);
-  el("count-response").textContent = fmt(responseProjects.length);
-  el("count-omics").textContent = fmt(features.size);
-  el("count-metrics").textContent = fmt(metrics.size);
+function renderCoverage(coverage) {
+  el("count-samples").textContent = fmt(coverage.n_samples);
+  el("count-drugs").textContent = fmt(coverage.n_drugs);
+  el("count-response-samples").textContent = fmt(coverage.n_response_samples);
+  el("count-datasets").textContent = fmt(coverage.n_datasets);
+  el("coverage-detail").textContent =
+    `${fmt(coverage.n_response_datasets)} preclinical response datasets · ` +
+    `${fmt(coverage.n_omics_types)} omics feature types · ` +
+    `${fmt(coverage.n_metrics)} drug sensitivity metrics`;
   el("coverage-status").hidden = true;
   el("coverage-stats").hidden = false;
+  el("coverage-detail").hidden = false;
 }
 
 function renderDatasets() {
@@ -203,7 +205,6 @@ function setProjectOptions(names) {
 async function loadProjects() {
   const data = await api("/api/projects");
   projects = data.projects || [];
-  renderCoverage();
   renderDatasets();
 
   // Only datasets with a sensitivity metric support pair and batch analyses.
@@ -388,10 +389,12 @@ renderNavigation();
 
 loadProjects().catch(error => {
   setProjectOptions([]);
-  setStatus("coverage-status", "Dataset counts are currently unavailable.");
   setStatus("browse-status", `Could not load datasets. ${error.message}`, true);
   for (const tool of projectTools) {
     setStatus(`${tool}-status`, "Could not load datasets. Reload the page to try again.", true);
   }
+});
+api("/api/coverage").then(renderCoverage).catch(error => {
+  setStatus("coverage-status", `Coverage counts are currently unavailable. ${error.message}`, true);
 });
 loadClinicalOptions().catch(() => { /* Typed drug and gene values can still be used. */ });

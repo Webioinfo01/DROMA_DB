@@ -85,6 +85,10 @@ pr <- plumber::pr_get(pr, "/api/projects", function(res) {
   .handle(res, dromas_api_projects(con))
 })
 
+pr <- plumber::pr_get(pr, "/api/coverage", function(res) {
+  .handle(res, dromas_api_coverage(con))
+})
+
 pr <- plumber::pr_get(pr, "/api/metrics", function(res, project = "CCLE") {
   .handle(res, dromas_api_metrics(con, project))
 })

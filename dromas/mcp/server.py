@@ -111,6 +111,18 @@ def list_projects() -> list[TextContent]:
 
 
 @mcp.tool
+def database_coverage() -> list[TextContent]:
+    """Summarize what the DROMAS database holds.
+
+    Counts are deduplicated across datasets: samples are distinct harmonized
+    model identifiers, drugs are distinct compounds across every response
+    table, and `samples_with_response` counts the models that carry drug
+    response data.
+    """
+    return [_text(_get("/api/coverage"))]
+
+
+@mcp.tool
 def list_metrics(project: str) -> list[TextContent]:
     """Describe the drug sensitivity metrics available in one project.
 

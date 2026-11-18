@@ -12,6 +12,24 @@ test_that("dromas_api_projects() lists projects with metrics and feature types",
   expect_identical(unlist(cc$metrics), c("auc", "log10_ic50"))
 })
 
+test_that("dromas_api_coverage() counts deduplicated samples, drugs and datasets", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_coverage(con)
+  expect_identical(res$status, "ok")
+  expect_identical(res$n_datasets, 23L)
+  expect_gt(res$n_samples, 5000L)
+  expect_gt(res$n_drugs, 50000L)
+  expect_gt(res$n_response_samples, 1000L)
+  # the response subset cannot exceed the sample pool
+  expect_lte(res$n_response_samples, res$n_samples)
+  expect_gte(res$n_response_datasets, 15L)
+  expect_gte(res$n_omics_types, 5L)
+  expect_gte(res$n_metrics, 1L)
+})
+
 test_that("dromas_api_metrics() describes direction and unit", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

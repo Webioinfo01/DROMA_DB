@@ -38,11 +38,18 @@ async def main() -> None:
             "list_tumor_types",
             "list_clinical_options",
             "list_features",
+            "database_coverage",
             "drug_omic_pair",
             "batch_screen",
             "clinical_validate",
         }
         assert expected <= tools, tools
+
+        coverage = _json_block(await client.call_tool("database_coverage", {}))
+        assert coverage["n_datasets"] >= 20
+        assert coverage["n_samples"] > 0
+        assert coverage["n_drugs"] > 0
+        assert coverage["n_response_samples"] <= coverage["n_samples"]
 
         metrics = _json_block(await client.call_tool("list_metrics",
                                                      {"project": "CCLE"}))
@@ -108,7 +115,7 @@ async def main() -> None:
         assert abs(clinical_data["roc_auc"] - 0.669) < 0.01
         assert _count_images(clinical) == 2
 
-    print("MCP smoke test passed: 8 tools, discovery + pair/batch/clinical with images")
+    print("MCP smoke test passed: 9 tools, discovery + pair/batch/clinical with images")
 
 
 if __name__ == "__main__":

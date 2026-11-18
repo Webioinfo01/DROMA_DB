@@ -75,6 +75,80 @@ dromas_api_projects <- function(con) {
   list(status = "ok", n = length(rows), projects = rows)
 }
 
+#' Database-wide coverage counts
+#'
+#' Counts what the database holds, deduplicated across datasets:
+#'
+#' - `n_samples`: distinct harmonized sample identifiers in `sample_anno`
+#'   (a model profiled in several datasets counts once);
+#' - `n_drugs`: distinct drugs across every `*_drug_auc` and
+#'   `*_drug_ic50_log10` table;
+#' - `n_response_samples`: distinct models that appear in at least one drug
+#'   response table;
+#' - `n_datasets`: number of registered projects.
+#'
+#' @param con A read-only DROMAS connection.
+#' @return A list with the counts above plus `n_response_datasets`,
+#'   `n_omics_types` and `n_metrics`.
+#' @export
+dromas_api_coverage <- function(con) {
+  projects <- dromas_project_info(con)
+  tables <- .dromas_table_names(con)
+  drug_tables <- grep("_(drug_auc|drug_ic50_log10)$", tables, value = TRUE)
+
+  anno <- DBI::dbGetQuery(
+    con,
+    paste0("SELECT SampleID, ProjectID, HarmonizedIdentifier FROM sample_anno")
+  )
+  harmonized <- trimws(anno$HarmonizedIdentifier)
+  empty <- is.na(harmonized) | !nzchar(harmonized)
+  harmonized[empty] <- anno$SampleID[empty]
+
+  response_samples <- character(0)
+  for (table in drug_tables) {
+    project <- sub("_(drug_auc|drug_ic50_log10)$", "", table)
+    columns <- setdiff(DBI::dbListFields(con, table), dromas_meta_columns())
+    response_samples <- c(
+      response_samples,
+      harmonized[anno$ProjectID == project & anno$SampleID %in% columns]
+    )
+  }
+
+  n_drugs <- 0L
+  if (length(drug_tables) > 0L) {
+    union_sql <- paste(
+      sprintf("SELECT feature_id FROM %s", DBI::dbQuoteIdentifier(con, drug_tables)),
+      collapse = " UNION "
+    )
+    n_drugs <- DBI::dbGetQuery(
+      con, sprintf("SELECT COUNT(*) n FROM (%s)", union_sql)
+    )$n
+  }
+
+  metrics <- character(0)
+  omics_types <- character(0)
+  for (project in projects$project_name) {
+    metrics <- c(metrics, tryCatch(dromas_available_metrics(con, project),
+                                   error = function(e) character(0)))
+    omics_types <- c(omics_types, tryCatch(.dromas_available_feature_types(con, project),
+                                            error = function(e) character(0)))
+  }
+
+  list(
+    status = "ok",
+    n_samples = length(unique(harmonized)),
+    n_drugs = as.integer(n_drugs),
+    n_response_samples = length(unique(response_samples)),
+    n_datasets = nrow(projects),
+    n_response_datasets = sum(vapply(projects$project_name, function(p) {
+      length(tryCatch(dromas_available_metrics(con, p),
+                      error = function(e) character(0))) > 0L
+    }, logical(1))),
+    n_omics_types = length(unique(omics_types)),
+    n_metrics = length(unique(metrics))
+  )
+}
+
 #' Metric metadata for one project
 #'
 #' @param con A read-only DROMAS connection.

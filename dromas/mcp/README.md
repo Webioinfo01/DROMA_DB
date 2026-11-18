@@ -9,6 +9,7 @@ requests and formats responses; all statistics and figures are produced by the
 | Tool | Purpose |
 |---|---|
 | `list_projects()` | projects, dataset type, sample/drug counts, metrics, omics layers |
+| `database_coverage()` | database-wide counts: deduplicated samples, drugs, response samples, datasets |
 | `list_features(project, feature_type, query, limit)` | gene / protein / drug id search |
 | `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots |
 | `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, top_n)` | F group: genome-wide screen + volcano plot |
