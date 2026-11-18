@@ -41,8 +41,20 @@ dromas_snapshot_db <- function() {
   NA_character_
 }
 
+# CTRDB expression database lives next to the main database
+dromas_ctrdb_db <- function() {
+  db <- dromas_test_db()
+  if (is.na(db)) return(NA_character_)
+  candidate <- file.path(dirname(db), "ctrdb.sqlite")
+  if (file.exists(candidate)) candidate else NA_character_
+}
+
 skip_if_no_db <- function() {
   if (is.na(dromas_test_db())) testthat::skip("test database not available")
+}
+
+skip_if_no_ctrdb <- function() {
+  if (is.na(dromas_ctrdb_db())) testthat::skip("CTRDB database not available")
 }
 
 skip_if_no_snapshot <- function() {
