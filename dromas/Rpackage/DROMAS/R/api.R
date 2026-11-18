@@ -123,6 +123,63 @@ dromas_api_features <- function(con, project, type = "mRNA",
        subset = subset, n = length(ids), features = as.list(ids))
 }
 
+#' Tumor types annotated for one project
+#'
+#' Tumor-type values come from `sample_anno` for the requested project; these
+#' are exactly the values the `tumor_type` filter of [analyzeDrugOmicPair()]
+#' matches against.
+#'
+#' @param con A read-only DROMAS connection.
+#' @param project Project name.
+#' @return A list with `project` and `tumor_types`, each a list with
+#'   `tumor_type` and `n` (annotated samples), sorted by decreasing `n`.
+#' @export
+dromas_api_tumor_types <- function(con, project) {
+  project <- as.character(project)[[1]]
+  known <- DBI::dbGetQuery(con, "SELECT project_name FROM projects")$project_name
+  if (!project %in% known) {
+    stop("Unknown project: ", project, call. = FALSE)
+  }
+  rows <- DBI::dbGetQuery(
+    con,
+    paste0(
+      "SELECT TumorType AS tumor_type, COUNT(*) AS n FROM sample_anno ",
+      "WHERE ProjectID = ? AND TumorType IS NOT NULL AND TumorType != '' ",
+      "GROUP BY TumorType ORDER BY n DESC, tumor_type"
+    ),
+    params = list(project)
+  )
+  list(status = "ok", project = project,
+       tumor_types = lapply(seq_len(nrow(rows)),
+                            function(i) as.list(rows[i, , drop = FALSE])))
+}
+
+#' Drug and tumor-type options for the clinical panel
+#'
+#' Values come from the CTRDB rows of `sample_anno` (`ProjectID = 'CTRDB'`
+#' with `CliUsedDrug IS NOT NULL`) — the only rows
+#' [dromas_clinical_samples()] can analyse.
+#'
+#' @param con A read-only DROMAS connection.
+#' @return A list with `drugs` and `tumor_types`, each a list of `value` + `n`
+#'   lists sorted by decreasing `n`.
+#' @export
+dromas_api_clinical_options <- function(con) {
+  fetch <- function(column) {
+    rows <- DBI::dbGetQuery(
+      con,
+      paste0("SELECT ", column, " AS value, COUNT(*) AS n FROM sample_anno ",
+             "WHERE ProjectID = 'CTRDB' AND CliUsedDrug IS NOT NULL ",
+             "AND ", column, " IS NOT NULL AND ", column, " != '' ",
+             "GROUP BY ", column, " ORDER BY n DESC, value")
+    )
+    lapply(seq_len(nrow(rows)), function(i) as.list(rows[i, , drop = FALSE]))
+  }
+  list(status = "ok",
+       drugs = fetch("CliUsedDrug"),
+       tumor_types = fetch("TumorType"))
+}
+
 #' POST /api/pair handler
 #'
 #' @param con A read-only DROMAS connection.

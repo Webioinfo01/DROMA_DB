@@ -153,3 +153,33 @@ test_that("dromas_api_features() searches a CMP subset", {
   expect_identical(res$table, "cmp_mrna_sanger_cellline")
   expect_true("TP53" %in% unlist(res$features))
 })
+
+test_that("dromas_api_tumor_types() lists a project's annotated tumor types", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_tumor_types(con, "CCLE")
+  expect_identical(res$status, "ok")
+  expect_gt(length(res$tumor_types), 0L)
+  types <- vapply(res$tumor_types, `[[`, "", "tumor_type")
+  expect_true(all(nzchar(types)))
+  ns <- vapply(res$tumor_types, `[[`, 0L, "n")
+  expect_true(all(ns > 0L))
+  expect_true(!is.unsorted(rev(ns)))  # sorted by decreasing n
+
+  expect_error(dromas_api_tumor_types(con, "NOSUCHPROJECT"), "Unknown project")
+})
+
+test_that("dromas_api_clinical_options() lists CTRDB drugs and tumor types", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_clinical_options(con)
+  drugs <- vapply(res$drugs, `[[`, "", "value")
+  tumors <- vapply(res$tumor_types, `[[`, "", "value")
+  expect_true("Paclitaxel" %in% drugs)
+  expect_true("breast cancer" %in% tumors)
+  expect_true(all(nzchar(drugs)) && all(nzchar(tumors)))
+})

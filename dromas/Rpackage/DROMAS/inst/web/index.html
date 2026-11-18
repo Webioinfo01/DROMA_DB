@@ -92,7 +92,7 @@
         <div><label>Feature</label><input id="pair-feature" list="pair-feature-list" value="CACNA1H"><datalist id="pair-feature-list"></datalist></div>
         <div><label>Feature type</label><select id="pair-ftype"></select></div>
         <div><label>Sensitivity metric</label><select id="pair-metric"></select></div>
-        <div><label>Tumor type</label><input id="pair-tumor" value="all"></div>
+        <div><label>Tumor type</label><select id="pair-tumor"><option value="all">all</option></select></div>
       </div>
       <button class="run" id="pair-run">Analyse</button>
       <div class="status" id="pair-status"></div>
@@ -125,8 +125,8 @@
       <p class="hint">Responders vs non-responders per cohort (Cliff's delta), pooled meta-analysis and ROC / AUC.</p>
       <div class="grid">
         <div><label>Drug</label><input id="clin-drug" list="clin-drug-list" value="Paclitaxel"><datalist id="clin-drug-list"></datalist></div>
-        <div><label>Feature</label><input id="clin-feature" value="CACNA1H"></div>
-        <div><label>Tumor type</label><input id="clin-tumor" value="breast cancer"></div>
+        <div><label>Feature</label><input id="clin-feature" list="clin-feature-list" value="CACNA1H"><datalist id="clin-feature-list"></datalist></div>
+        <div><label>Tumor type</label><select id="clin-tumor"><option value="all">all</option></select></div>
         <div><label>Normalization</label>
           <select id="clin-norm"><option value="none">none</option><option value="zscore">z-score (per cohort)</option></select>
         </div>
@@ -239,13 +239,50 @@ function syncFeatureTypes(projectId, ftypeId) {
   fillSelect(el(ftypeId), featureTypesFor(el(projectId).value));
 }
 
+function debounce(fn, wait) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), wait);
+  };
+}
+
 async function loadDatalist(inputId, listId, project, type, metric) {
   const list = el(listId);
   if (!project) return;
+  const q = el(inputId).value.trim();
   try {
-    const data = await api(`/api/features?project=${encodeURIComponent(project)}&type=${encodeURIComponent(type)}&metric=${encodeURIComponent(metric || "auc")}&limit=200`);
+    const data = await api(`/api/features?project=${encodeURIComponent(project)}&type=${encodeURIComponent(type)}&metric=${encodeURIComponent(metric || "auc")}&q=${encodeURIComponent(q)}&limit=200`);
     list.innerHTML = (data.features || []).map(f => `<option value="${f}"></option>`).join("");
   } catch (e) { /* suggestions are best-effort */ }
+}
+
+// suggestions refresh as the user types (the id space is too large to preload)
+function wireDatalist(inputId, listId, resolve) {
+  el(inputId).addEventListener("input", debounce(() => {
+    const { project, type, metric } = resolve();
+    loadDatalist(inputId, listId, project, type, metric);
+  }, 200));
+}
+
+async function loadTumorSelect(project) {
+  const node = el("pair-tumor");
+  try {
+    const data = await api(`/api/tumor_types?project=${encodeURIComponent(project)}`);
+    fillSelect(node, ["all", ...(data.tumor_types || []).map(t => t.tumor_type)], "all");
+  } catch (e) {
+    fillSelect(node, ["all"], "all");
+  }
+}
+
+async function loadClinicalOptions() {
+  const data = await api("/api/clinical_options");
+  fillSelect(el("clin-tumor"),
+    ["all", ...(data.tumor_types || []).map(t => t.value)],
+    (data.tumor_types || []).some(t => t.value === "breast cancer")
+      ? "breast cancer" : "all");
+  el("clin-drug-list").innerHTML = (data.drugs || [])
+    .map(d => `<option value="${d.value}"></option>`).join("");
 }
 
 // --- projects -------------------------------------------------------------
@@ -287,13 +324,38 @@ async function loadProjects() {
   loadDatalist("pair-drug", "pair-drug-list", "CCLE", "drug", "auc");
   loadDatalist("pair-feature", "pair-feature-list", "CCLE", "mRNA", "auc");
   loadDatalist("batch-drug", "batch-drug-list", "CCLE", "drug", "auc");
-  loadDatalist("clin-drug", "clin-drug-list", "CCLE", "drug", "auc");
+  loadTumorSelect("CCLE");
+  loadClinicalOptions().catch(() => { /* suggestions are best-effort */ });
+  loadDatalist("clin-feature", "clin-feature-list", "CCLE", "mRNA", "auc");
+
+  wireDatalist("pair-drug", "pair-drug-list", () => ({
+    project: el("pair-project").value, type: "drug", metric: el("pair-metric").value
+  }));
+  wireDatalist("pair-feature", "pair-feature-list", () => ({
+    project: el("pair-project").value, type: el("pair-ftype").value, metric: el("pair-metric").value
+  }));
+  wireDatalist("batch-drug", "batch-drug-list", () => ({
+    project: el("batch-project").value, type: "drug", metric: el("batch-metric").value
+  }));
+  wireDatalist("clin-feature", "clin-feature-list", () => ({
+    project: "CCLE", type: "mRNA", metric: "auc"
+  }));
 }
 
 // --- pair -----------------------------------------------------------------
 el("pair-project").addEventListener("change", () => {
   syncMetricSelect("pair-project", "pair-metric");
   loadDatalist("pair-drug", "pair-drug-list", el("pair-project").value, "drug", el("pair-metric").value);
+  loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
+  loadTumorSelect(el("pair-project").value);
+});
+
+el("pair-metric").addEventListener("change", () => {
+  loadDatalist("pair-drug", "pair-drug-list", el("pair-project").value, "drug", el("pair-metric").value);
+  loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
+});
+
+el("pair-ftype").addEventListener("change", () => {
   loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
 });
 
@@ -333,6 +395,10 @@ el("pair-run").addEventListener("click", async () => {
 // --- batch ----------------------------------------------------------------
 el("batch-project").addEventListener("change", () => {
   syncMetricSelect("batch-project", "batch-metric");
+  loadDatalist("batch-drug", "batch-drug-list", el("batch-project").value, "drug", el("batch-metric").value);
+});
+
+el("batch-metric").addEventListener("change", () => {
   loadDatalist("batch-drug", "batch-drug-list", el("batch-project").value, "drug", el("batch-metric").value);
 });
 

@@ -99,6 +99,14 @@ pr <- plumber::pr_get(pr, "/api/features",
   ))
 })
 
+pr <- plumber::pr_get(pr, "/api/tumor_types", function(res, project) {
+  .handle(res, dromas_api_tumor_types(con, project))
+})
+
+pr <- plumber::pr_get(pr, "/api/clinical_options", function(res) {
+  .handle(res, dromas_api_clinical_options(con))
+})
+
 pr <- plumber::pr_post(pr, "/api/pair", function(req, res) {
   .handle(res, {
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
