@@ -108,6 +108,21 @@ pr <- plumber::pr_get(pr, "/api/tumor_types", function(res, project) {
   .handle(res, dromas_api_tumor_types(con, project))
 })
 
+pr <- plumber::pr_get(pr, "/api/pair_sides", function(res,
+                                                      feature_type = "mRNA",
+                                                      metric = "auc") {
+  .handle(res, dromas_api_pair_sides(con, feature_type, metric))
+})
+
+pr <- plumber::pr_get(pr, "/api/pair_selection", function(res, project, omic_project,
+                                                          feature_type = "mRNA",
+                                                          metric = "auc", drug = "",
+                                                          feature = "", tumor_type = "all") {
+  .handle(res, dromas_api_pair_selection(
+    con, project, omic_project, feature_type, metric, drug, feature, tumor_type
+  ))
+})
+
 pr <- plumber::pr_get(pr, "/api/clinical_options", function(res) {
   .handle(res, dromas_api_clinical_options(con))
 })
@@ -125,6 +140,13 @@ pr <- plumber::pr_post(pr, "/api/pair", function(req, res) {
   .handle(res, {
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
     dromas_api_pair(con, params)
+  })
+})
+
+pr <- plumber::pr_post(pr, "/api/cross", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_cross(con, params)
   })
 })
 

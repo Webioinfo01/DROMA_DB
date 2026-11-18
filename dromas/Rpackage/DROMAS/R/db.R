@@ -302,11 +302,10 @@ dromas_match_samples <- function(con, table_a, table_b,
                                  exclude = dromas_meta_columns()) {
   cols_a <- .dromas_sample_columns(con, table_a, exclude)
   cols_b <- .dromas_sample_columns(con, table_b, exclude)
+  .dromas_match_sample_columns(cols_a, cols_b, dromas_sample_aliases(con))
+}
 
-  used_a <- character(0)
-  used_b <- character(0)
-  aliases <- dromas_sample_aliases(con)
-
+.dromas_match_sample_columns <- function(cols_a, cols_b, aliases) {
   # round 1: exact name matches, harmonized id resolved through sample_anno
   # when the column name is a known alias (falls back to the name itself)
   common <- intersect(cols_a, cols_b)
@@ -328,34 +327,24 @@ dromas_match_samples <- function(con, table_a, table_b,
       stringsAsFactors = FALSE
     ))
   }
-  used_a <- common
-  used_b <- common
-
   # round 2: alias-based matches on the remaining columns
-  rest_a <- setdiff(cols_a, used_a)
-  rest_b <- setdiff(cols_b, used_b)
+  rest_a <- setdiff(cols_a, common)
+  rest_b <- setdiff(cols_b, common)
   if (length(rest_a) > 0L && length(rest_b) > 0L) {
-    idx_a <- match(rest_a, aliases$alias)
-    idx_b <- match(rest_b, aliases$alias)
-    harm_a <- ifelse(is.na(idx_a), NA_character_, aliases$harmonized[idx_a])
-    harm_b <- ifelse(is.na(idx_b), NA_character_, aliases$harmonized[idx_b])
-
-    for (i in seq_along(rest_a)) {
-      ha <- harm_a[[i]]
-      if (is.na(ha)) next
-      cand_b <- rest_b[!is.na(harm_b) & harm_b == ha]
-      if (length(cand_b) != 1L) next
-      # each column may be used only once on both sides
-      if (rest_a[[i]] %in% used_a || cand_b[[1]] %in% used_b) next
+    harm_a <- aliases$harmonized[match(rest_a, aliases$alias)]
+    harm_b <- aliases$harmonized[match(rest_b, aliases$alias)]
+    unique_b <- which(!is.na(harm_b) & !duplicated(harm_b) &
+                        !duplicated(harm_b, fromLast = TRUE))
+    hit <- unique_b[match(harm_a, harm_b[unique_b])]
+    keep <- !is.na(hit) & !duplicated(harm_a)
+    if (any(keep)) {
       pairs <- rbind(pairs, data.frame(
-        a = rest_a[[i]],
-        b = cand_b[[1]],
-        harmonized_id = ha,
+        a = rest_a[keep],
+        b = rest_b[hit[keep]],
+        harmonized_id = harm_a[keep],
         match_type = "alias",
         stringsAsFactors = FALSE
       ))
-      used_a <- c(used_a, rest_a[[i]])
-      used_b <- c(used_b, cand_b[[1]])
     }
   }
 

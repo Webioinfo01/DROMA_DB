@@ -18,6 +18,7 @@ Imports:
     effsize,
     ggplot2,
     meta,
+    patchwork,
     stats,
     grDevices,
     base64enc,

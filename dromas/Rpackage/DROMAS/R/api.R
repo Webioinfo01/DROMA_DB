@@ -221,6 +221,120 @@ dromas_api_features <- function(con, project, type = "mRNA",
        subset = subset, n = length(ids), features = as.list(ids))
 }
 
+#' Compatible datasets for drug-omics pair analysis
+#'
+#' @param con A read-only DROMAS connection.
+#' @param feature_type,metric Omics type and drug metric for the two project lists.
+#' @return A list with `drug_projects` and `omic_projects` for the requested
+#'   type and metric, and `compatible_pairs` across all types and metrics. Each
+#'   pair has at least three matched sample columns and lists tumor types with
+#'   at least three matches.
+#' @export
+dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
+  dromas_metric_info(metric)
+  inventory <- dromas_api_projects(con)$projects
+  drug_sources <- do.call(rbind, lapply(inventory, function(p) {
+    metrics <- unlist(p$metrics)
+    if (!length(metrics)) return(NULL)
+    data.frame(project = p$project_name, metric = metrics,
+               table = vapply(metrics, function(m) {
+                 dromas_resolve_table(con, p$project_name, metric = m)
+               }, character(1)))
+  }))
+  omic_sources <- do.call(rbind, lapply(inventory, function(p) {
+    types <- unlist(p$feature_types)
+    if (!length(types) || toupper(p$project_name) == "CMP") return(NULL)
+    data.frame(project = p$project_name, type = types,
+               table = vapply(types, function(type) {
+                 dromas_matrix_table(con, p$project_name, type)
+               }, character(1)))
+  }))
+
+  pairs <- list()
+  if (!is.null(drug_sources) && !is.null(omic_sources)) {
+    tables <- unique(c(drug_sources$table, omic_sources$table))
+    columns <- stats::setNames(lapply(tables, function(table) {
+      .dromas_sample_columns(con, table)
+    }), tables)
+    aliases <- dromas_sample_aliases(con)
+    for (project in unique(drug_sources$project)) {
+      anno <- .dromas_project_anno(con, project)
+      tumors <- sort(unique(anno$TumorType[nzchar(anno$TumorType)]))
+      for (i in which(drug_sources$project == project)) {
+        drug <- drug_sources[i, ]
+        for (j in seq_len(nrow(omic_sources))) {
+          omic <- omic_sources[j, ]
+          matched <- .dromas_match_sample_columns(
+            columns[[omic$table]], columns[[drug$table]], aliases
+          )
+          if (nrow(matched) < 3L) next
+          has_samples <- vapply(tumors, function(tumor) {
+            length(.dromas_tumor_samples(anno, matched$b, tumor)) >= 3L
+          }, logical(1))
+          pairs[[length(pairs) + 1L]] <- list(
+            drug_project = project, metric = drug$metric,
+            omic_project = omic$project, feature_type = omic$type,
+            n_matched = nrow(matched), tumor_types = as.list(tumors[has_samples])
+          )
+        }
+      }
+    }
+  }
+
+  selected <- Filter(function(pair) {
+    pair$metric == metric && pair$feature_type == feature_type
+  }, pairs)
+  list(status = "ok",
+       drug_projects = as.list(unique(vapply(selected, `[[`, "", "drug_project"))),
+       omic_projects = as.list(unique(vapply(selected, `[[`, "", "omic_project"))),
+       compatible_pairs = pairs)
+}
+
+.dromas_exact_feature_id <- function(con, table, value) {
+  if (is.null(value) || !nzchar(trimws(value))) return(NULL)
+  value <- trimws(value)
+  id <- DBI::dbGetQuery(con, paste0(
+    "SELECT feature_id FROM ", DBI::dbQuoteIdentifier(con, table),
+    " WHERE feature_id = ? COLLATE NOCASE ",
+    "ORDER BY (feature_id = ?) DESC, feature_id LIMIT 1"
+  ), params = list(value, value))$feature_id
+  if (length(id)) id[[1]] else NULL
+}
+
+#' Check values in the selected drug and omics datasets
+#'
+#' @param con A read-only DROMAS connection.
+#' @param project,omic_project Drug response and omics project names.
+#' @param drug,feature Optional drug name and feature ID.
+#' @inheritParams analyzeDrugOmicPair
+#' @return Canonical `drug` and `feature` IDs if present, `n_samples` with
+#'   both measurements, and whether their correlation can be computed (`ready`).
+#' @export
+dromas_api_pair_selection <- function(con, project, omic_project,
+                                      feature_type = "mRNA", metric = "auc",
+                                      drug = NULL, feature = NULL, tumor_type = "all") {
+  drug_table <- dromas_resolve_table(con, project, metric = metric)
+  omics_table <- dromas_matrix_table(con, omic_project, feature_type)
+  drug <- .dromas_exact_feature_id(con, drug_table, drug)
+  feature <- .dromas_exact_feature_id(con, omics_table, feature)
+  n <- NA_integer_
+  ready <- FALSE
+  if (!is.null(drug) && !is.null(feature)) {
+    matched <- dromas_match_samples(con, omics_table, drug_table)
+    matched <- .dromas_filter_pair_samples(con, project, matched, tumor_type)
+    n <- 0L
+    if (nrow(matched) > 0L) {
+      drug_values <- dromas_load_drug(con, project, drug, metric = metric,
+                                      samples = matched$b)
+      expr <- dromas_load_matrix(con, omics_table, features = feature, samples = matched$a)
+      values <- .dromas_pair_values(expr, drug_values, matched)
+      n <- length(values$samples)
+      ready <- n >= 3L && .dromas_pair_varies(values)
+    }
+  }
+  list(status = "ok", drug = drug, feature = feature, n_samples = n, ready = ready)
+}
+
 #' Tumor types annotated for one project
 #'
 #' Tumor-type values come from `sample_anno` for the requested project; these
@@ -302,7 +416,8 @@ dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
 #' @param con A read-only DROMAS connection.
 #' @param params Decoded JSON body with `project` (string or vector), `drug`,
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
-#'   `censor_filter`, `tumor_type`.
+#'   `censor_filter`, `tumor_type`, `omic_project` (optional project that
+#'   provides the omics matrix; enables cross-dataset pairing).
 #' @return A list with `data`, `meta`, `merged` and `plots` (base64 PNGs).
 #' @export
 dromas_api_pair <- function(con, params) {
@@ -316,6 +431,9 @@ dromas_api_pair <- function(con, params) {
     stop("'drug' and 'feature' are required", call. = FALSE)
   }
 
+  omic_project <- .dromas_param_chr(params, "omic_project", NULL)
+  if (!is.null(omic_project) && !nzchar(omic_project)) omic_project <- NULL
+
   res <- analyzeDrugOmicPair(
     con,
     project = as.character(project),
@@ -326,7 +444,8 @@ dromas_api_pair <- function(con, params) {
     zscore = .dromas_param_lgl(params, "zscore", TRUE),
     min_samples = .dromas_param_num(params, "min_samples", 3L),
     censor_filter = .dromas_param_chr(params, "censor_filter", "all"),
-    tumor_type = .dromas_param(params, "tumor_type", "all")
+    tumor_type = .dromas_param(params, "tumor_type", "all"),
+    omic_project = omic_project
   )
 
   scatter_plot <- if (length(res$pairs) > 1L) {
@@ -357,6 +476,77 @@ dromas_api_pair <- function(con, params) {
 
   res$plots <- list(
     scatter = dromas_to_png_base64(scatter_plot),
+    forest = if (nrow(res$data) > 1L) {
+      dromas_to_png_base64(createForestPlot(res))
+    } else {
+      NULL
+    }
+  )
+  res$status <- "ok"
+  res
+}
+
+#' POST /api/cross handler
+#'
+#' Every drug-dataset x omic-dataset combination for one drug and one feature.
+#'
+#' @param con A read-only DROMAS connection.
+#' @param params Decoded JSON body with `drug_projects` and `omic_projects`
+#'   (string vectors, or `"auto"` for every matching dataset), `drug`,
+#'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
+#'   `censor_filter`, `tumor_type`.
+#' @return A list with `data` (one row per combination), `meta`, `skipped`
+#'   and `plots` (grid and forest PNGs).
+#' @export
+dromas_api_cross <- function(con, params) {
+  drug <- .dromas_param_chr(params, "drug")
+  feature <- .dromas_param_chr(params, "feature")
+  if (is.null(drug) || is.null(feature)) {
+    stop("'drug' and 'feature' are required", call. = FALSE)
+  }
+
+  drug_projects <- .dromas_param(params, "drug_projects", "auto")
+  omic_projects <- .dromas_param(params, "omic_projects", "auto")
+
+  res <- analyzeDrugOmicCross(
+    con,
+    drug_projects = as.character(drug_projects),
+    omic_projects = as.character(omic_projects),
+    feature = feature,
+    drug = drug,
+    feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
+    metric = .dromas_param_chr(params, "metric", "auc"),
+    zscore = .dromas_param_lgl(params, "zscore", TRUE),
+    min_samples = .dromas_param_num(params, "min_samples", 3L),
+    censor_filter = .dromas_param_chr(params, "censor_filter", "all"),
+    tumor_type = .dromas_param(params, "tumor_type", "all")
+  )
+
+  if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
+    res$meta <- as.list(res$meta[1, ])
+  }
+
+  if (!nrow(res$data)) {
+    res$plots <- list(grid = NULL, forest = NULL)
+    res$status <- "ok"
+    return(res)
+  }
+
+  grid <- plotCrossCombinationGrid(
+    res,
+    x_label = paste0(feature, " (", res$feature_type, ")"),
+    y_label = paste0("Drug response (", res$metric, ")"),
+    title = paste(feature, "vs", drug)
+  )
+  n_panels <- length(res$pairs)
+  grid_png <- dromas_to_png_base64(
+    grid,
+    width = max(7, min(16, 2.8 * ceiling(sqrt(n_panels)))),
+    height = max(5, min(14, 2.5 * ceiling(sqrt(n_panels))))
+  )
+
+  res$plots <- list(
+    grid = grid_png,
     forest = if (nrow(res$data) > 1L) {
       dromas_to_png_base64(createForestPlot(res))
     } else {

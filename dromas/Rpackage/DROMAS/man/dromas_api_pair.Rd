@@ -11,7 +11,8 @@ dromas_api_pair(con, params)
 
 \item{params}{Decoded JSON body with \code{project} (string or vector), \code{drug},
 \code{feature}, \code{feature_type}, \code{metric}, \code{zscore}, \code{min_samples},
-\code{censor_filter}, \code{tumor_type}.}
+\code{censor_filter}, \code{tumor_type}, \code{omic_project} (optional project that
+provides the omics matrix; enables cross-dataset pairing).}
 }
 \value{
 A list with \code{data}, \code{meta}, \code{merged} and \code{plots} (base64 PNGs).

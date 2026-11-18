@@ -25,5 +25,8 @@ createForestPlot(
 A ggplot object.
 }
 \description{
-Forest plot of per-dataset effects with a pooled estimate
+Study points are sized by random-effects weight. When the pooled result
+carries a prediction interval (\code{pi_lower} / \code{pi_upper}, k >= 3) it is drawn
+as an open diamond behind the pooled point, and heterogeneity (I2, tau2)
+is annotated in the subtitle.
 }

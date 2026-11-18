@@ -14,7 +14,8 @@ analyzeDrugOmicPair(
   zscore = TRUE,
   min_samples = 3L,
   censor_filter = c("all", "measured"),
-  tumor_type = "all"
+  tumor_type = "all",
+  omic_project = NULL
 )
 }
 \arguments{
@@ -40,6 +41,12 @@ analyzeDrugOmicPair(
 
 \item{tumor_type}{\code{"all"} or a character vector of tumor types; filtering is
 done through \code{sample_anno}.}
+
+\item{omic_project}{Optional project that provides the omics matrix. When
+\code{NULL} (default) the omics table is resolved within \code{project} and falls
+back to the best sample-overlap table in the database. When supplied,
+only the chosen project's table is used. Across projects, samples are
+matched through harmonized identifiers.}
 }
 \value{
 A list with \code{feature}, \code{drug}, \code{feature_type}, \code{metric},

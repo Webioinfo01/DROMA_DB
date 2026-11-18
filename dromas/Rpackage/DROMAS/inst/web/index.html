@@ -98,7 +98,8 @@
           <h2 id="pair-title" tabindex="-1">Drug and feature association</h2>
           <p class="hint">Measure the Spearman correlation between drug response and a molecular feature.</p>
           <div class="form-grid">
-            <div><label for="pair-project">Dataset</label><select id="pair-project" required><option value="">Loading datasets&hellip;</option></select></div>
+            <div><label for="pair-project">Drug response dataset</label><select id="pair-project" required><option value="">Loading datasets&hellip;</option></select></div>
+            <div><label for="pair-omic-project">Omics dataset</label><select id="pair-omic-project"><option value="">Loading datasets&hellip;</option></select></div>
             <div><label for="pair-metric">Drug sensitivity metric</label><select id="pair-metric" required><option value="">Loading&hellip;</option></select></div>
             <div>
               <label for="pair-drug">Drug</label>
@@ -117,6 +118,26 @@
           </div>
         </form>
         <div class="results" id="pair-result"></div>
+
+        <form class="tool-form advanced" id="cross-form" hidden>
+          <h2 id="cross-title" tabindex="-1">Advanced: cross-dataset combinations</h2>
+          <p class="hint">Test the drug and feature above across the selected datasets.</p>
+          <div class="chip-row">
+            <div class="chip-group" role="group" aria-labelledby="cross-drug-label">
+              <span class="chip-label" id="cross-drug-label">Drug datasets</span>
+              <div class="chips" id="cross-drug-chips"></div>
+            </div>
+            <div class="chip-group" role="group" aria-labelledby="cross-omic-label">
+              <span class="chip-label" id="cross-omic-label">Omics datasets</span>
+              <div class="chips" id="cross-omic-chips"></div>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="cross-run" type="submit" disabled>Run combinations <span aria-hidden="true">&rarr;</span></button>
+            <p class="status" id="cross-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="cross-result"></div>
       </section>
 
       <section data-tool-panel="batch" aria-labelledby="batch-title" hidden>

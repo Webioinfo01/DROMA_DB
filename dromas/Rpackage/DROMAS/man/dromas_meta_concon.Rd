@@ -12,8 +12,13 @@ dromas_meta_concon(stats)
 }
 \value{
 A one-row data.frame with \code{effect_size}, \code{p_value}, \code{n_datasets},
-\code{ci_lower}, \code{ci_upper}, \code{tau2}, \code{i2}, \code{method} and \code{direction}.
+\code{ci_lower}, \code{ci_upper}, \code{pi_lower}, \code{pi_upper}, \code{tau2}, \code{i2},
+\code{method} and \code{direction}.
 }
 \description{
-Pool per-dataset Spearman correlations
+Random-effects pooling on the Fisher z scale. Compared to the reference
+implementation the estimator is upgraded: tau2 is REML, the pooled
+confidence interval uses the Hartung-Knapp adjustment (better small-k
+coverage than Wald) and a back-transformed prediction interval is reported
+for k >= 3.
 }

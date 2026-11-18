@@ -27,6 +27,10 @@
     return(samples)
   }
   anno <- .dromas_project_anno(con, project)
+  .dromas_tumor_samples(anno, samples, tumor_type)
+}
+
+.dromas_tumor_samples <- function(anno, samples, tumor_type) {
   harmonized <- anno$HarmonizedIdentifier[match(samples, anno$SampleID)]
   harmonized[is.na(harmonized)] <- samples[is.na(harmonized)]
 
@@ -39,77 +43,82 @@
   samples[harmonized %in% keep_ids]
 }
 
+.dromas_filter_pair_samples <- function(con, project, matched, tumor_type) {
+  keep <- .dromas_filter_tumor_type(con, project, matched$b, tumor_type)
+  matched[matched$b %in% keep, , drop = FALSE]
+}
+
+.dromas_pair_values <- function(expr, drug_all, matched) {
+  x <- stats::setNames(as.numeric(expr[1, matched$a]), matched$a)
+  y <- drug_all[matched$b]
+  keep <- is.finite(x) & is.finite(y)
+  censor <- attr(drug_all, "censor")
+  list(expression = x[keep], drug = y[keep], samples = matched$a[keep],
+       censor = censor[matched$b[keep]])
+}
+
+.dromas_pair_varies <- function(values) {
+  length(unique(values$expression)) > 1L && length(unique(values$drug)) > 1L
+}
+
+.dromas_pair_result <- function(values, project, dataset_type, omics,
+                                 metric, zscore) {
+  x <- values$expression
+  y <- values$drug
+  if (isTRUE(zscore)) {
+    s <- stats::sd(x)
+    x <- if (is.finite(s) && s > 0) (x - mean(x)) / s else rep(0, length(x))
+  }
+  test <- suppressWarnings(stats::cor.test(x, y, method = "spearman"))
+  list(project = project, dataset_type = dataset_type, table = omics$table,
+       omics_project = omics$project, effect = unname(test$estimate),
+       p_value = test$p.value, n_samples = length(x), expression = x, drug = y,
+       samples = values$samples, censor = values$censor, drug_metric = metric)
+}
+
 #' Analyse one drug x feature pair in one project
 #' @noRd
 .dromas_pair_one <- function(con, project, feature, drug, feature_type,
                              metric, zscore, min_samples, censor_filter,
-                             tumor_type) {
+                             tumor_type, omic_project = NULL) {
   drug_table <- dromas_resolve_table(con, project, type = "drug",
                                      metric = metric)
   drug_all <- dromas_load_drug(con, project, drug, metric = metric,
                                censor_filter = censor_filter)
 
-  omics <- dromas_resolve_omics_table(
-    con, project, feature_type, samples = names(drug_all)
-  )
+  omics <- if (is.null(omic_project)) {
+    dromas_resolve_omics_table(
+      con, project, feature_type, samples = names(drug_all)
+    )
+  } else {
+    list(
+      table = dromas_matrix_table(con, omic_project, feature_type),
+      project = omic_project
+    )
+  }
   matched <- dromas_match_samples(con, omics$table, drug_table)
   if (nrow(matched) < min_samples) {
     stop("Only ", nrow(matched), " matched samples for ", project,
          " / ", feature_type, " / ", drug,
          " (min_samples = ", min_samples, ")", call. = FALSE)
   }
-  matched <- matched[
-    matched$b %in% .dromas_filter_tumor_type(
-      con, project, matched$b, tumor_type
-    ), , drop = FALSE
-  ]
-
-  expr <- dromas_load_matrix(con, omics$table, features = feature,
-                             samples = matched$a)
-  if (nrow(expr) == 0L) {
-    stop("Feature not found in ", omics$table, ": ", feature,
-         call. = FALSE)
+  matched <- .dromas_filter_pair_samples(con, project, matched, tumor_type)
+  if (nrow(matched) < min_samples) {
+    stop("Only ", nrow(matched), " matched samples after tumor filtering",
+         " (min_samples = ", min_samples, ")", call. = FALSE)
   }
 
-  x <- as.numeric(expr[1, matched$a])
-  names(x) <- matched$a
-  y <- drug_all[matched$b]
-  names(y) <- matched$b
-  cens <- attr(drug_all, "censor")
-  cens <- if (is.null(cens)) NULL else cens[matched$b]
-
-  keep <- is.finite(x) & is.finite(y)
-  x <- x[keep]
-  y <- y[keep]
-  if (!is.null(cens)) cens <- cens[keep]
-  n <- length(x)
+  expr <- dromas_load_matrix(con, omics$table, features = feature, samples = matched$a)
+  values <- .dromas_pair_values(expr, drug_all, matched)
+  n <- length(values$samples)
   if (n < min_samples) {
     stop("Only ", n, " complete pairs for ", project, " / ", feature,
          " / ", drug, " (min_samples = ", min_samples, ")", call. = FALSE)
   }
 
-  if (isTRUE(zscore)) {
-    s <- stats::sd(x)
-    x <- if (is.finite(s) && s > 0) (x - mean(x)) / s else rep(0, n)
-  }
-
-  test <- suppressWarnings(stats::cor.test(x, y, method = "spearman"))
-
   project_info <- dromas_project_info(con, project)
-  list(
-    project = project,
-    dataset_type = project_info$dataset_type[[1]],
-    table = omics$table,
-    omics_project = omics$project,
-    effect = unname(test$estimate),
-    p_value = test$p.value,
-    n_samples = n,
-    expression = x,
-    drug = y,
-    samples = matched$a[keep],
-    censor = cens,
-    drug_metric = metric
-  )
+  .dromas_pair_result(values, project, project_info$dataset_type[[1]],
+                       omics, metric, zscore)
 }
 
 #' Analyse a drug x omics-feature association across projects
@@ -127,6 +136,11 @@
 #' @param censor_filter `"all"` or `"measured"` (IC50 only).
 #' @param tumor_type `"all"` or a character vector of tumor types; filtering is
 #'   done through `sample_anno`.
+#' @param omic_project Optional project that provides the omics matrix. When
+#'   `NULL` (default) the omics table is resolved within `project` and falls
+#'   back to the best sample-overlap table in the database. When supplied,
+#'   only the chosen project's table is used. Across projects, samples are
+#'   matched through harmonized identifiers.
 #' @return A list with `feature`, `drug`, `feature_type`, `metric`,
 #'   `metric_info`, `data` (one row per project), `pairs` (per-project paired
 #'   values), `merged` (pooled scatter data, only when `zscore = TRUE`),
@@ -136,18 +150,23 @@ analyzeDrugOmicPair <- function(con, project, feature, drug,
                                 feature_type = "mRNA", metric = "auc",
                                 zscore = TRUE, min_samples = 3L,
                                 censor_filter = c("all", "measured"),
-                                tumor_type = "all") {
+                                tumor_type = "all",
+                                omic_project = NULL) {
   censor_filter <- match.arg(censor_filter)
   info <- dromas_metric_info(metric)
   if (length(drug) != 1L || length(feature) != 1L) {
     stop("analyzeDrugOmicPair() analyses one drug and one feature at a time",
          call. = FALSE)
   }
+  if (!is.null(omic_project) && length(omic_project) != 1L) {
+    stop("'omic_project' must be a single project name or NULL",
+         call. = FALSE)
+  }
 
   results <- lapply(project, function(p) {
     .dromas_pair_one(
       con, p, feature, drug, feature_type, metric, zscore,
-      min_samples, censor_filter, tumor_type
+      min_samples, censor_filter, tumor_type, omic_project
     )
   })
   names(results) <- project
@@ -155,6 +174,7 @@ analyzeDrugOmicPair <- function(con, project, feature, drug,
   stats <- do.call(rbind, lapply(results, function(r) {
     data.frame(
       study = r$project,
+      omics_project = r$omics_project,
       dataset_type = r$dataset_type,
       effect = r$effect,
       p = r$p_value,

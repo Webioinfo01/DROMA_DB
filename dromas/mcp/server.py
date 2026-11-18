@@ -198,6 +198,7 @@ def drug_omic_pair(
     feature_type: str = "mRNA",
     tumor_type: str = "all",
     zscore: bool = True,
+    omic_project: str | None = None,
 ) -> list[TextContent | ImageContent]:
     """Test one drug against one omics feature (E-group analysis).
 
@@ -214,19 +215,22 @@ def drug_omic_pair(
         feature_type: omics layer, default "mRNA".
         tumor_type: "all" or a tumor type filter applied through sample_anno.
         zscore: z-score expression within each dataset (default True).
+        omic_project: optional project that provides the omics matrix; set it
+            to a project other than `project` for cross-dataset pairing
+            (samples matched through harmonized ids). None = auto.
     """
-    data = _post(
-        "/api/pair",
-        {
-            "project": project,
-            "drug": drug,
-            "feature": feature,
-            "metric": metric,
-            "feature_type": feature_type,
-            "tumor_type": tumor_type,
-            "zscore": zscore,
-        },
-    )
+    payload: dict[str, Any] = {
+        "project": project,
+        "drug": drug,
+        "feature": feature,
+        "metric": metric,
+        "feature_type": feature_type,
+        "tumor_type": tumor_type,
+        "zscore": zscore,
+    }
+    if omic_project is not None:
+        payload["omic_project"] = omic_project
+    data = _post("/api/pair", payload)
     summary = {
         "feature": data["feature"],
         "drug": data["drug"],
@@ -238,6 +242,63 @@ def drug_omic_pair(
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
     for name in ("scatter", "forest"):
+        png = (data.get("plots") or {}).get(name)
+        if png:
+            blocks.append(_image(png))
+    return blocks
+
+
+@mcp.tool
+def cross_dataset_pair(
+    drug_projects: list[str] | None = None,
+    omic_projects: list[str] | None = None,
+    drug: str = "Paclitaxel",
+    feature: str = "CACNA1H",
+    feature_type: str = "mRNA",
+    metric: str = "auc",
+    tumor_type: str = "all",
+) -> list[TextContent | ImageContent]:
+    """Pair every drug dataset with every omics dataset (E+ advanced analysis).
+
+    Runs the same Spearman test as drug_omic_pair for each combination of
+    drug-response dataset x omics dataset, pools the effects with Fisher-z
+    meta-analysis and returns a multi-panel scatter grid (shared axes) plus a
+    forest plot. Combinations with too few matched samples are listed as
+    skipped instead of aborting.
+
+    Args:
+        drug_projects: drug-response datasets; None = every dataset with the
+            requested metric.
+        omic_projects: omics datasets; None = every dataset with the requested
+            feature type.
+        drug: drug name, e.g. "Paclitaxel".
+        feature: feature id, e.g. "CACNA1H".
+        feature_type: omics layer, default "mRNA".
+        metric: "auc" (default) or "log10_ic50".
+        tumor_type: "all" or a tumor type filter applied through sample_anno.
+    """
+    payload: dict[str, Any] = {
+        "drug_projects": drug_projects or ["auto"],
+        "omic_projects": omic_projects or ["auto"],
+        "drug": drug,
+        "feature": feature,
+        "feature_type": feature_type,
+        "metric": metric,
+        "tumor_type": tumor_type,
+    }
+    data = _post("/api/cross", payload)
+    summary = {
+        "feature": data["feature"],
+        "drug": data["drug"],
+        "metric": data["metric"],
+        "metric_note": _metric_blurb(metric),
+        "n_combinations": data["n_combinations"],
+        "combinations": data["data"],
+        "meta": data["meta"],
+        "skipped": data["skipped"],
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    for name in ("grid", "forest"):
         png = (data.get("plots") or {}).get(name)
         if png:
             blocks.append(_image(png))

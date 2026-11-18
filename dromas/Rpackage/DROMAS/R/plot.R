@@ -9,13 +9,21 @@ NULL
 
 #' Shared plot theme
 #' @noRd
-.dromas_theme <- function() {
-  ggplot2::theme_bw(base_size = 11) +
+.dromas_theme <- function(compact = FALSE) {
+  theme <- ggplot2::theme_bw(base_size = if (compact) 8 else 11) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       plot.title = ggplot2::element_text(face = "bold", size = 12),
       plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30")
     )
+  if (compact) {
+    theme <- theme + ggplot2::theme(
+      plot.subtitle = ggplot2::element_text(size = 7.5, colour = "grey30"),
+      axis.title = ggplot2::element_text(size = 8),
+      plot.margin = ggplot2::margin(4, 6, 4, 6)
+    )
+  }
+  theme
 }
 
 #' Scatter plot of paired expression and drug response
@@ -62,6 +70,11 @@ plotCorrelation <- function(x, y = NULL,
 
 #' Forest plot of per-dataset effects with a pooled estimate
 #'
+#' Study points are sized by random-effects weight. When the pooled result
+#' carries a prediction interval (`pi_lower` / `pi_upper`, k >= 3) it is drawn
+#' as an open diamond behind the pooled point, and heterogeneity (I2, tau2)
+#' is annotated in the subtitle.
+#'
 #' @param x A result of [analyzeDrugOmicPair()] or a data.frame with `study`,
 #'   `effect` and `n`.
 #' @param meta Optional pooled meta data.frame (defaults to `x$meta`).
@@ -93,7 +106,17 @@ createForestPlot <- function(x, meta = NULL,
   df$ci_upper <- .dromas_fisher_z_inv(
     .dromas_fisher_z(df$effect) + 1.96 / sqrt(pmax(df$n - 3, 1))
   )
+  # random-effects weights on the z scale (same scale the pooling uses)
+  tau2 <- if (!is.null(meta) && is.finite(meta$tau2)) meta$tau2 else 0
+  w <- 1 / (tau2 + 1 / pmax(df$n - 3, 1))
+  df$weight <- 100 * w / sum(w)
+  df$size <- 1.6 + 2.6 * df$weight / max(df$weight)
   df$study <- factor(df$study, levels = rev(df$study))
+
+  # prediction interval: open diamonds + pale band at the pooled row. These
+  # annotate() layers must come AFTER the discrete study layers: in ggplot2 4
+  # a continuous annotate() trained first would flip the y scale (see tests).
+  has_pi <- !is.null(meta) && is.finite(meta$pi_lower)
 
   p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
@@ -102,15 +125,17 @@ createForestPlot <- function(x, meta = NULL,
       ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
       orientation = "y", width = 0.15, colour = "grey35"
     ) +
-    ggplot2::geom_point(ggplot2::aes(x = .data$effect), size = 2.4,
-                        colour = "#2C6E9B")
+    ggplot2::geom_point(ggplot2::aes(x = .data$effect, size = .data$size),
+                        colour = "#2C6E9B") +
+    ggplot2::scale_size_identity()
 
   if (!is.null(meta) && is.finite(meta$effect_size)) {
     pooled <- data.frame(
       study = "Pooled",
       effect = meta$effect_size,
       ci_lower = meta$ci_lower,
-      ci_upper = meta$ci_upper
+      ci_upper = meta$ci_upper,
+      size = 3.4
     )
     if (!is.finite(pooled$ci_lower)) {
       pooled$ci_lower <- pooled$effect
@@ -128,11 +153,35 @@ createForestPlot <- function(x, meta = NULL,
                           colour = "grey60")
   }
 
+  if (has_pi) {
+    p <- p +
+      ggplot2::annotate(
+        "segment", x = meta$pi_lower, xend = meta$pi_upper,
+        y = 0.5, yend = 0.5, linetype = "solid", colour = "#B23A48",
+        linewidth = 2.2, alpha = 0.18
+      ) +
+      ggplot2::annotate(
+        "point", x = c(meta$pi_lower, meta$pi_upper), y = 0.5,
+        shape = 18, size = 2.6, colour = "#B23A48", alpha = 0.45
+      )
+  }
+
+  subtitle <- sprintf("%d dataset(s); pooled effect = %.3f (p = %.3g)",
+                      nrow(df), meta$effect_size, meta$p_value)
+  if (!is.null(meta) && is.finite(meta$i2)) {
+    subtitle <- paste0(subtitle,
+                       sprintf("\nI2 = %.0f%%, tau2 = %.4g",
+                               meta$i2, meta$tau2))
+  }
+  if (has_pi) {
+    subtitle <- paste0(subtitle,
+                       sprintf("\nprediction interval [%.3f, %.3f]",
+                               meta$pi_lower, meta$pi_upper))
+  }
+
   p +
     ggplot2::labs(x = effect_label, y = NULL, title = title,
-                  subtitle = sprintf("%d dataset(s); pooled effect = %.3f (p = %.3g)",
-                                     nrow(df), meta$effect_size,
-                                     meta$p_value)) +
+                  subtitle = subtitle) +
     .dromas_theme()
 }
 
@@ -270,25 +319,92 @@ plotGroupComparison <- function(x, yes = NULL,
 #'
 #' @param pairs Named list of `list(expression, drug)` pairs.
 #' @param x_label,y_label Axis labels.
+#' @param common_axes Share one x and y range across panels (default). Panel
+#'   subtitles report Spearman rho, p and n when the values carry them.
+#' @param nrow Number of panel rows; passed to [ggplot2::facet_wrap()].
 #' @return A ggplot object.
 #' @export
 plotMultipleCorrelations <- function(pairs, x_label = "Expression",
-                                     y_label = "Drug response") {
+                                     y_label = "Drug response",
+                                     common_axes = TRUE, nrow = NULL) {
   df <- do.call(rbind, lapply(names(pairs), function(nm) {
+    p <- pairs[[nm]]
     data.frame(dataset = nm,
-               x = as.numeric(pairs[[nm]]$expression),
-               y = as.numeric(pairs[[nm]]$drug),
+               x = as.numeric(p$expression),
+               y = as.numeric(p$drug),
                stringsAsFactors = FALSE)
   }))
   df <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
 
-  ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+  # per-panel subtitle: rho / p / n when the pair carries a test result
+  subtitles <- vapply(names(pairs), function(nm) {
+    p <- pairs[[nm]]
+    if (is.null(p$effect) || !is.finite(p$effect)) return(nm)
+    sprintf("%s\nrho = %.3f, p = %.3g, n = %d", nm,
+            p$effect, if (is.finite(p$p_value)) p$p_value else NA,
+            p$n_samples)
+  }, character(1))
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
     ggplot2::geom_point(alpha = 0.45, size = 1, colour = "#2C6E9B") +
     ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
                          colour = "#B23A48", linewidth = 0.7) +
-    ggplot2::facet_wrap(~dataset, scales = "free") +
+    ggplot2::facet_wrap(
+      ~dataset, scales = if (common_axes) "fixed" else "free",
+      nrow = nrow,
+      labeller = ggplot2::as_labeller(subtitles,
+                                      default = function(x) x)
+    ) +
     ggplot2::labs(x = x_label, y = y_label) +
     .dromas_theme()
+  p
+}
+
+#' Multi-panel grid of drug x omic dataset combinations
+#'
+#' Panels are one drug-response dataset per row and one omics dataset per
+#' column (the patchwork layout of the reference web app), with shared axes
+#' and per-panel rho / p / n subtitles. Combinations that did not run are
+#' shown as an empty panel with the reason, so the grid stays rectangular.
+#'
+#' @param x A result of [analyzeDrugOmicCross()] or [analyzeDrugOmicPair()].
+#' @param x_label,y_label Axis labels.
+#' @param title Plot title.
+#' @return A ggplot object.
+#' @export
+plotCrossCombinationGrid <- function(x, x_label = "Feature value",
+                                     y_label = "Drug response",
+                                     title = "Drug x omic dataset combinations") {
+  if (is.list(x) && !is.null(x$pairs)) {
+    pairs <- x$pairs
+    skipped <- if (!is.null(x$skipped)) x$skipped else NULL
+  } else {
+    stop("plotCrossCombinationGrid() needs an analyzeDrugOmicCross() result",
+         call. = FALSE)
+  }
+  if (!length(pairs)) {
+    stop("plotCrossCombinationGrid() needs at least one combination",
+         call. = FALSE)
+  }
+
+  parts <- lapply(names(pairs), function(nm) {
+    p <- pairs[[nm]]
+    sub <- sprintf("rho = %.3f, p = %.3g, n = %d", p$effect,
+                   if (is.finite(p$p_value)) p$p_value else NA,
+                   p$n_samples)
+    df <- data.frame(x = as.numeric(p$expression), y = as.numeric(p$drug))
+    ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+      ggplot2::geom_point(alpha = 0.45, size = 1, colour = "#2C6E9B") +
+      ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                           colour = "#B23A48", linewidth = 0.7) +
+      ggplot2::labs(subtitle = sub) +
+      .dromas_theme(compact = TRUE)
+  })
+  names(parts) <- names(pairs)
+
+  patchwork::wrap_plots(parts) +
+    patchwork::plot_annotation(title = title) &
+    ggplot2::labs(x = x_label, y = y_label)
 }
 
 #' Render a ggplot to a base64 PNG string

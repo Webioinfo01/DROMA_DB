@@ -362,6 +362,65 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .results h3 { margin-bottom: 12px; }
 .results .note { margin-top: 12px; }
 
+/* Advanced cross-dataset block */
+.tool-form.advanced { margin-top: 26px; }
+.tool-form.advanced > h2 { font-size: 1.35rem; }
+.chip-row { display: grid; gap: 18px; }
+.chip-group { min-width: 0; }
+.chip-label {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 0.9rem/1.2 var(--sans);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 120ms ease, background-color 120ms ease,
+    color 120ms ease;
+}
+.chip::before {
+  content: "✓";
+  width: 1.05em;
+  height: 1.05em;
+  flex: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78em;
+  color: transparent;
+  background: var(--tint);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+.chip:hover { border-color: var(--accent); color: var(--accent-hover); }
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tint);
+  color: var(--accent-hover);
+}
+.chip[aria-pressed="true"]::before {
+  color: #ffffff;
+  background: var(--accent);
+}
+.chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .table-frame {
   max-width: 100%;
   overflow-x: auto;

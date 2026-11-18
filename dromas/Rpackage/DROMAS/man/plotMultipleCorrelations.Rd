@@ -7,13 +7,20 @@
 plotMultipleCorrelations(
   pairs,
   x_label = "Expression",
-  y_label = "Drug response"
+  y_label = "Drug response",
+  common_axes = TRUE,
+  nrow = NULL
 )
 }
 \arguments{
 \item{pairs}{Named list of \code{list(expression, drug)} pairs.}
 
 \item{x_label, y_label}{Axis labels.}
+
+\item{common_axes}{Share one x and y range across panels (default). Panel
+subtitles report Spearman rho, p and n when the values carry them.}
+
+\item{nrow}{Number of panel rows; passed to \code{\link[ggplot2:facet_wrap]{ggplot2::facet_wrap()}}.}
 }
 \value{
 A ggplot object.
