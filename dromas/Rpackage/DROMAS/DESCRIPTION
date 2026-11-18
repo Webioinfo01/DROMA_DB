@@ -21,7 +21,8 @@ Imports:
     metafor,
     stats,
     grDevices,
-    base64enc
+    base64enc,
+    rlang
 Suggests:
     testthat (>= 3.0.0),
     plumber,

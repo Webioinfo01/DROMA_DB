@@ -1,0 +1,307 @@
+# R/plot.R — publication-ready figures for the three analysis entry points
+#
+# Every function returns a ggplot object. The API converts them to base64 PNG
+# so the browser and the MCP client render the exact same figure; no figure is
+# ever re-implemented in JavaScript or Python.
+
+#' @importFrom rlang .data
+NULL
+
+#' Shared plot theme
+#' @noRd
+.dromas_theme <- function() {
+  ggplot2::theme_bw(base_size = 11) +
+    ggplot2::theme(
+      panel.grid.minor = ggplot2::element_blank(),
+      plot.title = ggplot2::element_text(face = "bold", size = 12),
+      plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30")
+    )
+}
+
+#' Scatter plot of paired expression and drug response
+#'
+#' @param x Either a list with `expression` and `drug` (one element of
+#'   `analyzeDrugOmicPair()$pairs`) or the full result of
+#'   [analyzeDrugOmicPair()].
+#' @param y Drug response vector when `x` is a plain numeric vector.
+#' @param x_label,y_label Axis labels.
+#' @param title Plot title.
+#' @param method Correlation method passed to [stats::cor.test()].
+#' @return A ggplot object.
+#' @export
+plotCorrelation <- function(x, y = NULL,
+                            x_label = "Feature expression",
+                            y_label = "Drug response",
+                            title = NULL, method = "spearman") {
+  if (is.list(x) && !is.null(x$expression)) {
+    pair <- x
+    x <- pair$expression
+    if (is.null(y)) y <- pair$drug
+  }
+  if (is.null(y)) {
+    stop("plotCorrelation() needs an expression vector and a drug vector",
+         call. = FALSE)
+  }
+
+  df <- data.frame(x = as.numeric(x), y = as.numeric(y))
+  df <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
+  test <- suppressWarnings(stats::cor.test(df$x, df$y, method = method))
+  subtitle <- sprintf("%s rho = %.3f, p = %.3g, n = %d",
+                      method, unname(test$estimate), test$p.value,
+                      nrow(df))
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+    ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = "#2C6E9B") +
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE,
+                         colour = "#B23A48", fill = "#B23A48",
+                         alpha = 0.15, linewidth = 0.8) +
+    ggplot2::labs(x = x_label, y = y_label, title = title,
+                  subtitle = subtitle) +
+    .dromas_theme()
+}
+
+#' Forest plot of per-dataset effects with a pooled estimate
+#'
+#' @param x A result of [analyzeDrugOmicPair()] or a data.frame with `study`,
+#'   `effect` and `n`.
+#' @param meta Optional pooled meta data.frame (defaults to `x$meta`).
+#' @param effect_label Axis label for the effect size.
+#' @param title Plot title.
+#' @return A ggplot object.
+#' @export
+createForestPlot <- function(x, meta = NULL,
+                             effect_label = "Spearman rho",
+                             title = "Per-dataset effects") {
+  if (is.list(x) && !is.data.frame(x)) {
+    if (is.null(meta)) meta <- x$meta
+    x <- x$data
+  }
+  if (is.null(x) || nrow(x) == 0L) {
+    stop("createForestPlot() needs at least one dataset", call. = FALSE)
+  }
+  if (is.null(meta)) meta <- dromas_meta_concon(x)
+
+  df <- data.frame(
+    study = x$study,
+    effect = x$effect,
+    n = x$n,
+    stringsAsFactors = FALSE
+  )
+  df$ci_lower <- .dromas_fisher_z_inv(
+    .dromas_fisher_z(df$effect) - 1.96 / sqrt(pmax(df$n - 3, 1))
+  )
+  df$ci_upper <- .dromas_fisher_z_inv(
+    .dromas_fisher_z(df$effect) + 1.96 / sqrt(pmax(df$n - 3, 1))
+  )
+  df$study <- factor(df$study, levels = rev(df$study))
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
+    ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
+                        colour = "grey50") +
+    ggplot2::geom_errorbar(
+      ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
+      orientation = "y", width = 0.15, colour = "grey35"
+    ) +
+    ggplot2::geom_point(ggplot2::aes(x = .data$effect), size = 2.4,
+                        colour = "#2C6E9B")
+
+  if (!is.null(meta) && is.finite(meta$effect_size)) {
+    pooled <- data.frame(
+      study = "Pooled",
+      effect = meta$effect_size,
+      ci_lower = meta$ci_lower,
+      ci_upper = meta$ci_upper
+    )
+    if (!is.finite(pooled$ci_lower)) {
+      pooled$ci_lower <- pooled$effect
+      pooled$ci_upper <- pooled$effect
+    }
+    p <- p +
+      ggplot2::geom_point(data = pooled, ggplot2::aes(x = .data$effect),
+                          shape = 23, size = 3.4, fill = "#B23A48") +
+      ggplot2::geom_errorbar(
+        data = pooled,
+        ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
+        orientation = "y", width = 0.12, colour = "#B23A48", linewidth = 0.9
+      ) +
+      ggplot2::geom_hline(yintercept = 0.5, linetype = "dotted",
+                          colour = "grey60")
+  }
+
+  p +
+    ggplot2::labs(x = effect_label, y = NULL, title = title,
+                  subtitle = sprintf("%d dataset(s); pooled effect = %.3f (p = %.3g)",
+                                     nrow(df), meta$effect_size,
+                                     meta$p_value)) +
+    .dromas_theme()
+}
+
+#' Volcano plot of a batch screen
+#'
+#' @param x A result of [batchFindSignificantFeatures()] or its `$data`.
+#' @param p_threshold,effect_threshold Thresholds drawn on the plot.
+#' @param label_top Number of top hits to label.
+#' @param title Plot title.
+#' @return A ggplot object.
+#' @export
+plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
+                            label_top = 10, title = "Drug-omic screen") {
+  if (is.list(x) && !is.data.frame(x)) x <- x$data
+  if (is.null(x) || nrow(x) == 0L) {
+    stop("plotMetaVolcano() needs a non-empty screening table", call. = FALSE)
+  }
+
+  df <- data.frame(
+    feature_id = x$feature_id,
+    effect_size = x$effect_size,
+    p_value = x$p_value,
+    stringsAsFactors = FALSE
+  )
+  df <- df[is.finite(df$effect_size) & is.finite(df$p_value) &
+             df$p_value > 0, , drop = FALSE]
+  df$log_p <- -log10(df$p_value)
+  df$significant <- df$p_value <= p_threshold &
+    abs(df$effect_size) >= effect_threshold
+
+  top <- utils::head(df[order(df$p_value), , drop = FALSE], label_top)
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$effect_size,
+                                   y = .data$log_p)) +
+    ggplot2::geom_point(ggplot2::aes(colour = .data$significant),
+                        alpha = 0.5, size = 1.1) +
+    ggplot2::scale_colour_manual(values = c(`FALSE` = "grey70",
+                                            `TRUE` = "#B23A48"),
+                                 guide = "none") +
+    ggplot2::geom_vline(xintercept = c(-effect_threshold, effect_threshold),
+                        linetype = "dashed", colour = "grey50") +
+    ggplot2::geom_hline(yintercept = -log10(p_threshold),
+                        linetype = "dashed", colour = "grey50") +
+    ggplot2::geom_text(data = top,
+                       ggplot2::aes(label = .data$feature_id),
+                       size = 2.6, vjust = -0.6, check_overlap = TRUE) +
+    ggplot2::labs(x = "Effect size (Spearman rho)",
+                  y = expression(-log[10](p)),
+                  title = title,
+                  subtitle = sprintf("%d features; %d pass p <= %.3g",
+                                     nrow(df), sum(df$significant),
+                                     p_threshold)) +
+    .dromas_theme()
+}
+
+#' ROC curve for clinical response classification
+#'
+#' @param x A result of [analyzeClinicalDrugResponse()] or a list with `fpr`,
+#'   `tpr` and `auc`.
+#' @param title Plot title.
+#' @return A ggplot object.
+#' @export
+plotClinicalDrugResponseRoc <- function(x, title = "Clinical response ROC") {
+  roc <- if (is.list(x) && !is.null(x$roc)) x$roc else x
+  auc <- if (!is.null(x$roc_auc)) x$roc_auc else roc$auc
+  df <- data.frame(FPR = roc$fpr, TPR = roc$tpr)
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$FPR, y = .data$TPR)) +
+    ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+                         colour = "grey60") +
+    ggplot2::geom_step(direction = "hv", colour = "#B23A48",
+                       linewidth = 1) +
+    ggplot2::coord_equal() +
+    ggplot2::labs(x = "False positive rate", y = "True positive rate",
+                  title = title,
+                  subtitle = sprintf("AUC = %.3f, n = %d",
+                                     auc, nrow(df) - 1L)) +
+    .dromas_theme()
+}
+
+#' Box plot comparing responders and non-responders
+#'
+#' @param x A result of [analyzeClinicalDrugResponse()] or a numeric vector of
+#'   non-responder values.
+#' @param yes Responder values when `x` is a numeric vector.
+#' @param group_labels Labels for the two groups.
+#' @param y_label Axis label.
+#' @param title Plot title.
+#' @return A ggplot object.
+#' @export
+plotGroupComparison <- function(x, yes = NULL,
+                                group_labels = c("Non response", "Response"),
+                                y_label = "Expression",
+                                title = "Clinical response") {
+  if (is.list(x) && !is.null(x$merged)) {
+    no <- x$merged$non_response
+    yes <- x$merged$response
+  } else if (is.list(x) && !is.null(x$non_response)) {
+    no <- x$non_response
+    yes <- x$response
+  } else {
+    no <- x
+  }
+  if (is.null(yes)) {
+    stop("plotGroupComparison() needs two groups", call. = FALSE)
+  }
+
+  df <- data.frame(
+    group = factor(
+      c(rep(group_labels[[1]], length(no)), rep(group_labels[[2]], length(yes))),
+      levels = group_labels
+    ),
+    value = c(as.numeric(no), as.numeric(yes))
+  )
+  df <- df[is.finite(df$value), , drop = FALSE]
+  test <- suppressWarnings(stats::wilcox.test(
+    df$value[df$group == group_labels[[2]]],
+    df$value[df$group == group_labels[[1]]]
+  ))
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
+                                   fill = .data$group)) +
+    ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
+                          colour = "grey30") +
+    ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
+                         colour = "grey25") +
+    ggplot2::scale_fill_manual(values = c("#6C8EBF", "#B23A48"),
+                               guide = "none") +
+    ggplot2::labs(x = NULL, y = y_label, title = title,
+                  subtitle = sprintf("Wilcoxon p = %.3g", test$p.value)) +
+    .dromas_theme()
+}
+
+#' Faceted scatter plots for several datasets
+#'
+#' @param pairs Named list of `list(expression, drug)` pairs.
+#' @param x_label,y_label Axis labels.
+#' @return A ggplot object.
+#' @export
+plotMultipleCorrelations <- function(pairs, x_label = "Expression",
+                                     y_label = "Drug response") {
+  df <- do.call(rbind, lapply(names(pairs), function(nm) {
+    data.frame(dataset = nm,
+               x = as.numeric(pairs[[nm]]$expression),
+               y = as.numeric(pairs[[nm]]$drug),
+               stringsAsFactors = FALSE)
+  }))
+  df <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+    ggplot2::geom_point(alpha = 0.45, size = 1, colour = "#2C6E9B") +
+    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                         colour = "#B23A48", linewidth = 0.7) +
+    ggplot2::facet_wrap(~dataset, scales = "free") +
+    ggplot2::labs(x = x_label, y = y_label) +
+    .dromas_theme()
+}
+
+#' Render a ggplot to a base64 PNG string
+#'
+#' @param plot A ggplot object.
+#' @param width,height Size in inches.
+#' @param dpi Resolution.
+#' @return A single base64-encoded PNG string (no `data:` prefix).
+#' @export
+dromas_to_png_base64 <- function(plot, width = 7, height = 5, dpi = 150) {
+  file <- tempfile(fileext = ".png")
+  on.exit(unlink(file), add = TRUE)
+  ggplot2::ggsave(file, plot = plot, width = width, height = height,
+                  dpi = dpi, units = "in", bg = "white")
+  base64enc::base64encode(file)
+}
