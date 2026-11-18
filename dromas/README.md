@@ -24,6 +24,20 @@ dromas/dromas/
 └── docs/                   # function map, design notes
 ```
 
+## Database write/read handshake
+
+The service opens SQLite with `immutable=1`, which deliberately ignores
+`-wal` files. If you update the database with a normal (WAL-writing)
+connection, run a checkpoint before the API can see the changes:
+
+```bash
+sqlite3 Input/droma.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"
+```
+
+No other process may hold the database open while this runs. Forgetting the
+checkpoint is the reason a change can look "lost" to the API while it is
+already visible in an interactive SQLite client.
+
 ## Quick start
 
 ```bash

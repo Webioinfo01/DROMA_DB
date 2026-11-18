@@ -40,7 +40,11 @@ needs the matrix in memory.
 ## Database mounting
 
 `../../Input` is mounted read-only at `/data`. The service opens both
-databases with `immutable=1`, so no WAL/lock files are created next to them.
+databases with `immutable=1`, so no WAL/lock files are created next to them. Because
+`immutable=1` ignores `-wal` content, checkpoint after any external write:
+`sqlite3 Input/droma.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"` (with no other
+process holding the file), otherwise the service keeps serving the old
+snapshot.
 To use a frozen paper snapshot instead, mount it and set `DROMAS_DB`:
 
 ```yaml
