@@ -1,0 +1,18 @@
+# DROMAS MCP adapter
+#
+# Build from the module root (dromas/dromas):
+#   docker build -f deploy/Dockerfile.mcp -t dromas-mcp .
+FROM python:3.12-slim
+
+WORKDIR /opt/mcp
+
+COPY mcp/requirements.txt requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY mcp/server.py server.py
+
+ENV DROMAS_MCP_PORT=8001
+ENV DROMAS_API_URL=http://api:8000
+EXPOSE 8001
+
+CMD ["python", "server.py"]

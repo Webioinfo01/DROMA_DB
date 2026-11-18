@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DROMAS · drug–omic association analysis</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --ink: #1d2733;
+    --muted: #6b7684;
+    --line: #dfe4ea;
+    --accent: #2c6e9b;
+    --accent-2: #b23a48;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    background: #12202e; color: #eef2f6; padding: 18px 26px;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font-size: 19px; letter-spacing: .3px; }
+  header span { color: #9fb1c2; font-size: 12px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 22px 18px 60px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tabs button {
+    border: 1px solid var(--line); background: #fff; color: var(--muted);
+    padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: 13px;
+  }
+  .tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 4px; font-size: 15px; }
+  .card p.hint { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 7px; background: #fff; font-size: 13px; color: var(--ink);
+  }
+  input:focus, select:focus { outline: 2px solid #cfe1ee; border-color: var(--accent); }
+  button.run {
+    margin-top: 14px; background: var(--accent); color: #fff; border: 0;
+    padding: 9px 18px; border-radius: 7px; font-size: 13px; cursor: pointer;
+  }
+  button.run:disabled { opacity: .55; cursor: progress; }
+  .status { margin-top: 10px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  .status.error { color: var(--accent-2); }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 10px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; margin-top: 14px; }
+  .figures figure { margin: 0; }
+  .figures img { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .figures figcaption { font-size: 12px; color: var(--muted); margin-top: 5px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+          background: #e8f0f7; color: var(--accent); margin-right: 6px; }
+  .note { font-size: 12px; color: var(--muted); }
+  code { background: #eef2f5; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DROMAS</h1>
+  <span>drug–omic association analysis · one compute backend, web + MCP</span>
+</header>
+
+<main>
+  <div class="tabs">
+    <button data-tab="pair" class="active">Drug × gene pairing</button>
+    <button data-tab="batch">Batch screen</button>
+    <button data-tab="clinical">Clinical validation</button>
+    <button data-tab="browse">Data browser</button>
+  </div>
+
+  <section class="panel active" id="panel-pair">
+    <div class="card">
+      <h2>Single drug × single feature</h2>
+      <p class="hint">Spearman correlation per dataset, Fisher-z random-effects meta-analysis, scatter and forest plots.</p>
+      <div class="grid">
+        <div><label>Project</label><select id="pair-project"></select></div>
+        <div><label>Drug</label><input id="pair-drug" list="pair-drug-list" value="Paclitaxel"><datalist id="pair-drug-list"></datalist></div>
+        <div><label>Feature</label><input id="pair-feature" list="pair-feature-list" value="CACNA1H"><datalist id="pair-feature-list"></datalist></div>
+        <div><label>Feature type</label><select id="pair-ftype"></select></div>
+        <div><label>Sensitivity metric</label><select id="pair-metric"></select></div>
+        <div><label>Tumor type</label><input id="pair-tumor" value="all"></div>
+      </div>
+      <button class="run" id="pair-run">Analyse</button>
+      <div class="status" id="pair-status"></div>
+      <div id="pair-result"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-batch">
+    <div class="card">
+      <h2>Genome-wide screen for one drug</h2>
+      <p class="hint">One Spearman test per feature, BH-adjusted q-values, volcano plot.</p>
+      <div class="grid">
+        <div><label>Project</label><select id="batch-project"></select></div>
+        <div><label>Drug</label><input id="batch-drug" list="batch-drug-list" value="Paclitaxel"><datalist id="batch-drug-list"></datalist></div>
+        <div><label>Feature type</label><select id="batch-ftype"></select></div>
+        <div><label>Sensitivity metric</label><select id="batch-metric"></select></div>
+        <div><label>p threshold</label><input id="batch-p" type="number" value="0.05" step="0.01" min="0" max="1"></div>
+        <div><label>|effect| threshold</label><input id="batch-effect" type="number" value="0.2" step="0.05" min="0" max="1"></div>
+        <div><label>Max features (blank = all)</label><input id="batch-max" type="number" placeholder="all"></div>
+      </div>
+      <button class="run" id="batch-run">Screen</button>
+      <div class="status" id="batch-status"></div>
+      <div id="batch-result"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-clinical">
+    <div class="card">
+      <h2>Clinical validation in CTRDB</h2>
+      <p class="hint">Responders vs non-responders per cohort (Cliff's delta), pooled meta-analysis and ROC / AUC.</p>
+      <div class="grid">
+        <div><label>Drug</label><input id="clin-drug" list="clin-drug-list" value="Paclitaxel"><datalist id="clin-drug-list"></datalist></div>
+        <div><label>Feature</label><input id="clin-feature" value="CACNA1H"></div>
+        <div><label>Tumor type</label><input id="clin-tumor" value="breast cancer"></div>
+        <div><label>Normalization</label>
+          <select id="clin-norm"><option value="none">none</option><option value="zscore">z-score (per cohort)</option></select>
+        </div>
+      </div>
+      <button class="run" id="clin-run">Validate</button>
+      <div class="status" id="clin-status"></div>
+      <div id="clin-result"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-browse">
+    <div class="card">
+      <h2>Projects and available metrics</h2>
+      <p class="hint"><span class="pill">auc</span><span class="pill">log10_ic50</span> for both metrics, lower values mean greater sensitivity.</p>
+      <div id="browse-result" class="note">Loading…</div>
+    </div>
+  </section>
+</main>
+
+<script>
+const API = "";  // same origin; the plumber service hosts this page
+
+const state = { projects: [] };
+
+function el(id) { return document.getElementById(id); }
+
+function setStatus(id, message, isError) {
+  const node = el(id);
+  node.textContent = message || "";
+  node.className = "status" + (isError ? " error" : "");
+}
+
+async function api(path, options) {
+  const res = await fetch(API + path, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.status === "error") {
+    throw new Error(body.message || ("HTTP " + res.status));
+  }
+  return body;
+}
+
+function post(path, payload) {
+  return api(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+}
+
+function fmt(value, digits) {
+  if (value === null || value === undefined) return "–";
+  if (typeof value === "number") {
+    if (!isFinite(value)) return "–";
+    if (Number.isInteger(value) && Math.abs(value) < 1e6) return String(value);
+    return value.toPrecision(digits || 3);
+  }
+  return String(value);
+}
+
+function table(rows, columns) {
+  if (!rows || !rows.length) return '<p class="note">No rows.</p>';
+  const head = columns.map(c => `<th>${c.label}</th>`).join("");
+  const body = rows.map(row => {
+    const cells = columns.map(c => {
+      const raw = row[c.key];
+      const cls = typeof raw === "number" ? ' class="num"' : "";
+      return `<td${cls}>${fmt(raw, c.digits)}</td>`;
+    }).join("");
+    return `<tr>${cells}</tr>`;
+  }).join("");
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function figures(plots, captions) {
+  const entries = Object.entries(plots || {}).filter(([, v]) => v);
+  if (!entries.length) return "";
+  return '<div class="figures">' + entries.map(([name, b64]) =>
+    `<figure><img alt="${name}" src="data:image/png;base64,${b64}">
+     <figcaption>${(captions && captions[name]) || name}</figcaption></figure>`
+  ).join("") + "</div>";
+}
+
+function fillSelect(node, values, selected) {
+  node.innerHTML = values.map(v =>
+    `<option value="${v}"${v === selected ? " selected" : ""}>${v}</option>`
+  ).join("");
+}
+
+function projectByName(name) {
+  return state.projects.find(p => p.project_name === name);
+}
+
+function metricsFor(name) {
+  const p = projectByName(name);
+  return (p && p.metrics) || [];
+}
+
+function featureTypesFor(name) {
+  const p = projectByName(name);
+  return (p && p.feature_types && p.feature_types.length) ? p.feature_types : ["mRNA"];
+}
+
+function syncMetricSelect(projectId, metricId) {
+  const metrics = metricsFor(el(projectId).value);
+  fillSelect(el(metricId), metrics.length ? metrics : ["auc"]);
+  syncFeatureTypes(projectId, projectId.replace("project", "ftype"));
+}
+
+function syncFeatureTypes(projectId, ftypeId) {
+  fillSelect(el(ftypeId), featureTypesFor(el(projectId).value));
+}
+
+async function loadDatalist(inputId, listId, project, type, metric) {
+  const list = el(listId);
+  if (!project) return;
+  try {
+    const data = await api(`/api/features?project=${encodeURIComponent(project)}&type=${encodeURIComponent(type)}&metric=${encodeURIComponent(metric || "auc")}&limit=200`);
+    list.innerHTML = (data.features || []).map(f => `<option value="${f}"></option>`).join("");
+  } catch (e) { /* suggestions are best-effort */ }
+}
+
+// --- projects -------------------------------------------------------------
+async function loadProjects() {
+  const data = await api("/api/projects");
+  state.projects = data.projects || [];
+  const names = state.projects.map(p => p.project_name);
+  fillSelect(el("pair-project"), names, "CCLE");
+  fillSelect(el("batch-project"), names, "CCLE");
+
+  syncMetricSelect("pair-project", "pair-metric");
+  syncMetricSelect("batch-project", "batch-metric");
+
+  el("browse-result").innerHTML = table(
+    state.projects.map(p => ({
+      project: p.project_name,
+      type: p.dataset_type,
+      samples: p.sample_count,
+      drugs: p.drug_count,
+      metrics: (p.metrics || []).join(", ") || "–",
+      omics: (p.feature_types || []).join(", ") || "–"
+    })),
+    [
+      { key: "project", label: "Project" },
+      { key: "type", label: "Dataset type" },
+      { key: "samples", label: "Samples" },
+      { key: "drugs", label: "Drugs" },
+      { key: "metrics", label: "Metrics" },
+      { key: "omics", label: "Omics layers" }
+    ]
+  );
+
+  loadDatalist("pair-drug", "pair-drug-list", "CCLE", "drug", "auc");
+  loadDatalist("pair-feature", "pair-feature-list", "CCLE", "mRNA", "auc");
+  loadDatalist("batch-drug", "batch-drug-list", "CCLE", "drug", "auc");
+  loadDatalist("clin-drug", "clin-drug-list", "CCLE", "drug", "auc");
+}
+
+// --- pair -----------------------------------------------------------------
+el("pair-project").addEventListener("change", () => {
+  syncMetricSelect("pair-project", "pair-metric");
+  loadDatalist("pair-drug", "pair-drug-list", el("pair-project").value, "drug", el("pair-metric").value);
+  loadDatalist("pair-feature", "pair-feature-list", el("pair-project").value, el("pair-ftype").value, el("pair-metric").value);
+});
+
+el("pair-run").addEventListener("click", async () => {
+  const button = el("pair-run");
+  button.disabled = true;
+  setStatus("pair-status", "Running…");
+  el("pair-result").innerHTML = "";
+  try {
+    const data = await post("/api/pair", {
+      project: el("pair-project").value,
+      drug: el("pair-drug").value.trim(),
+      feature: el("pair-feature").value.trim(),
+      feature_type: el("pair-ftype").value,
+      metric: el("pair-metric").value,
+      tumor_type: el("pair-tumor").value.trim() || "all"
+    });
+    const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
+    setStatus("pair-status", `metric ${data.metric} · ${data.metric_info ? data.metric_info.description : ""}`);
+    el("pair-result").innerHTML =
+      table(data.data, [
+        { key: "study", label: "Dataset" },
+        { key: "dataset_type", label: "Type" },
+        { key: "effect", label: "Spearman rho", digits: 4 },
+        { key: "p", label: "p", digits: 3 },
+        { key: "n", label: "n" }
+      ]) +
+      `<p class="note">Pooled effect ${fmt(meta.effect_size, 4)} (p = ${fmt(meta.p_value, 3)}, ${fmt(meta.n_datasets)} dataset(s)).</p>` +
+      figures(data.plots, { scatter: "Expression vs drug response", forest: "Per-dataset effects with pooled estimate" });
+  } catch (e) {
+    setStatus("pair-status", e.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// --- batch ----------------------------------------------------------------
+el("batch-project").addEventListener("change", () => {
+  syncMetricSelect("batch-project", "batch-metric");
+  loadDatalist("batch-drug", "batch-drug-list", el("batch-project").value, "drug", el("batch-metric").value);
+});
+
+el("batch-run").addEventListener("click", async () => {
+  const button = el("batch-run");
+  button.disabled = true;
+  setStatus("batch-status", "Screening… this can take a few seconds");
+  el("batch-result").innerHTML = "";
+  try {
+    const maxRaw = el("batch-max").value.trim();
+    const payload = {
+      project: el("batch-project").value,
+      drug: el("batch-drug").value.trim(),
+      feature_type: el("batch-ftype").value,
+      metric: el("batch-metric").value,
+      p_threshold: Number(el("batch-p").value),
+      effect_threshold: Number(el("batch-effect").value),
+      top_n: 50
+    };
+    if (maxRaw) payload.max_features = Number(maxRaw);
+    const data = await post("/api/batch", payload);
+    setStatus("batch-status", `${data.n_features} features · ${data.n_significant} significant (p ≤ ${payload.p_threshold})`);
+    el("batch-result").innerHTML =
+      table(data.data.slice(0, 25), [
+        { key: "feature_id", label: "Feature" },
+        { key: "effect_size", label: "rho", digits: 4 },
+        { key: "p_value", label: "p", digits: 3 },
+        { key: "q_value", label: "q", digits: 3 },
+        { key: "n_samples", label: "n" },
+        { key: "direction", label: "Direction" }
+      ]) +
+      figures(data.plots, { volcano: "Volcano: effect size vs −log10(p)" });
+  } catch (e) {
+    setStatus("batch-status", e.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// --- clinical -------------------------------------------------------------
+el("clin-run").addEventListener("click", async () => {
+  const button = el("clin-run");
+  button.disabled = true;
+  setStatus("clin-status", "Running…");
+  el("clin-result").innerHTML = "";
+  try {
+    const data = await post("/api/clinical", {
+      drug: el("clin-drug").value.trim(),
+      feature: el("clin-feature").value.trim(),
+      tumor_type: el("clin-tumor").value.trim() || "all",
+      normalization: el("clin-norm").value
+    });
+    const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
+    setStatus("clin-status", `ROC AUC ${fmt(data.roc_auc, 3)} · ${meta.n_datasets} cohort(s)`);
+    el("clin-result").innerHTML =
+      table(data.data, [
+        { key: "cohort", label: "Cohort" },
+        { key: "tumor_type", label: "Tumor" },
+        { key: "effect_size", label: "Cliff's delta", digits: 4 },
+        { key: "p_value", label: "p", digits: 3 },
+        { key: "n_response", label: "Responders" },
+        { key: "n_non_response", label: "Non-resp." }
+      ]) +
+      `<p class="note">Pooled delta ${fmt(meta.effect_size, 4)} (p = ${fmt(meta.p_value, 3)}).</p>` +
+      figures(data.plots, { roc: "ROC curve (merged cohorts)", box: "Expression by response group" });
+  } catch (e) {
+    setStatus("clin-status", e.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// --- tabs -----------------------------------------------------------------
+document.querySelectorAll(".tabs button").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll(".tabs button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    button.classList.add("active");
+    el("panel-" + button.dataset.tab).classList.add("active");
+  });
+});
+
+loadProjects().catch(e => {
+  el("browse-result").innerHTML = `<p class="status error">${e.message}</p>`;
+});
+</script>
+</body>
+</html>

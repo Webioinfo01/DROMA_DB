@@ -1,0 +1,304 @@
+"""DROMAS MCP adapter.
+
+A thin, stateless forwarder in front of the DROMAS plumber API. It performs no
+statistics of its own: every number and every figure comes from the R package,
+so the web page and the MCP client can never disagree.
+
+Environment:
+    DROMAS_API_URL   base URL of the plumber service (default http://127.0.0.1:8000)
+    DROMAS_MCP_PORT  listen port (default 8001)
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
+import httpx
+from mcp.types import ImageContent, TextContent
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+
+API_URL = os.environ.get("DROMAS_API_URL", "http://127.0.0.1:8000").rstrip("/")
+TIMEOUT = float(os.environ.get("DROMAS_API_TIMEOUT", "600"))
+
+mcp = FastMCP(
+    "DROMAS",
+    instructions=(
+        "Drug response and multi-omics association analysis on harmonized "
+        "pharmacogenomic databases. Drug sensitivity metrics: 'auc' (default) "
+        "or 'log10_ic50'; for both, lower values mean greater sensitivity. "
+        "Every analysis tool returns a JSON summary plus the same figures "
+        "rendered by the R package used for the web page."
+    ),
+)
+
+
+# trust_env=False: the API is an internal service; never route it through
+# HTTP(S)_PROXY / ALL_PROXY from the host environment.
+_client = httpx.Client(timeout=TIMEOUT, trust_env=False)
+
+
+def _get(path: str, params: dict[str, Any] | None = None) -> dict:
+    try:
+        response = _client.get(f"{API_URL}{path}", params=params)
+    except httpx.HTTPError as exc:
+        raise ToolError(f"DROMAS API unreachable at {API_URL}: {exc}") from exc
+    return _decode(response)
+
+
+def _post(path: str, payload: dict[str, Any]) -> dict:
+    try:
+        response = _client.post(f"{API_URL}{path}", json=payload)
+    except httpx.HTTPError as exc:
+        raise ToolError(f"DROMAS API unreachable at {API_URL}: {exc}") from exc
+    return _decode(response)
+
+
+def _decode(response: httpx.Response) -> dict:
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise ToolError(
+            f"DROMAS API returned non-JSON ({response.status_code})"
+        ) from exc
+    if response.status_code >= 400 or body.get("status") == "error":
+        raise ToolError(body.get("message", f"HTTP {response.status_code}"))
+    return body
+
+
+def _text(payload: Any) -> TextContent:
+    return TextContent(
+        type="text",
+        text=json.dumps(payload, ensure_ascii=False, indent=2, default=str),
+    )
+
+
+def _image(base64_png: str) -> ImageContent:
+    return ImageContent(type="image", data=base64_png, mimeType="image/png")
+
+
+def _metric_blurb(metric: str) -> str:
+    if metric == "auc":
+        return "AUC (0-1); lower = more sensitive"
+    return "log10 IC50 (log10 uM); lower = more sensitive"
+
+
+@mcp.tool
+def list_projects() -> list[TextContent]:
+    """List every DROMAS project with its dataset type and available drug metrics.
+
+    Returns project name, dataset type (CellLine/PDO/PDC/PDX/Clinical/...),
+    sample and drug counts, available metrics ('auc', 'log10_ic50') and omics
+    feature types.
+    """
+    data = _get("/api/projects")
+    compact = [
+        {
+            "project": item["project_name"],
+            "dataset_type": item["dataset_type"],
+            "samples": item["sample_count"],
+            "drugs": item["drug_count"],
+            "metrics": item["metrics"],
+            "feature_types": item["feature_types"],
+        }
+        for item in data["projects"]
+    ]
+    return [_text({"n": data["n"], "projects": compact})]
+
+
+@mcp.tool
+def list_features(
+    project: str,
+    feature_type: str = "mRNA",
+    query: str | None = None,
+    limit: int = 50,
+) -> list[TextContent]:
+    """Search feature ids (genes, proteins, drugs) of one project.
+
+    Args:
+        project: project name, e.g. "CCLE" (see list_projects).
+        feature_type: "mRNA", "cnv", "meth", "proteinms", "proteinrppa",
+            "mutation_gene", "mutation_site", "fusion" or "drug".
+        query: optional case-insensitive substring filter, e.g. "TP53".
+        limit: maximum number of ids to return.
+    """
+    data = _get(
+        "/api/features",
+        {
+            "project": project,
+            "type": feature_type,
+            "q": query or "",
+            "limit": limit,
+        },
+    )
+    return [_text(data)]
+
+
+@mcp.tool
+def drug_omic_pair(
+    project: str,
+    drug: str,
+    feature: str,
+    metric: str = "auc",
+    feature_type: str = "mRNA",
+    tumor_type: str = "all",
+    zscore: bool = True,
+) -> list[TextContent | ImageContent]:
+    """Test one drug against one omics feature (E-group analysis).
+
+    Uses Spearman correlation per dataset and a Fisher-z random-effects
+    meta-analysis across datasets. The response includes per-dataset effects
+    and two figures: an expression-vs-response scatter plot and, when more than
+    one dataset contributes, a forest plot with the pooled estimate.
+
+    Args:
+        project: one project name or a list of projects (e.g. ["CCLE","GDSC2"]).
+        drug: drug name, e.g. "Paclitaxel".
+        feature: feature id, e.g. "CACNA1H".
+        metric: "auc" (default) or "log10_ic50"; both are lower = more sensitive.
+        feature_type: omics layer, default "mRNA".
+        tumor_type: "all" or a tumor type filter applied through sample_anno.
+        zscore: z-score expression within each dataset (default True).
+    """
+    data = _post(
+        "/api/pair",
+        {
+            "project": project,
+            "drug": drug,
+            "feature": feature,
+            "metric": metric,
+            "feature_type": feature_type,
+            "tumor_type": tumor_type,
+            "zscore": zscore,
+        },
+    )
+    summary = {
+        "feature": data["feature"],
+        "drug": data["drug"],
+        "metric": data["metric"],
+        "metric_note": _metric_blurb(metric),
+        "datasets": data["data"],
+        "meta": data["meta"],
+        "merged": data.get("merged"),
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    for name in ("scatter", "forest"):
+        png = (data.get("plots") or {}).get(name)
+        if png:
+            blocks.append(_image(png))
+    return blocks
+
+
+@mcp.tool
+def batch_screen(
+    project: str,
+    drug: str,
+    feature_type: str = "mRNA",
+    metric: str = "auc",
+    p_threshold: float = 0.05,
+    effect_threshold: float = 0.0,
+    max_features: int | None = None,
+    top_n: int = 50,
+) -> list[TextContent | ImageContent]:
+    """Screen every feature of one project against one drug (F-group analysis).
+
+    Computes one Spearman correlation per feature, BH-adjusts p-values and
+    returns the top hits plus a volcano plot.
+
+    Args:
+        project: project name.
+        drug: drug name.
+        feature_type: omics layer, default "mRNA".
+        metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
+        p_threshold: nominal p cutoff used to flag hits and draw the volcano.
+        effect_threshold: minimum |effect size| for a hit.
+        max_features: optional cap for a quick exploratory run.
+        top_n: number of top rows to include in the textual summary.
+    """
+    payload: dict[str, Any] = {
+        "project": project,
+        "drug": drug,
+        "feature_type": feature_type,
+        "metric": metric,
+        "p_threshold": p_threshold,
+        "effect_threshold": effect_threshold,
+        "top_n": top_n,
+    }
+    if max_features is not None:
+        payload["max_features"] = max_features
+    data = _post("/api/batch", payload)
+    summary = {
+        "project": data["project"],
+        "drug": data["drug"],
+        "metric": data["metric"],
+        "metric_note": _metric_blurb(metric),
+        "n_features": data["n_features"],
+        "n_significant": data["n_significant"],
+        "top_hits": data["data"],
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    png = (data.get("plots") or {}).get("volcano")
+    if png:
+        blocks.append(_image(png))
+    return blocks
+
+
+@mcp.tool
+def clinical_validate(
+    drug: str,
+    feature: str,
+    tumor_type: str = "all",
+    normalization: str = "none",
+) -> list[TextContent | ImageContent]:
+    """Validate a drug x feature association in CTRDB clinical cohorts (G group).
+
+    Cohorts are compared with Cliff's delta (responders vs non-responders) and
+    pooled with an inverse-variance meta-analysis. Returns per-cohort effects,
+    the pooled effect, the ROC AUC of the merged response classification and
+    two figures (ROC curve, response box plot).
+
+    Args:
+        drug: drug name, e.g. "Paclitaxel".
+        feature: gene symbol, e.g. "CACNA1H".
+        tumor_type: "all" or a tumor type such as "breast cancer".
+        normalization: "none" (default) or "zscore" applied per cohort.
+
+    Note: the clinical layer has no AUC/IC50 choice; response is a binary
+    Response / Non_response label.
+    """
+    data = _post(
+        "/api/clinical",
+        {
+            "drug": drug,
+            "feature": feature,
+            "tumor_type": tumor_type,
+            "normalization": normalization,
+        },
+    )
+    summary = {
+        "feature": data["feature"],
+        "drug": data["drug"],
+        "cohorts": data["data"],
+        "meta": data["meta"],
+        "roc_auc": data["roc_auc"],
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    for name in ("roc", "box"):
+        png = (data.get("plots") or {}).get(name)
+        if png:
+            blocks.append(_image(png))
+    return blocks
+
+
+if __name__ == "__main__":
+    transport = os.environ.get("DROMAS_MCP_TRANSPORT", "http")
+    if transport == "stdio":
+        mcp.run(transport="stdio")
+    else:
+        mcp.run(
+            transport="http",
+            host="0.0.0.0",
+            port=int(os.environ.get("DROMAS_MCP_PORT", "8001")),
+        )

@@ -1,0 +1,39 @@
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    image: dromas-api:0.1.0
+    environment:
+      DROMAS_DB: /data/droma.sqlite
+      DROMAS_CTRDB: /data/ctrdb.sqlite
+      DROMAS_PORT: "8000"
+    volumes:
+      # read-only: the service must never write to the databases
+      - ../../Input:/data:ro
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "Rscript", "-e", "stopifnot(nchar(system('curl -sf http://127.0.0.1:8000/api/health', intern=TRUE)) > 0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  mcp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.mcp
+    image: dromas-mcp:0.1.0
+    environment:
+      DROMAS_API_URL: http://api:8000
+      DROMAS_MCP_PORT: "8001"
+    ports:
+      - "8001:8001"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 128m
