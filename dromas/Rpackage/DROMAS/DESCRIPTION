@@ -1,0 +1,30 @@
+Package: DROMAS
+Title: Drug Response and Multi-omics Association Analysis
+Version: 0.1.0
+Authors@R: person("DROMAS", "Team", role = c("aut", "cre"), email = "noreply@example.org")
+Description: A single-package toolkit for drug-omic association analysis on
+    harmonized pharmacogenomic databases. Provides read-only data loading,
+    drug-omic pair association, batch feature screening, clinical validation
+    and publication-ready figures. Drug sensitivity metrics are 'auc'
+    (default) and 'log10_ic50'.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.3
+Depends: R (>= 4.3)
+Imports:
+    DBI,
+    RSQLite,
+    effsize,
+    ggplot2,
+    meta,
+    metafor,
+    stats,
+    grDevices,
+    base64enc
+Suggests:
+    testthat (>= 3.0.0),
+    plumber,
+    httr2,
+    jsonlite
+Config/testthat/edition: 3
