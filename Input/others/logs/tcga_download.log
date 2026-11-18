@@ -1,0 +1,32 @@
+=== TCGA-COAD ===
+TCGA-COAD: survival TSV saved
+TCGA-COAD: 524 expression files
+  TCGA-COAD: 100/524
+  TCGA-COAD: 200/524
+  TCGA-COAD: 300/524
+  TCGA-COAD: 400/524
+  TCGA-COAD: 500/524
+  TCGA-COAD: 1 FAILED (see failed.txt)
+  TCGA-COAD: finished 523/524
+=== TCGA-READ ===
+TCGA-READ: survival TSV saved
+TCGA-READ: 177 expression files
+  TCGA-READ: 100/177
+  TCGA-READ: finished 177/177
+=== TCGA-BLCA ===
+TCGA-BLCA: survival TSV saved
+TCGA-BLCA: 431 expression files
+  TCGA-BLCA: 100/431
+  TCGA-BLCA: 200/431
+  TCGA-BLCA: 300/431
+  TCGA-BLCA: 400/431
+  TCGA-BLCA: finished 431/431
+=== TCGA-LIHC ===
+TCGA-LIHC: survival TSV saved
+TCGA-LIHC: 424 expression files
+  TCGA-LIHC: 100/424
+  TCGA-LIHC: 200/424
+  TCGA-LIHC: 300/424
+  TCGA-LIHC: 400/424
+  TCGA-LIHC: finished 424/424
+ALL DONE
