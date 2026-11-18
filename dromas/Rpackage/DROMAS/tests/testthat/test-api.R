@@ -40,6 +40,37 @@ test_that("dromas_api_features() searches genes and drugs", {
   expect_true("Paclitaxel" %in% unlist(drugs$features))
 })
 
+test_that("analysis suggestions use the omics table matched to the response data", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  genes <- dromas_api_features(con, "GDSC2", query = "cacna1h",
+                               match_response = TRUE)
+  expect_identical(genes$table, "GDSC_mRNA")
+  expect_identical(genes$features, list("CACNA1H"))
+})
+
+test_that("clinical gene suggestions come from the selected CTRDB cohorts", {
+  skip_if_no_db()
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  search <- function(query, limit = 5L) {
+    dromas_api_clinical_features(con, ctrdb, "Paclitaxel", "breast cancer",
+                                 query = query, limit = limit)$features
+  }
+  expect_identical(search("a1bg-as1", 1L), list("A1BG-AS1"))
+  expect_identical(search("ANKRD20A3P"), list())
+  expect_identical(search("CACNA1H"), list("CACNA1H"))
+  expect_length(search("", 5L), 5L)
+})
+
 test_that("dromas_api_pair() returns data, meta and figures", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

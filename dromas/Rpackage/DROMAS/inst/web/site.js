@@ -25,7 +25,9 @@ const datasetLabels = {
 
 const projectTools = ["pair", "batch"];
 const numberFormat = new Intl.NumberFormat("en-US");
+const suggestionLimit = 24;
 let projects = [];
+let clinicalOptionsRequest;
 
 function el(id) { return document.getElementById(id); }
 function metricLabel(value) { return metricLabels[value] ?? value; }
@@ -110,33 +112,15 @@ function syncProjectFields(tool) {
   fillSelect(el(`${tool}-ftype`), features, undefined, featureLabel);
 }
 
-function debounce(fn, wait) {
-  let timer;
-  return () => {
-    clearTimeout(timer);
-    timer = setTimeout(fn, wait);
-  };
-}
-
-async function loadDatalist(input, project, type, metric) {
-  if (!project) return;
-  const params = new URLSearchParams({ project, type, metric, q: input.value.trim(), limit: 200 });
-  try {
-    const data = await api(`/api/features?${params}`);
-    input.list.replaceChildren(...(data.features || []).map(value => new Option(value, value)));
-  } catch (e) { /* Suggestions are best-effort. */ }
-}
-
-function suggestProjectFeature(tool, field) {
-  const input = el(`${tool}-${field}`);
+async function searchProjectFeatures(tool, type, query, signal) {
   const project = el(`${tool}-project`).value;
-  const type = field === "drug" ? "drug" : el(`${tool}-ftype`).value;
-  loadDatalist(input, project, type, el(`${tool}-metric`).value);
-}
-
-function refreshSuggestions(tool) {
-  suggestProjectFeature(tool, "drug");
-  if (tool === "pair") suggestProjectFeature(tool, "feature");
+  if (!project) return [];
+  const params = new URLSearchParams({
+    project, type, metric: el(`${tool}-metric`).value,
+    q: query, limit: suggestionLimit, match_response: type !== "drug"
+  });
+  const data = await api(`/api/features?${params}`, { signal });
+  return data.features || [];
 }
 
 async function loadTumorSelect(project) {
@@ -150,12 +134,17 @@ async function loadTumorSelect(project) {
   } catch (e) { /* Keep the all-tumors option. */ }
 }
 
-async function loadClinicalOptions() {
-  const data = await api("/api/clinical_options");
-  const tumorTypes = (data.tumor_types || []).map(t => t.value);
-  const selected = tumorTypes.includes("breast cancer") ? "breast cancer" : "all";
-  fillSelect(el("clin-tumor"), ["all", ...tumorTypes], selected, tumorLabel);
-  el("clin-drug-list").replaceChildren(...(data.drugs || []).map(d => new Option(d.value, d.value)));
+function loadClinicalOptions() {
+  clinicalOptionsRequest ??= api("/api/clinical_options").then(data => {
+    const tumorTypes = (data.tumor_types || []).map(t => t.value);
+    const selected = tumorTypes.includes("breast cancer") ? "breast cancer" : "all";
+    fillSelect(el("clin-tumor"), ["all", ...tumorTypes], selected, tumorLabel);
+    return (data.drugs || []).map(d => d.value);
+  }).catch(error => {
+    clinicalOptionsRequest = null;
+    throw error;
+  });
+  return clinicalOptionsRequest;
 }
 
 function renderCoverage() {
@@ -207,7 +196,6 @@ function setProjectOptions(names) {
     }
     fillSelect(select, names, "CCLE");
     syncProjectFields(tool);
-    refreshSuggestions(tool);
     button.disabled = false;
   }
 }
@@ -225,20 +213,43 @@ async function loadProjects() {
 }
 
 for (const tool of projectTools) {
+  const closeDrug = wireSuggestions(el(`${tool}-drug`), (query, signal) =>
+    searchProjectFeatures(tool, "drug", query, signal));
+  const closeFeature = tool === "pair"
+    ? wireSuggestions(el("pair-feature"), (query, signal) =>
+      searchProjectFeatures("pair", el("pair-ftype").value, query, signal))
+    : null;
+  const closeSuggestions = () => {
+    closeDrug();
+    closeFeature?.();
+  };
   el(`${tool}-project`).addEventListener("change", () => {
     syncProjectFields(tool);
-    refreshSuggestions(tool);
+    closeSuggestions();
     if (tool === "pair") loadTumorSelect(el("pair-project").value);
   });
-  el(`${tool}-metric`).addEventListener("change", () => refreshSuggestions(tool));
-  el(`${tool}-drug`).addEventListener("input", debounce(() => suggestProjectFeature(tool, "drug"), 200));
+  el(`${tool}-metric`).addEventListener("change", closeSuggestions);
+  if (closeFeature) el("pair-ftype").addEventListener("change", closeFeature);
 }
-el("pair-ftype").addEventListener("change", () => suggestProjectFeature("pair", "feature"));
-el("pair-feature").addEventListener("input", debounce(() => suggestProjectFeature("pair", "feature"), 200));
 
-const clinicalFeature = el("clin-feature");
-function suggestClinicalFeature() { loadDatalist(clinicalFeature, "CCLE", "mRNA", "auc"); }
-clinicalFeature.addEventListener("input", debounce(suggestClinicalFeature, 200));
+wireSuggestions(el("clin-drug"), async query => {
+  const drugs = await loadClinicalOptions();
+  const search = query.toLowerCase();
+  return drugs.filter(drug => drug.toLowerCase().includes(search)).slice(0, suggestionLimit);
+});
+const closeClinicalGene = wireSuggestions(el("clin-feature"), async (query, signal) => {
+  await loadClinicalOptions().catch(() => { /* Use the current tumor filter. */ });
+  const drug = el("clin-drug").value.trim();
+  if (!drug || signal.aborted) return [];
+  const params = new URLSearchParams({
+    drug, tumor_type: el("clin-tumor").value, q: query, limit: suggestionLimit
+  });
+  const data = await api(`/api/clinical_features?${params}`, { signal });
+  return data.features || [];
+});
+el("clin-drug").addEventListener("input", closeClinicalGene);
+el("clin-drug").addEventListener("change", closeClinicalGene);
+el("clin-tumor").addEventListener("change", closeClinicalGene);
 
 function wireAnalysis(id, progress, analyze) {
   const button = el(`${id}-run`);
@@ -296,13 +307,15 @@ wireAnalysis("batch", "Screening features…", async () => {
     metric: el("batch-metric").value,
     p_threshold: Number(el("batch-p").value),
     effect_threshold: Number(el("batch-effect").value),
-    top_n: 50
+    top_n: 25
   };
   if (maxRaw) payload.max_features = Number(maxRaw);
   const data = await post("/api/batch", payload);
+  const displayNote = data.data.length < data.n_features
+    ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
   return {
-    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} features met both thresholds.`,
-    content: table(data.data.slice(0, 25), [
+    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} features met both thresholds.${displayNote}`,
+    content: table(data.data, [
       { key: "feature_id", label: "Feature" },
       { key: "effect_size", label: "Spearman rho", digits: 4 },
       { key: "p_value", label: "p-value" },
@@ -382,4 +395,3 @@ loadProjects().catch(error => {
   }
 });
 loadClinicalOptions().catch(() => { /* Typed drug and gene values can still be used. */ });
-suggestClinicalFeature();

@@ -11,7 +11,8 @@ dromas_api_features(
   metric = "auc",
   query = NULL,
   limit = 1000L,
-  subset = NULL
+  subset = NULL,
+  match_response = FALSE
 )
 }
 \arguments{
@@ -21,14 +22,18 @@ dromas_api_features(
 
 \item{type}{Feature type (\code{"mRNA"}, \code{"cnv"}, ..., or \code{"drug"}).}
 
-\item{metric}{Drug metric when \code{type = "drug"}.}
+\item{metric}{Drug metric when \code{type = "drug"} or \code{match_response = TRUE}.}
 
-\item{query}{Optional case-insensitive substring filter.}
+\item{query}{Optional case-insensitive substring filter. Exact and prefix
+matches appear first.}
 
 \item{limit}{Maximum number of ids.}
 
 \item{subset}{CMP mRNA subset (\code{broad_cellline}, \code{sanger_cellline},
 \code{sanger_pdo}) when \code{project = "CMP"}.}
+
+\item{match_response}{Resolve omics tables by the selected drug response
+table's sample overlap when the project has no table of its own.}
 }
 \value{
 A list with \code{features} (character vector) and \code{n}.

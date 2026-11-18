@@ -7,6 +7,7 @@
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="site.css">
+  <script src="suggestions.js" defer></script>
   <script src="site.js" defer></script>
 </head>
 <body>
@@ -98,10 +99,16 @@
           <p class="hint">Measure the Spearman correlation between drug response and a molecular feature.</p>
           <div class="form-grid">
             <div><label for="pair-project">Dataset</label><select id="pair-project" required><option value="">Loading datasets&hellip;</option></select></div>
-            <div><label for="pair-drug">Drug</label><input id="pair-drug" list="pair-drug-list" value="Paclitaxel" required><datalist id="pair-drug-list"></datalist></div>
-            <div><label for="pair-feature">Feature</label><input id="pair-feature" list="pair-feature-list" value="CACNA1H" required><datalist id="pair-feature-list"></datalist></div>
-            <div><label for="pair-ftype">Feature type</label><select id="pair-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="pair-metric">Drug sensitivity metric</label><select id="pair-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div>
+              <label for="pair-drug">Drug</label>
+              <div class="suggest-field"><input id="pair-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+            </div>
+            <div><label for="pair-ftype">Feature type</label><select id="pair-ftype" required><option value="">Loading&hellip;</option></select></div>
+            <div>
+              <label for="pair-feature">Feature</label>
+              <div class="suggest-field"><input id="pair-feature" value="CACNA1H" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+            </div>
             <div><label for="pair-tumor">Tumor type</label><select id="pair-tumor"><option value="all">All tumor types</option></select></div>
           </div>
           <div class="form-actions">
@@ -118,9 +125,12 @@
           <p class="hint">Test each molecular feature against one drug and report adjusted q-values.</p>
           <div class="form-grid">
             <div><label for="batch-project">Dataset</label><select id="batch-project" required><option value="">Loading datasets&hellip;</option></select></div>
-            <div><label for="batch-drug">Drug</label><input id="batch-drug" list="batch-drug-list" value="Paclitaxel" required><datalist id="batch-drug-list"></datalist></div>
-            <div><label for="batch-ftype">Feature type</label><select id="batch-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="batch-metric">Drug sensitivity metric</label><select id="batch-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div>
+              <label for="batch-drug">Drug</label>
+              <div class="suggest-field"><input id="batch-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+            </div>
+            <div><label for="batch-ftype">Feature type</label><select id="batch-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="batch-p">Maximum p-value</label><input id="batch-p" type="number" value="0.05" step="any" min="0" max="1" required></div>
             <div><label for="batch-effect">Minimum absolute effect</label><input id="batch-effect" type="number" value="0.2" step="any" min="0" max="1" required></div>
             <div><label for="batch-max">Feature limit <span class="optional">Optional</span></label><input id="batch-max" type="number" min="1" placeholder="All features"></div>
@@ -138,9 +148,15 @@
           <h2 id="clinical-title" tabindex="-1">Clinical validation in CTRDB</h2>
           <p class="hint">Compare gene expression in responders and non-responders and assess discrimination with ROC AUC.</p>
           <div class="form-grid clinical-grid">
-            <div><label for="clin-drug">Drug</label><input id="clin-drug" list="clin-drug-list" value="Paclitaxel" required><datalist id="clin-drug-list"></datalist></div>
-            <div><label for="clin-feature">Gene</label><input id="clin-feature" list="clin-feature-list" value="CACNA1H" required><datalist id="clin-feature-list"></datalist></div>
+            <div>
+              <label for="clin-drug">Drug</label>
+              <div class="suggest-field"><input id="clin-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+            </div>
             <div><label for="clin-tumor">Tumor type</label><select id="clin-tumor"><option value="all">All tumor types</option></select></div>
+            <div>
+              <label for="clin-feature">Gene</label>
+              <div class="suggest-field"><input id="clin-feature" value="CACNA1H" placeholder="Search genes" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+            </div>
             <div>
               <label for="clin-norm">Normalization</label>
               <select id="clin-norm"><option value="none">None</option><option value="zscore">Z-score per cohort</option></select>

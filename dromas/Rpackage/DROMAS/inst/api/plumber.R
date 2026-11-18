@@ -91,11 +91,12 @@ pr <- plumber::pr_get(pr, "/api/metrics", function(res, project = "CCLE") {
 
 pr <- plumber::pr_get(pr, "/api/features",
                       function(res, project, type = "mRNA",
-                               metric = "auc", q = NULL, limit = 1000,
-                               subset = NULL) {
+                                metric = "auc", q = NULL, limit = 1000,
+                                subset = NULL, match_response = FALSE) {
   .handle(res, dromas_api_features(
     con, project, type = type, metric = metric, query = q,
-    limit = as.integer(limit), subset = subset
+    limit = as.integer(limit), subset = subset,
+    match_response = as.logical(match_response)
   ))
 })
 
@@ -105,6 +106,15 @@ pr <- plumber::pr_get(pr, "/api/tumor_types", function(res, project) {
 
 pr <- plumber::pr_get(pr, "/api/clinical_options", function(res) {
   .handle(res, dromas_api_clinical_options(con))
+})
+
+pr <- plumber::pr_get(pr, "/api/clinical_features",
+                      function(res, drug, tumor_type = "all", q = NULL,
+                                limit = 24L) {
+  .handle(res, dromas_api_clinical_features(
+    con, .require_ctrdb(), drug, tumor_type = tumor_type,
+    query = q, limit = as.integer(limit)
+  ))
 })
 
 pr <- plumber::pr_post(pr, "/api/pair", function(req, res) {

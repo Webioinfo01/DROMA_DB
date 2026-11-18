@@ -92,33 +92,57 @@ dromas_api_metrics <- function(con, project) {
   list(status = "ok", project = project, metrics = metrics)
 }
 
+.dromas_find_feature_ids <- function(con, tables, query, limit) {
+  if (length(tables) == 0L) return(character())
+
+  sources <- as.character(DBI::dbQuoteIdentifier(con, tables))
+  source <- if (length(sources) == 1L) sources[[1]] else {
+    paste0("(", paste(paste0("SELECT feature_id FROM ", sources),
+                      collapse = " UNION "), ")")
+  }
+  sql <- paste0("SELECT feature_id FROM ", source)
+  params <- list()
+  order <- "feature_id"
+  if (!is.null(query) && nzchar(query)) {
+    query <- tolower(query)
+    sql <- paste0(sql, " WHERE instr(lower(feature_id), ?) > 0")
+    params <- list(query, query, query)
+    order <- paste0("CASE WHEN lower(feature_id) = ? THEN 0 ",
+                    "WHEN instr(lower(feature_id), ?) = 1 THEN 1 ",
+                    "ELSE 2 END, feature_id")
+  }
+  sql <- paste0(sql, " ORDER BY ", order, " LIMIT ?")
+  params <- c(params, list(as.integer(limit)))
+  DBI::dbGetQuery(con, sql, params = params)$feature_id
+}
+
 #' Search feature ids of one table
 #'
 #' @param con A read-only DROMAS connection.
 #' @param project Project name.
 #' @param type Feature type (`"mRNA"`, `"cnv"`, ..., or `"drug"`).
-#' @param metric Drug metric when `type = "drug"`.
-#' @param query Optional case-insensitive substring filter.
+#' @param metric Drug metric when `type = "drug"` or `match_response = TRUE`.
+#' @param query Optional case-insensitive substring filter. Exact and prefix
+#'   matches appear first.
 #' @param limit Maximum number of ids.
 #' @param subset CMP mRNA subset (`broad_cellline`, `sanger_cellline`,
 #'   `sanger_pdo`) when `project = "CMP"`.
+#' @param match_response Resolve omics tables by the selected drug response
+#'   table's sample overlap when the project has no table of its own.
 #' @return A list with `features` (character vector) and `n`.
 #' @export
 dromas_api_features <- function(con, project, type = "mRNA",
                                 metric = "auc", query = NULL,
-                                limit = 1000L, subset = NULL) {
-  table <- dromas_matrix_table(con, project, type, metric = metric,
-                               subset = subset)
-  sql <- sprintf("SELECT feature_id FROM %s",
-                 as.character(DBI::dbQuoteIdentifier(con, table)))
-  params <- list()
-  if (!is.null(query) && nzchar(query)) {
-    sql <- paste0(sql, " WHERE lower(feature_id) LIKE ?")
-    params <- list(paste0("%", tolower(query), "%"))
+                                limit = 1000L, subset = NULL,
+                                match_response = FALSE) {
+  table <- if (isTRUE(match_response) && type != "drug" && is.null(subset)) {
+    drug_table <- dromas_resolve_table(con, project, metric = metric)
+    samples <- .dromas_sample_columns(con, drug_table)
+    dromas_resolve_omics_table(con, project, type, samples = samples)$table
+  } else {
+    dromas_matrix_table(con, project, type, metric = metric, subset = subset)
   }
-  sql <- paste0(sql, " ORDER BY feature_id LIMIT ?")
-  params <- c(params, list(as.integer(limit)))
-  ids <- DBI::dbGetQuery(con, sql, params = params)$feature_id
+  ids <- .dromas_find_feature_ids(con, table, query, limit)
   list(status = "ok", project = project, type = type, table = table,
        subset = subset, n = length(ids), features = as.list(ids))
 }
@@ -178,6 +202,25 @@ dromas_api_clinical_options <- function(con) {
   list(status = "ok",
        drugs = fetch("CliUsedDrug"),
        tumor_types = fetch("TumorType"))
+}
+
+#' Search genes in the matching CTRDB cohorts
+#'
+#' @param con A read-only DROMAS connection.
+#' @param ctrdb A read-only connection to `ctrdb.sqlite`.
+#' @param drug Drug name, matched as in [dromas_clinical_samples()].
+#' @param tumor_type `"all"` or a tumor type filter.
+#' @param query Optional case-insensitive substring filter.
+#' @param limit Maximum number of ids.
+#' @return A list with matching gene ids in `features` and their count in `n`.
+#' @export
+dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
+                                         query = NULL, limit = 24L) {
+  anno <- dromas_clinical_samples(con, drug, tumor_type = tumor_type)
+  tables <- intersect(gsub("-", "_", anno$PatientID, fixed = TRUE),
+                      DBI::dbListTables(ctrdb))
+  ids <- .dromas_find_feature_ids(ctrdb, tables, query, limit)
+  list(status = "ok", n = length(ids), features = as.list(ids))
 }
 
 #' POST /api/pair handler
