@@ -1,8 +1,18 @@
 suppressMessages({library(DBI); library(RSQLite); library(parallel)})
 args <- commandArgs(TRUE)
 NSAMP <- if (length(args) >= 1) as.integer(args[1]) else 0   # 0 = 全量
-DB <- Sys.getenv("DROMA_DB", "/Users/peng/Desktop/Project/phd/droma/Input/droma.sqlite")
-OUTDIR <- Sys.getenv("IC50_OUT", "/Users/peng/Desktop/Project/phd/droma/scratch/pilot_ic50")
+# 路径：环境变量优先，默认按本脚本在仓库里的位置推导。
+# 脚本在 Input/scripts/，仓库根是它的上一级。
+# Rscript 下脚本路径在 commandArgs(FALSE) 的 --file= 里。
+.script_path <- (function() {
+  a <- commandArgs(FALSE)
+  m <- grep("^--file=", a, value = TRUE)
+  if (length(m)) return(normalizePath(sub("^--file=", "", m[1]), mustWork = FALSE))
+  NA_character_
+})()
+REPO <- if (!is.na(.script_path)) normalizePath(file.path(dirname(.script_path), "..", ".."), mustWork = FALSE) else normalizePath(".", mustWork = FALSE)
+DB <- Sys.getenv("DROMA_DB", file.path(REPO, "Input", "droma.sqlite"))
+OUTDIR <- Sys.getenv("IC50_OUT", file.path(REPO, "scratch", "pilot_ic50"))
 PROJ <- if (nzchar(Sys.getenv("PROJ"))) strsplit(Sys.getenv("PROJ"), ",")[[1]] else c("CCLE","CTRP2","GDSC1","GDSC2","Prism","gCSI")
 CORES <- if (nzchar(Sys.getenv("CORES"))) as.integer(Sys.getenv("CORES")) else 2L
 

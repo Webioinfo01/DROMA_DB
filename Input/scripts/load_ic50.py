@@ -18,6 +18,14 @@ Pairs are then aggregated: measurable curves (``none`` / ``extrapolated_high``
 / ``interp``) win, geometric mean over them; all-censored pairs inherit the
 majority bound.  A pair whose replicates are censored on both sides with no
 measurable curve is labelled ``conflict`` and gets the median of its bounds.
+
+What lands in the library
+-------------------------
+``<proj>_drug_ic50_log10`` holds **log10 of the micromolar IC50**; the raw
+micromolar table is not stored, because ``10 ** log10_table`` recovers it and
+keeping both invites mixing the scales.  ``<proj>_drug_ic50_censor`` holds the
+per-pair censoring record; ``dmin``/``dmax`` there stay in micromolar because
+they are assay limits rather than measurements.
 """
 import os
 import sqlite3
@@ -28,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 HERE = Path(__file__).resolve().parent
-DB = Path(os.environ.get("DROMA_DB", "/Users/peng/Desktop/Project/phd/droma/Input/droma.sqlite"))
+DB = Path(os.environ.get("DROMA_DB", HERE.parent / "droma.sqlite"))
 #: Where ``gen_ic50.R`` writes the per-curve fits.  They are intermediates,
 #: not part of the database, so they live outside ``Input/``.
 IC50_DIR = Path(os.environ.get("IC50_DIR", HERE.parent.parent / "scratch" / "pilot_ic50"))
@@ -119,24 +127,31 @@ def main() -> int:
         wide = pair.pivot(index="drug", columns="cell", values="ic50")
         wide = wide.reindex(sorted(wide.columns), axis=1).sort_index()
         n_drugs, n_cells = wide.shape
-        wide.insert(n_cells, "feature_id", wide.index)
-        wide = wide.reset_index(drop=True)
+        # The library stores IC50 as log10 of the micromolar value.  The raw
+        # micromolar table is not kept: it is fully recoverable by raising the
+        # log10 table to the 10th power, and keeping both invites mixing the
+        # two scales.  Censoring is unaffected -- the bounds in dmin/dmax stay
+        # in micromolar, because they are assay limits, not measurements.
+        wide_log10 = np.log10(wide.clip(lower=1e-9))
+        wide_log10.insert(n_cells, "feature_id", wide.index)
+        wide_log10 = wide_log10.reset_index(drop=True)
 
         side = pair.sort_values(["drug", "cell"])[
             ["drug", "cell", "censor", "n_rep", "n_meas", "n_right", "n_left",
              "n_extrap", "n_interp", "dmin", "dmax", "r2_median"]].reset_index(drop=True)
 
-        for table in (f"{pj}_drug_ic50", f"{pj}_drug_ic50_censor"):
+        for table in (f"{pj}_drug_ic50_log10", f"{pj}_drug_ic50_censor"):
             con.execute(f'DROP TABLE IF EXISTS "{table}"')
-        wide.to_sql(f"{pj}_drug_ic50", con, index=False)
+        wide_log10.to_sql(f"{pj}_drug_ic50_log10", con, index=False)
         side.to_sql(f"{pj}_drug_ic50_censor", con, index=False)
-        con.execute(f'CREATE INDEX IF NOT EXISTS "idx_{pj}_drug_ic50_feature_id" '
-                    f'ON "{pj}_drug_ic50"(feature_id)')
+        con.execute(f'CREATE INDEX IF NOT EXISTS "idx_{pj}_drug_ic50_log10_feature_id" '
+                    f'ON "{pj}_drug_ic50_log10"(feature_id)')
         dt = con.execute("SELECT data_types FROM projects WHERE project_name=?",
                          (pj,)).fetchone()[0]
         toks = [t.strip() for t in dt.split(",")]
-        if "drug_ic50" not in toks:
-            toks.insert(toks.index("drug_auc") + 1 if "drug_auc" in toks else 0, "drug_ic50")
+        if "drug_ic50_log10" not in toks:
+            toks.insert(toks.index("drug_auc") + 1 if "drug_auc" in toks else 0,
+                        "drug_ic50_log10")
             con.execute("UPDATE projects SET data_types=? WHERE project_name=?",
                         (",".join(toks), pj))
         con.commit()
@@ -144,7 +159,9 @@ def main() -> int:
         v = pair["ic50"].to_numpy(dtype=float)
         assert np.isfinite(v).all(), pj
         print(f"{pj:6s} {len(long):>7,} 曲线 -> {len(pair):>7,} 对 | "
-              f"{n_drugs:>5} 药 x {n_cells:>4} 细胞 | IC50 {v.min():.3g}-{v.max():.3g} uM | "
+              f"{n_drugs:>5} 药 x {n_cells:>4} 细胞 | "
+              f"log10(IC50) {np.log10(v.min()):.3g}~{np.log10(v.max()):.3g} "
+              f"(IC50 {v.min():.3g}-{v.max():.3g} uM) | "
               f"right {np.mean(pair.censor=='right')*100:5.1f}% "
               f"left {np.mean(pair.censor=='left')*100:4.1f}% "
               f"extrap {np.mean(pair.censor=='extrapolated_high')*100:4.1f}% "
