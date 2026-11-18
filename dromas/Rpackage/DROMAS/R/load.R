@@ -1,0 +1,359 @@
+# R/load.R — projected matrix loading and drug sensitivity loading
+#
+# All matrix reads go through dromas_load_matrix(), which selects only the
+# requested feature rows and sample columns. Full-table `SELECT *` is never
+# used: it is both slow (10s vs 0.2s on CCLE) and unsafe, because SQLite
+# silently turns a double-quoted unknown identifier into a string constant.
+#
+# IC50 values in the database are already on the log10 scale
+# (`<project>_drug_ic50_log10`). The loading layer must not transform them
+# again; metric metadata declares `transform = "identity"`.
+
+#' Available omics feature types for a project
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @return Character vector of feature types that have a physical table
+#'   (`<project>_<type>` or `<project>_<type>_zscore`).
+#' @keywords internal
+#' @noRd
+.dromas_available_feature_types <- function(con, project) {
+  types <- c("mRNA", "cnv", "meth", "proteinrppa", "proteinms",
+             "mutation_gene", "mutation_site", "fusion")
+  tables <- .dromas_table_names(con)
+  types[vapply(types, function(t) {
+    any(tables %in% c(paste0(project, "_", t),
+                      paste0(project, "_", t, "_zscore")))
+  }, logical(1))]
+}
+
+#' Physical table for an omics feature type
+#'
+#' Resolves `<project>_<feature_type>`, falling back to the z-scored variant
+#' `<project>_<feature_type>_zscore`. `feature_type = "drug"` is delegated to
+#' [dromas_resolve_table()] and therefore needs a `metric`.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param feature_type One of `"mRNA"`, `"cnv"`, `"meth"`, `"proteinrppa"`,
+#'   `"proteinms"`, `"mutation_gene"`, `"mutation_site"`, `"fusion"`, `"drug"`.
+#' @param metric Drug metric when `feature_type = "drug"`.
+#' @return Table name.
+#' @export
+dromas_matrix_table <- function(con, project, feature_type, metric = "auc") {
+  supported <- c("mRNA", "cnv", "meth", "proteinrppa", "proteinms",
+                 "mutation_gene", "mutation_site", "fusion", "drug")
+  if (!feature_type %in% supported) {
+    stop("Unsupported feature type: ", feature_type,
+         " (supported: ", paste(supported, collapse = ", "), ")",
+         call. = FALSE)
+  }
+  if (identical(feature_type, "drug")) {
+    return(dromas_resolve_table(con, project, type = "drug", metric = metric))
+  }
+
+  candidates <- c(paste0(project, "_", feature_type),
+                  paste0(project, "_", feature_type, "_zscore"))
+  hits <- candidates[vapply(candidates, .dromas_table_exists,
+                            logical(1), con = con)]
+  if (length(hits) > 0L) {
+    return(hits[[1]])
+  }
+
+  available <- .dromas_available_feature_types(con, project)
+  stop("No ", feature_type, " table for project ", project,
+       "; available feature types: ",
+       if (length(available) == 0L) "(none)" else paste(available, collapse = ", "),
+       call. = FALSE)
+}
+
+#' Convert a feature-by-sample data.frame into a numeric matrix
+#'
+#' @param df A data.frame whose first column holds feature ids.
+#' @param feature_col Name of the feature id column.
+#' @return Numeric matrix with feature ids as row names.
+#' @keywords internal
+#' @noRd
+.dromas_matrix_from_df <- function(df, feature_col = "feature_id") {
+  sample_cols <- setdiff(names(df), feature_col)
+  ids <- as.character(df[[feature_col]])
+  out <- matrix(NA_real_, nrow = length(ids), ncol = length(sample_cols),
+                dimnames = list(ids, sample_cols))
+  for (j in seq_along(sample_cols)) {
+    x <- df[[sample_cols[[j]]]]
+    if (is.numeric(x) || is.logical(x)) {
+      out[, j] <- as.numeric(x)
+    } else {
+      out[, j] <- suppressWarnings(as.numeric(x))
+    }
+  }
+  out
+}
+
+#' Load a feature-by-sample matrix with column projection
+#'
+#' Reads only the requested feature rows and sample columns from a wide
+#' DROMAS table. Sample names supplied by the user are first resolved to real
+#' column names through [dromas_resolve_samples()].
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param table Table name, e.g. `"CCLE_mRNA"`.
+#' @param features Feature ids to load; `NULL` loads every row.
+#' @param samples Sample names to load; `NULL` loads every sample column.
+#' @param feature_col Name of the feature id column (default `"feature_id"`).
+#' @return Numeric matrix with feature ids as row names and real sample column
+#'   names as column names. Requested features that do not exist are dropped
+#'   with a warning; requesting only unknown features is an error.
+#' @export
+dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
+                               feature_col = "feature_id") {
+  if (!.dromas_table_exists(con, table)) {
+    stop("Table not found: ", table, call. = FALSE)
+  }
+  fields <- DBI::dbListFields(con, table)
+  if (!feature_col %in% fields) {
+    stop("Feature column not found in ", table, ": ", feature_col,
+         call. = FALSE)
+  }
+
+  samples <- dromas_resolve_samples(con, table, samples)
+  select_cols <- c(feature_col, samples)
+  sql_cols <- paste(as.character(DBI::dbQuoteIdentifier(con, select_cols)),
+                    collapse = ", ")
+  sql_table <- as.character(DBI::dbQuoteIdentifier(con, table))
+  fq <- as.character(DBI::dbQuoteIdentifier(con, feature_col))
+
+  if (is.null(features)) {
+    df <- DBI::dbGetQuery(
+      con,
+      sprintf("SELECT %s FROM %s", sql_cols, sql_table)
+    )
+    m <- .dromas_matrix_from_df(df, feature_col)
+    return(m[, samples, drop = FALSE])
+  }
+
+  features <- unique(as.character(features))
+  if (length(features) == 0L) {
+    return(matrix(numeric(0), nrow = 0L, ncol = length(samples),
+                  dimnames = list(character(0), samples)))
+  }
+
+  chunk_size <- 500L
+  chunks <- split(features, ceiling(seq_along(features) / chunk_size))
+  parts <- lapply(chunks, function(chunk) {
+    placeholders <- paste(rep("?", length(chunk)), collapse = ", ")
+    DBI::dbGetQuery(
+      con,
+      sprintf("SELECT %s FROM %s WHERE %s IN (%s)",
+              sql_cols, sql_table, fq, placeholders),
+      params = as.list(chunk)
+    )
+  })
+  df <- do.call(rbind, parts)
+  if (is.null(df)) {
+    df <- data.frame(feature_id = character(0),
+                     stringsAsFactors = FALSE)
+    for (s in samples) df[[s]] <- numeric(0)
+  }
+
+  found <- as.character(df[[feature_col]])
+  missing <- setdiff(features, found)
+  if (length(found) == 0L) {
+    stop("None of the requested features were found in ", table,
+         call. = FALSE)
+  }
+  if (length(missing) > 0L) {
+    warning("Feature(s) not found in ", table, ": ",
+            paste(utils::head(missing, 10), collapse = ", "),
+            if (length(missing) > 10) ", ..." else "",
+            call. = FALSE)
+  }
+
+  df <- df[match(features[features %in% found], found), , drop = FALSE]
+  m <- .dromas_matrix_from_df(df, feature_col)
+  m[, samples, drop = FALSE]
+}
+
+#' Load drug sensitivity values for one drug
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param drug Drug name (`feature_id` of the drug table).
+#' @param metric `"auc"` (default) or `"log10_ic50"`.
+#' @param samples Optional sample subset; `NULL` keeps every profiled sample.
+#' @param censor_filter `"all"` keeps every sample; `"measured"` keeps only
+#'   samples whose IC50 is measured or interpolated (`censor` in
+#'   `"none"`/`"interp"`), which is only defined for `metric = "log10_ic50"`.
+#' @return Named numeric vector (names are real sample column names) with
+#'   attributes `metric`, `metric_info` and `censor` (the latter only for
+#'   `log10_ic50`).
+#' @export
+dromas_load_drug <- function(con, project, drug, metric = "auc",
+                             samples = NULL,
+                             censor_filter = c("all", "measured")) {
+  censor_filter <- match.arg(censor_filter)
+  info <- dromas_metric_info(metric)
+  table <- dromas_resolve_table(con, project, type = "drug", metric = metric)
+
+  if (identical(censor_filter, "measured") &&
+      !identical(metric, "log10_ic50")) {
+    stop("censor_filter = 'measured' is only available for metric ",
+         "'log10_ic50' (censor data describes IC50 boundaries)",
+         call. = FALSE)
+  }
+
+  exists <- DBI::dbGetQuery(
+    con,
+    sprintf("SELECT 1 FROM %s WHERE feature_id = ? LIMIT 1",
+            as.character(DBI::dbQuoteIdentifier(con, table))),
+    params = list(drug)
+  )
+  if (nrow(exists) == 0L) {
+    available <- DBI::dbGetQuery(
+      con,
+      sprintf("SELECT feature_id FROM %s LIMIT 5",
+              as.character(DBI::dbQuoteIdentifier(con, table)))
+    )$feature_id
+    stop("Drug not found in ", table, ": ", drug,
+         " (examples: ", paste(available, collapse = ", "), ")",
+         call. = FALSE)
+  }
+
+  m <- dromas_load_matrix(con, table, features = drug, samples = samples)
+  if (nrow(m) == 0L) {
+    stop("Drug not found in ", table, ": ", drug, call. = FALSE)
+  }
+
+  x <- as.numeric(m[1, ])
+  names(x) <- colnames(m)
+
+  censor <- NULL
+  if (identical(metric, "log10_ic50")) {
+    raw_censor <- dromas_load_drug_censor(con, project, drug, metric = metric)
+    if (!is.null(raw_censor)) {
+      # align to the loaded samples; samples absent from the censor table
+      # keep NA rather than dropping out of alignment
+      censor <- rep(NA_character_, length(x))
+      names(censor) <- names(x)
+      hit <- match(names(x), names(raw_censor))
+      censor[!is.na(hit)] <- unname(raw_censor[hit[!is.na(hit)]])
+    }
+    if (identical(censor_filter, "measured")) {
+      if (is.null(censor)) {
+        warning("No censor data for ", project, " / ", drug,
+                "; returning all samples", call. = FALSE)
+      } else {
+        keep <- !is.na(censor) & censor %in% c("none", "interp")
+        x <- x[keep]
+        censor <- censor[keep]
+      }
+    }
+  }
+
+  attr(x, "metric") <- metric
+  attr(x, "metric_info") <- info
+  attr(x, "censor") <- censor
+  x
+}
+
+#' Load IC50 censoring flags for one drug
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param drug Drug name.
+#' @param metric Only `"log10_ic50"` has censor information.
+#' @return Named character vector (`names` = cell line) or `NULL` when no
+#'   censor table exists / no rows for this drug.
+#' @export
+dromas_load_drug_censor <- function(con, project, drug,
+                                    metric = "log10_ic50") {
+  if (!identical(metric, "log10_ic50")) {
+    return(NULL)
+  }
+  table <- paste0(project, "_drug_ic50_censor")
+  if (!.dromas_table_exists(con, table)) {
+    return(NULL)
+  }
+  df <- DBI::dbGetQuery(
+    con,
+    sprintf("SELECT cell, censor FROM %s WHERE drug = ?",
+            as.character(DBI::dbQuoteIdentifier(con, table))),
+    params = list(drug)
+  )
+  if (nrow(df) == 0L) {
+    return(NULL)
+  }
+  stats::setNames(as.character(df$censor), as.character(df$cell))
+}
+
+#' Resolve an omics table across projects by sample overlap
+#'
+#' Some projects do not carry their own expression tables (GDSC1/GDSC2 share
+#' `GDSC_mRNA`). This helper first tries [dromas_matrix_table()] for the given
+#' project, then scans every `<any_project>_<feature_type>` table and keeps the
+#' one with the largest harmonized sample overlap.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param feature_type Omics feature type.
+#' @param samples Sample names to match against; `NULL` picks the table with
+#'   the most sample columns.
+#' @param min_overlap Minimum overlap required when `samples` is given.
+#' @return A list with `table`, `project` (inferred from the table name) and
+#'   `overlap` (integer sample count).
+#' @export
+dromas_resolve_omics_table <- function(con, project, feature_type,
+                                       samples = NULL, min_overlap = 3L) {
+  direct <- tryCatch(
+    dromas_matrix_table(con, project, feature_type),
+    error = function(e) NULL
+  )
+  if (!is.null(direct)) {
+    cols <- .dromas_sample_columns(con, direct)
+    overlap <- if (is.null(samples)) length(cols) else length(intersect(samples, cols))
+    return(list(table = direct, project = project, overlap = as.integer(overlap)))
+  }
+
+  tables <- .dromas_table_names(con)
+  pattern <- paste0("_", feature_type, "(_zscore)?$")
+  candidates <- tables[grepl(pattern, tables)]
+  if (length(candidates) == 0L) {
+    stop("No ", feature_type, " table with overlapping samples for project ",
+         project, call. = FALSE)
+  }
+
+  aliases <- dromas_sample_aliases(con)
+  target_h <- NULL
+  if (!is.null(samples)) {
+    target_h <- aliases$harmonized[match(samples, aliases$alias)]
+    target_h <- unique(target_h[!is.na(target_h)])
+    target_h <- unique(c(target_h, samples))
+  }
+
+  scores <- vapply(candidates, function(tbl) {
+    cols <- .dromas_sample_columns(con, tbl)
+    if (is.null(samples)) {
+      return(length(cols))
+    }
+    col_h <- aliases$harmonized[match(cols, aliases$alias)]
+    col_h[is.na(col_h)] <- cols[is.na(col_h)]
+    length(intersect(col_h, target_h))
+  }, integer(1))
+
+  best <- max(scores)
+  if (is.null(samples)) {
+    chosen <- sort(candidates[scores == best])[[1]]
+  } else {
+    if (best < min_overlap) {
+      stop("No ", feature_type, " table with overlapping samples for project ",
+           project, " (best overlap: ", best, ")", call. = FALSE)
+    }
+    chosen <- sort(candidates[scores == best])[[1]]
+  }
+
+  list(
+    table = chosen,
+    project = dromas_table_project(con, chosen),
+    overlap = as.integer(best)
+  )
+}
