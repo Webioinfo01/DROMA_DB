@@ -18,7 +18,6 @@ Imports:
     effsize,
     ggplot2,
     meta,
-    metafor,
     stats,
     grDevices,
     base64enc,

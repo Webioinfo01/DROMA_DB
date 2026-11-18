@@ -577,6 +577,41 @@
   },
   "notes": [
     "CMP_mRNA 已入库（features x 1898 CVCL 样本），projects 中以 dataset_type='Mixed' 登记",
-    "药敏表命名: <project>_drug_auc 与 <project>_drug_ic50_log10（log10 µM），另有 <project>_drug_ic50_censor"
-  ]
+    "药敏表命名: <project>_drug_auc 与 <project>_drug_ic50_log10（log10 µM），另有 <project>_drug_ic50_censor",
+    "临床层 golden 数字（GSE194040 p=0.002、合并 -0.242/p=0.027、ROC AUC=0.669）在本快照上可复现，容差 1e-3。",
+    "稿件 preclinical effect -0.333/29 datasets 无法用本包的单基因×单药 meta 复现（当前库只有 CCLE/GDSC2/LICOB/HKUPDO 四个项目同时含 CACNA1H 与 Paclitaxel，合并效应约 +0.05）；该数字来自旧快照的优先级表流程，仅作文档记录。",
+    "CMP_mRNA 已以 features x 1898 CVCL 样本入库，projects.dataset_type='Mixed'；计划中 1,366 x 14,673 的 Overlay 方案已被实际入库结果取代。"
+  ],
+  "measured_baseline": {
+    "note": "Values produced by DROMAS 0.1.0 on this snapshot with metric='auc'; used as regression anchors.",
+    "pair_cacna1h_paclitaxel": {
+      "CCLE": {
+        "rho": 0.106282,
+        "p_value": 0.0216118,
+        "n_samples": 467
+      },
+      "GDSC2": {
+        "rho": -0.007907,
+        "p_value": 0.828835,
+        "n_samples": 750
+      }
+    },
+    "batch_ccle_paclitaxel": {
+      "n_features": 18879,
+      "n_significant_p005": 8149
+    },
+    "clinical_cacna1h_paclitaxel_breast": {
+      "GSE194040": {
+        "effect_size": -0.354185,
+        "p_value": 0.00196632,
+        "n_samples": 179
+      },
+      "pooled": {
+        "effect_size": -0.241752,
+        "p_value": 0.0273252,
+        "n_datasets": 2
+      },
+      "roc_auc": 0.669254
+    }
+  }
 }

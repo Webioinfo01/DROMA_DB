@@ -1,0 +1,105 @@
+# DROMAS module
+
+Single-package drug–omic analysis stack:
+
+```
+web (static page)  ─┐
+                    ├─▶ plumber API ─▶ DROMAS R package ─▶ droma.sqlite / ctrdb.sqlite (read-only)
+MCP client (fastmcp)┘
+```
+
+The R package is the only place where statistics and figures are computed. The
+API, the browser page and the MCP adapter are transport shells, so a number
+shown in the web UI and the same number returned to an MCP client cannot
+diverge.
+
+## Layout
+
+```
+dromas/dromas/
+├── Rpackage/DROMAS/        # the R package (R/, tests/, inst/api, inst/web)
+├── mcp/                    # fastmcp adapter (server.py, smoke_test.py)
+├── deploy/                 # Dockerfile.api, Dockerfile.mcp, docker-compose.yml
+├── data/snapshots/         # frozen paper snapshot + MANIFEST (sqlite ignored)
+└── docs/                   # function map, design notes
+```
+
+## Quick start
+
+```bash
+# 1) API + web page
+DROMAS_DB=$PWD/Input/droma.sqlite \
+DROMAS_CTRDB=$PWD/Input/ctrdb.sqlite \
+DROMAS_PORT=8000 \
+Rscript dromas/Rpackage/DROMAS/inst/api/plumber.R
+# open http://127.0.0.1:8000/
+
+# 2) MCP adapter
+cd dromas/mcp
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
+# MCP endpoint: http://127.0.0.1:8001/mcp
+
+# 3) Tests
+cd dromas/Rpackage/DROMAS && Rscript -e 'devtools::test()'
+cd dromas/mcp && DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
+```
+
+Docker: see `deploy/README.md` (`docker compose up -d --build`).
+
+## Drug sensitivity metrics
+
+| metric | table | scale | direction |
+|---|---|---|---|
+| `auc` (default) | `<project>_drug_auc` | 0–1 | lower = more sensitive |
+| `log10_ic50` | `<project>_drug_ic50_log10` | log10(µM) | lower = more sensitive |
+
+IC50 is **already stored on the log10 scale**; the loading layer never applies
+a second log. `log10_ic50` loads also expose the censoring flag from
+`<project>_drug_ic50_censor` (`none`, `right`, `left`, `interp`,
+`extrapolated_high`, `conflict`). About 43% of cell-line IC50 pairs are
+boundary values, so `censor_filter = "measured"` is available when only
+measured / interpolated values should contribute.
+
+Coverage on the current database: `auc` in 17 projects, `log10_ic50` in 9
+(UMPDO1/2/3 are IC50-only).
+
+## Analysis surface (v1)
+
+| Group | Function | API | MCP |
+|---|---|---|---|
+| E | `analyzeDrugOmicPair()` | `POST /api/pair` | `drug_omic_pair` |
+| F | `batchFindSignificantFeatures()` | `POST /api/batch` | `batch_screen` |
+| G | `analyzeClinicalDrugResponse()`, `batchFindClinicalSigResponse()` | `POST /api/clinical` | `clinical_validate` |
+
+Every analysis endpoint returns data plus base64 PNG figures:
+
+- E: scatter (expression vs response) + forest plot (per-dataset effects and pooled estimate)
+- F: volcano plot
+- G: ROC curve + response box plot
+
+## Golden anchors
+
+On `data/snapshots/droma_v1.0.0.sqlite` (`metric = "auc"`):
+
+| Check | Value |
+|---|---|
+| CACNA1H × Paclitaxel, CCLE | rho 0.1063, p 0.0216, n 467 |
+| CACNA1H × Paclitaxel, GDSC2 | rho −0.0079, p 0.829, n 750 |
+| Clinical, GSE194040 | Cliff's delta −0.354, p 0.00197, n 179 |
+| Clinical, breast cohorts pooled | delta −0.242, p 0.0273, k 2 |
+| Clinical ROC AUC | 0.669 |
+| CCLE Paclitaxel screen | 18,879 features, 8,149 at p < 0.05 |
+
+The clinical numbers reproduce the manuscript exactly. The manuscript's
+preclinical `−0.333 / 29 datasets` came from a different (priority-table)
+pipeline on an older snapshot and is not asserted; see the MANIFEST notes.
+
+## v1 scope
+
+Included: data browsing, metric selection, E/F/G analyses, figures, web UI,
+MCP, Docker deployment, snapshot regression tests.
+
+Deferred to v2: GSVA / pathway enrichment, integrated priority funnel, raw
+dose–viability curves, authentication, job queue, interactive (client-side)
+charts.
