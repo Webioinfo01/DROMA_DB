@@ -10,7 +10,8 @@ dromas_api_features(
   type = "mRNA",
   metric = "auc",
   query = NULL,
-  limit = 1000L
+  limit = 1000L,
+  subset = NULL
 )
 }
 \arguments{
@@ -25,6 +26,9 @@ dromas_api_features(
 \item{query}{Optional case-insensitive substring filter.}
 
 \item{limit}{Maximum number of ids.}
+
+\item{subset}{CMP mRNA subset (\code{broad_cellline}, \code{sanger_cellline},
+\code{sanger_pdo}) when \code{project = "CMP"}.}
 }
 \value{
 A list with \code{features} (character vector) and \code{n}.

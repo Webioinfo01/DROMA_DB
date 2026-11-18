@@ -252,7 +252,9 @@ async function loadDatalist(inputId, listId, project, type, metric) {
 async function loadProjects() {
   const data = await api("/api/projects");
   state.projects = data.projects || [];
-  const names = state.projects.map(p => p.project_name);
+  // only projects with at least one drug metric can run pair/batch analyses
+  const names = state.projects.filter(p => (p.metrics || []).length)
+    .map(p => p.project_name);
   fillSelect(el("pair-project"), names, "CCLE");
   fillSelect(el("batch-project"), names, "CCLE");
 
@@ -266,7 +268,8 @@ async function loadProjects() {
       samples: p.sample_count,
       drugs: p.drug_count,
       metrics: (p.metrics || []).join(", ") || "–",
-      omics: (p.feature_types || []).join(", ") || "–"
+      omics: (p.feature_types || []).join(", ") || "–",
+      subsets: (p.subsets || []).join(", ") || "–"
     })),
     [
       { key: "project", label: "Project" },
@@ -274,7 +277,8 @@ async function loadProjects() {
       { key: "samples", label: "Samples" },
       { key: "drugs", label: "Drugs" },
       { key: "metrics", label: "Metrics" },
-      { key: "omics", label: "Omics layers" }
+      { key: "omics", label: "Omics layers" },
+      { key: "subsets", label: "Subsets" }
     ]
   );
 

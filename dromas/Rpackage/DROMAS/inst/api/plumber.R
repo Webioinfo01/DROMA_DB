@@ -91,10 +91,11 @@ pr <- plumber::pr_get(pr, "/api/metrics", function(res, project = "CCLE") {
 
 pr <- plumber::pr_get(pr, "/api/features",
                       function(res, project, type = "mRNA",
-                               metric = "auc", q = NULL, limit = 1000) {
+                               metric = "auc", q = NULL, limit = 1000,
+                               subset = NULL) {
   .handle(res, dromas_api_features(
     con, project, type = type, metric = metric, query = q,
-    limit = as.integer(limit)
+    limit = as.integer(limit), subset = subset
   ))
 })
 

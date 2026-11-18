@@ -21,10 +21,27 @@
   types <- c("mRNA", "cnv", "meth", "proteinrppa", "proteinms",
              "mutation_gene", "mutation_site", "fusion")
   tables <- .dromas_table_names(con)
+  has_cmp_mrna <- toupper(project) == "CMP" &&
+    any(grepl("^cmp_mrna_", tables))
   types[vapply(types, function(t) {
     any(tables %in% c(paste0(project, "_", t),
-                      paste0(project, "_", t, "_zscore")))
+                      paste0(project, "_", t, "_zscore"))) ||
+      (has_cmp_mrna && identical(t, "mRNA"))
   }, logical(1))]
+}
+
+#' CMP mRNA subsets
+#'
+#' CMP is stored as three source x model-type tables rather than one combined
+#' matrix: `cmp_mrna_broad_cellline`, `cmp_mrna_sanger_cellline` and
+#' `cmp_mrna_sanger_pdo`.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @return Sorted character vector of subset names (the part after `cmp_mrna_`).
+#' @export
+dromas_cmp_subsets <- function(con) {
+  tables <- .dromas_table_names(con)
+  sort(sub("^cmp_mrna_", "", tables[grepl("^cmp_mrna_", tables)]))
 }
 
 #' Physical table for an omics feature type
@@ -38,9 +55,12 @@
 #' @param feature_type One of `"mRNA"`, `"cnv"`, `"meth"`, `"proteinrppa"`,
 #'   `"proteinms"`, `"mutation_gene"`, `"mutation_site"`, `"fusion"`, `"drug"`.
 #' @param metric Drug metric when `feature_type = "drug"`.
+#' @param subset CMP mRNA subset when `project = "CMP"` (see
+#'   [dromas_cmp_subsets()]); ignored for other projects.
 #' @return Table name.
 #' @export
-dromas_matrix_table <- function(con, project, feature_type, metric = "auc") {
+dromas_matrix_table <- function(con, project, feature_type, metric = "auc",
+                                subset = NULL) {
   supported <- c("mRNA", "cnv", "meth", "proteinrppa", "proteinms",
                  "mutation_gene", "mutation_site", "fusion", "drug")
   if (!feature_type %in% supported) {
@@ -50,6 +70,23 @@ dromas_matrix_table <- function(con, project, feature_type, metric = "auc") {
   }
   if (identical(feature_type, "drug")) {
     return(dromas_resolve_table(con, project, type = "drug", metric = metric))
+  }
+
+  if (toupper(project) == "CMP" && identical(feature_type, "mRNA")) {
+    subsets <- dromas_cmp_subsets(con)
+    if (length(subsets) == 0L) {
+      stop("No CMP mRNA tables found (expected cmp_mrna_*)", call. = FALSE)
+    }
+    if (is.null(subset)) {
+      stop("CMP is split into subsets: ", paste(subsets, collapse = ", "),
+           "; pass `subset` to choose one", call. = FALSE)
+    }
+    if (!subset %in% subsets) {
+      stop("Unknown CMP subset: ", subset,
+           " (available: ", paste(subsets, collapse = ", "), ")",
+           call. = FALSE)
+    }
+    return(paste0("cmp_mrna_", subset))
   }
 
   candidates <- c(paste0(project, "_", feature_type),

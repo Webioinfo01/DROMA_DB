@@ -60,7 +60,8 @@ dromas_api_projects <- function(con) {
       sample_count = projects$sample_count[[i]],
       drug_count = projects$drug_count[[i]],
       metrics = as.list(metrics),
-      feature_types = as.list(.dromas_available_feature_types(con, p))
+      feature_types = as.list(.dromas_available_feature_types(con, p)),
+      subsets = if (toupper(p) == "CMP") as.list(dromas_cmp_subsets(con)) else list()
     )
   })
   list(status = "ok", n = length(rows), projects = rows)
@@ -91,12 +92,15 @@ dromas_api_metrics <- function(con, project) {
 #' @param metric Drug metric when `type = "drug"`.
 #' @param query Optional case-insensitive substring filter.
 #' @param limit Maximum number of ids.
+#' @param subset CMP mRNA subset (`broad_cellline`, `sanger_cellline`,
+#'   `sanger_pdo`) when `project = "CMP"`.
 #' @return A list with `features` (character vector) and `n`.
 #' @export
 dromas_api_features <- function(con, project, type = "mRNA",
                                 metric = "auc", query = NULL,
-                                limit = 1000L) {
-  table <- dromas_matrix_table(con, project, type, metric = metric)
+                                limit = 1000L, subset = NULL) {
+  table <- dromas_matrix_table(con, project, type, metric = metric,
+                               subset = subset)
   sql <- sprintf("SELECT feature_id FROM %s",
                  as.character(DBI::dbQuoteIdentifier(con, table)))
   params <- list()
@@ -108,7 +112,7 @@ dromas_api_features <- function(con, project, type = "mRNA",
   params <- c(params, list(as.integer(limit)))
   ids <- DBI::dbGetQuery(con, sql, params = params)$feature_id
   list(status = "ok", project = project, type = type, table = table,
-       n = length(ids), features = as.list(ids))
+       subset = subset, n = length(ids), features = as.list(ids))
 }
 
 #' POST /api/pair handler

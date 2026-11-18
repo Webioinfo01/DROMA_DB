@@ -203,3 +203,44 @@ test_that("dromas_resolve_omics_table() falls back to a shared project", {
   expect_identical(res$project, "GDSC")
   expect_gte(res$overlap, 3L)
 })
+
+test_that("CMP is resolved through source x model-type subsets", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  subsets <- dromas_cmp_subsets(con)
+  expect_identical(subsets, c("broad_cellline", "sanger_cellline",
+                              "sanger_pdo"))
+
+  expect_error(dromas_matrix_table(con, "CMP", "mRNA"),
+               "split into subsets")
+  expect_error(dromas_matrix_table(con, "CMP", "mRNA", subset = "nope"),
+               "Unknown CMP subset")
+  expect_identical(
+    dromas_matrix_table(con, "CMP", "mRNA", subset = "sanger_pdo"),
+    "cmp_mrna_sanger_pdo"
+  )
+  expect_identical(dromas_table_project(con, "cmp_mrna_sanger_pdo"), "CMP")
+})
+
+test_that("CMP subset matrices load and keep their own columns", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  pdo <- dromas_load_matrix(con, "cmp_mrna_sanger_pdo", features = "TP53")
+  expect_identical(nrow(pdo), 1L)
+  expect_identical(ncol(pdo), 255L)
+
+  broad <- dromas_load_matrix(con, "cmp_mrna_broad_cellline",
+                              features = "TP53", samples = "A375")
+  expect_identical(dim(broad), c(1L, 1L))
+  expect_true(is.finite(broad[1, 1]))
+
+  anno <- DBI::dbGetQuery(con, "SELECT * FROM cmp_model_anno")
+  expect_identical(nrow(anno), 1898L)
+  expect_identical(sum(anno$model_type == "Organoid"), 255L)
+  expect_true(all(c("cmp_source", "model_type", "cmp_mrna_column") %in%
+                    names(anno)))
+})

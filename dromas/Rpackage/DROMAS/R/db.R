@@ -81,6 +81,11 @@ dromas_disconnect <- function(con) {
 #' }
 #' @export
 dromas_table_project <- function(con, table) {
+  # CMP is stored as lowercase source x model-type sub-tables
+  if (grepl("^cmp_", table)) {
+    return("CMP")
+  }
+
   projects <- DBI::dbGetQuery(
     con,
     "SELECT project_name FROM projects"

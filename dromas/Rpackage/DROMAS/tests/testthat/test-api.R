@@ -120,3 +120,28 @@ test_that("dromas_api_health() reports database facts", {
   expect_identical(res$n_projects_auc, 17L)
   expect_identical(res$n_projects_log10_ic50, 9L)
 })
+
+test_that("dromas_api_projects() exposes CMP subsets", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_projects(con)
+  cmp <- Filter(function(p) p$project_name == "CMP", res$projects)[[1]]
+  expect_identical(unlist(cmp$subsets),
+                   c("broad_cellline", "sanger_cellline", "sanger_pdo"))
+  expect_true("mRNA" %in% unlist(cmp$feature_types))
+  expect_length(cmp$metrics, 0L)
+})
+
+test_that("dromas_api_features() searches a CMP subset", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_features(con, "CMP", "mRNA",
+                             subset = "sanger_cellline",
+                             query = "TP53", limit = 5)
+  expect_identical(res$table, "cmp_mrna_sanger_cellline")
+  expect_true("TP53" %in% unlist(res$features))
+})
