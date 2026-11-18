@@ -1,0 +1,92 @@
+test_that("batchFindSignificantFeatures() screens a feature subset", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- batchFindSignificantFeatures(
+    con, "CCLE", "Paclitaxel", metric = "auc", max_features = 50
+  )
+  expect_lte(nrow(res$data), 50L)
+  expect_true(all(c("feature_id", "effect_size", "p_value", "q_value",
+                    "n_samples", "direction") %in% names(res$data)))
+  expect_true(all(res$data$effect_size >= -1 & res$data$effect_size <= 1))
+  expect_true(all(res$data$p_value >= 0 & res$data$p_value <= 1))
+  expect_true(all(res$data$q_value >= res$data$p_value))
+  expect_true(all(res$data$direction %in% c("negative", "positive")))
+  expect_true(all(res$data$n_samples > 400L))
+  expect_identical(res$metric, "auc")
+  expect_null(res$plots)
+})
+
+test_that("batchFindSignificantFeatures() screens the whole transcriptome quickly", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  elapsed <- system.time(
+    res <- batchFindSignificantFeatures(con, "CCLE", "Paclitaxel")
+  )[["elapsed"]]
+  expect_gt(nrow(res$data), 18000L)
+  expect_lt(elapsed, 30)
+})
+
+test_that("batchFindSignificantFeatures() works with log10_ic50", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- batchFindSignificantFeatures(
+    con, "CCLE", "Paclitaxel", metric = "log10_ic50", max_features = 30
+  )
+  expect_gt(nrow(res$data), 20L)
+  expect_true(all(is.finite(res$data$effect_size)))
+})
+
+test_that("getSignificantFeatures() filters by p and effect size", {
+  data <- data.frame(
+    feature_id = c("A", "B", "C", "D"),
+    effect_size = c(-0.5, 0.2, 0.45, -0.01),
+    p_value = c(0.001, 0.01, 0.2, 0.5),
+    q_value = c(0.004, 0.04, 0.4, 0.9),
+    n_samples = c(20L, 20L, 20L, 20L),
+    direction = c("negative", "positive", "positive", "negative"),
+    stringsAsFactors = FALSE
+  )
+  sig <- getSignificantFeatures(data, p_threshold = 0.05,
+                                effect_threshold = 0.15)
+  expect_identical(sig$feature_id, c("A", "B"))
+
+  q <- getSignificantFeatures(data, p_threshold = 0.05,
+                              effect_threshold = 0, use_q = TRUE)
+  expect_identical(q$feature_id, c("A", "B"))
+
+  none <- getSignificantFeatures(data, p_threshold = 0.0001)
+  expect_identical(nrow(none), 0L)
+})
+
+test_that("getIntersectSignificantFeatures() keeps concordant directions", {
+  a <- data.frame(
+    feature_id = c("A", "B", "C"),
+    effect_size = c(-0.5, 0.3, 0.1),
+    p_value = 0.01, q_value = 0.02, n_samples = 20L,
+    direction = c("negative", "positive", "positive"),
+    stringsAsFactors = FALSE
+  )
+  b <- data.frame(
+    feature_id = c("A", "B", "D"),
+    effect_size = c(-0.2, -0.4, 0.5),
+    p_value = 0.01, q_value = 0.02, n_samples = 20L,
+    direction = c("negative", "negative", "positive"),
+    stringsAsFactors = FALSE
+  )
+
+  concordant <- getIntersectSignificantFeatures(list(a, b), by = "direction")
+  expect_identical(concordant$feature_id, "A")
+  expect_identical(concordant$n_screens, 2L)
+  expect_identical(concordant$direction, "negative")
+
+  any_shared <- getIntersectSignificantFeatures(list(a, b), by = "any")
+  expect_identical(sort(any_shared$feature_id), c("A", "B"))
+  expect_true(all(c("effect_size_1", "effect_size_2") %in%
+                    names(any_shared)))
+})

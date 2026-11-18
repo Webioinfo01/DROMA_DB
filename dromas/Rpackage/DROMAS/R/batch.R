@@ -1,0 +1,202 @@
+# R/batch.R — F group: genome-wide screening for one drug
+#
+# For a single project we compute one Spearman correlation per feature against
+# the drug response vector, then derive p-values from the correlation's
+# t statistic. Using `cor()` instead of a per-gene `cor.test()` loop keeps a
+# 18k-gene screen around one second; the two agree to numerical precision.
+
+#' Batch screen one drug against every feature of one project
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name (one project per call).
+#' @param drug Drug name.
+#' @param feature_type Omics feature type, e.g. `"mRNA"`.
+#' @param metric `"auc"` (default) or `"log10_ic50"`.
+#' @param min_samples Minimum complete pairs per feature.
+#' @param p_threshold Nominal p-value cutoff used by
+#'   [getSignificantFeatures()].
+#' @param effect_threshold Minimum absolute effect size used by
+#'   [getSignificantFeatures()].
+#' @param adjust_method Multiple-testing correction passed to
+#'   [stats::p.adjust()].
+#' @param max_features Optional cap on the number of features screened (useful
+#'   for quick API calls and tests).
+#' @param censor_filter `"all"` or `"measured"` (IC50 only).
+#' @return A list with `feature_type`, `drug`, `metric`, `metric_info`,
+#'   `project`, `data` (all screened features with `feature_id`,
+#'   `effect_size`, `p_value`, `q_value`, `n_samples`, `direction`),
+#'   `significant` (filtered table) and `plots` (filled by the plotting layer).
+#' @export
+batchFindSignificantFeatures <- function(con, project, drug,
+                                         feature_type = "mRNA",
+                                         metric = "auc", min_samples = 3L,
+                                         p_threshold = 0.05,
+                                         effect_threshold = 0,
+                                         adjust_method = "BH",
+                                         max_features = NULL,
+                                         censor_filter = c("all", "measured")) {
+  censor_filter <- match.arg(censor_filter)
+  if (length(project) != 1L) {
+    stop("batchFindSignificantFeatures() screens one project per call",
+         call. = FALSE)
+  }
+  info <- dromas_metric_info(metric)
+  drug_table <- dromas_resolve_table(con, project, type = "drug",
+                                     metric = metric)
+  drug_all <- dromas_load_drug(con, project, drug, metric = metric,
+                               censor_filter = censor_filter)
+
+  omics <- dromas_resolve_omics_table(
+    con, project, feature_type, samples = names(drug_all)
+  )
+  matched <- dromas_match_samples(con, omics$table, drug_table)
+
+  mat <- dromas_load_matrix(con, omics$table, features = NULL,
+                            samples = matched$a)
+  if (!is.null(max_features)) {
+    mat <- mat[utils::head(rownames(mat), max_features), , drop = FALSE]
+  }
+  y <- drug_all[matched$b]
+  names(y) <- matched$b
+
+  keep_samples <- is.finite(y)
+  mat <- mat[, keep_samples, drop = FALSE]
+  y <- y[keep_samples]
+
+  if (ncol(mat) < min_samples) {
+    stop("Only ", ncol(mat), " samples with drug response for ", project,
+         " / ", drug, " (min_samples = ", min_samples, ")", call. = FALSE)
+  }
+
+  rho <- suppressWarnings(stats::cor(
+    t(mat), y, method = "spearman", use = "pairwise.complete.obs"
+  ))
+  rho <- as.numeric(rho)
+
+  # y has been filtered to finite values, so the paired count per feature is
+  # simply its number of non-missing expression values
+  n <- rowSums(!is.na(mat))
+
+  ok <- is.finite(rho) & n >= min_samples & n > 2
+  rho <- rho[ok]
+  n <- n[ok]
+  feature_ids <- rownames(mat)[ok]
+
+  tstat <- rho * sqrt((n - 2) / pmax(1 - rho^2, .Machine$double.eps))
+  p <- 2 * stats::pt(-abs(tstat), df = n - 2)
+
+  data <- data.frame(
+    feature_id = feature_ids,
+    effect_size = rho,
+    p_value = p,
+    q_value = stats::p.adjust(p, method = adjust_method),
+    n_samples = as.integer(n),
+    direction = ifelse(rho < 0, "negative", "positive"),
+    stringsAsFactors = FALSE
+  )
+  data <- data[order(data$p_value), , drop = FALSE]
+  rownames(data) <- NULL
+
+  list(
+    project = project,
+    feature_type = feature_type,
+    drug = drug,
+    metric = metric,
+    metric_info = info,
+    data = data,
+    significant = getSignificantFeatures(
+      data, p_threshold = p_threshold, effect_threshold = effect_threshold
+    ),
+    plots = NULL
+  )
+}
+
+#' Filter a screening table
+#'
+#' @param data A data.frame returned in `$data` by
+#'   [batchFindSignificantFeatures()], or the result list itself.
+#' @param p_threshold Nominal p-value cutoff (`NULL` disables).
+#' @param effect_threshold Minimum absolute effect size (`NULL` disables).
+#' @param use_q Use the BH-adjusted `q_value` instead of `p_value`.
+#' @param n_samples_min Minimum number of paired samples.
+#' @return The filtered data.frame.
+#' @export
+getSignificantFeatures <- function(data, p_threshold = 0.05,
+                                   effect_threshold = 0,
+                                   use_q = FALSE,
+                                   n_samples_min = 3L) {
+  if (is.list(data) && !is.data.frame(data)) {
+    data <- data$data
+  }
+  if (is.null(data) || nrow(data) == 0L) {
+    return(data)
+  }
+  keep <- rep(TRUE, nrow(data))
+  if (!is.null(p_threshold)) {
+    column <- if (isTRUE(use_q)) "q_value" else "p_value"
+    keep <- keep & !is.na(data[[column]]) & data[[column]] <= p_threshold
+  }
+  if (!is.null(effect_threshold)) {
+    keep <- keep & !is.na(data$effect_size) &
+      abs(data$effect_size) >= effect_threshold
+  }
+  if (!is.null(n_samples_min)) {
+    keep <- keep & data$n_samples >= n_samples_min
+  }
+  out <- data[keep, , drop = FALSE]
+  rownames(out) <- NULL
+  out
+}
+
+#' Intersect significant features across screens
+#'
+#' @param screens A list of data.frames (or results of
+#'   [batchFindSignificantFeatures()]).
+#' @param by `"direction"` keeps only features whose effect sign is identical
+#'   across screens; `"any"` keeps any shared feature.
+#' @return A data.frame with `feature_id`, one `effect_size_*` column per
+#'   screen, `mean_effect_size`, `n_screens` and `direction`.
+#' @export
+getIntersectSignificantFeatures <- function(screens, by = c("direction", "any")) {
+  by <- match.arg(by)
+  tables <- lapply(screens, function(x) {
+    if (is.list(x) && !is.data.frame(x)) x$data else x
+  })
+  if (length(tables) == 0L) {
+    return(data.frame())
+  }
+
+  shared <- Reduce(intersect, lapply(tables, `[[`, "feature_id"))
+  if (length(shared) == 0L) {
+    return(data.frame(
+      feature_id = character(0), mean_effect_size = numeric(0),
+      n_screens = integer(0), direction = character(0)
+    ))
+  }
+
+  effects <- lapply(seq_along(tables), function(i) {
+    tables[[i]]$effect_size[match(shared, tables[[i]]$feature_id)]
+  })
+  names(effects) <- paste0("effect_size_", seq_along(tables))
+  effects_df <- as.data.frame(effects, stringsAsFactors = FALSE)
+  effects_df$feature_id <- shared
+
+  if (identical(by, "direction")) {
+    same <- apply(effects_df[seq_along(tables)], 1, function(x) {
+      all(x > 0) || all(x < 0)
+    })
+    effects_df <- effects_df[same, , drop = FALSE]
+  }
+  if (nrow(effects_df) == 0L) {
+    return(effects_df)
+  }
+
+  effects_df$mean_effect_size <- rowMeans(as.matrix(effects_df[seq_along(tables)]))
+  effects_df$n_screens <- length(tables)
+  effects_df$direction <- ifelse(effects_df$mean_effect_size < 0,
+                                 "negative", "positive")
+  effects_df <- effects_df[, c("feature_id", names(effects),
+                               "mean_effect_size", "n_screens", "direction")]
+  rownames(effects_df) <- NULL
+  effects_df
+}
