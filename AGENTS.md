@@ -4,7 +4,7 @@ DROMA 数据资产驱动的药物响应预测研究：新仓名 `dromas`（2026-
 `droma` 改名并重构目录）。三机一个仓——mac 写代码、服务器跑、git 对齐、
 rsync 搬数据。
 
-**算力端点只有两个：mlab、biotrainee。** mac 是写代码端，不算算力。
+**算力端点：mlab、biotrainee、dinglab。** mac 是写代码端，不算算力。
 
 ## 机器与路径
 
@@ -13,6 +13,7 @@ rsync 搬数据。
 | mac | 本机 | `~/Desktop/Project/phd/dromas` | 唯一写代码端；测试、提交、推送、汇总 |
 | mlab | `ssh pengyz@10.112.31.28` | `~/dromas` | 主算力：RTX A4000 16G / 256 核 / 881G 内存；数据构建、预训练、训练 |
 | biotrainee | `ssh -p 8051 t040734@biotrainee.cn` | `~/Project/yzpeng/dromas` | 备用 GPU：RTX 3080 20G；微调臂、探针性实验 |
+| dinglab | `ssh pengyuzhong@10.119.31.169` | `~/dromas`（待建） | 实验室共享机：RTX 5090 D 32G（sm_120）/ 32 核 / 91G；完整出网；大显存探针/外测 |
 
 mac 上配三个 remote：`origin`（GitHub，私有）、`mlab`、`biotrainee`。
 
@@ -22,6 +23,7 @@ mac 上配三个 remote：`origin`（GitHub，私有）、`mlab`、`biotrainee`�
 |---|---|---|---|---|
 | mlab | RTX A4000 16G | 256 | 881G | `/home` 131T，已用 82%，余 23T |
 | biotrainee | RTX 3080 20G | 256 可见 | 2003G（共享，剩 ~1T） | `/home/data` 73T，已用 68%，余 23T |
+| dinglab | RTX 5090 D **32G（sm_120，驱动 580 / CUDA 13.0）** | 32（共享） | 91G | 家目录 1.8T 余 ~849G；`/data` 3.6T 但 `pengyuzhong` 子目录 root 属主，写不进 |
 
 ### 出网（2026-11-18 实测）
 
@@ -29,6 +31,7 @@ mac 上配三个 remote：`origin`（GitHub，私有）、`mlab`、`biotrainee`�
 - **biotrainee**：白名单制。`github.com` **不可达**（curl 直接超时），
   `pypi.org` 能连但慢且会超时，**`mirrors.aliyun.com` 通**——pip 装包走阿里云
   镜像（`~/.config/pip/pip.conf` 已配好 index-url + trusted-host）。
+- **dinglab**：完整出网（pypi、github 均 200，2026-11-19 实测）。
 - **origin 对 biotrainee 不可达 → 它只能被 push，不能 pull。** mlab 虽能出网，
   也不在服务器上 pull，仍由 mac 统一推，保持三边同 HEAD。
 
@@ -38,6 +41,7 @@ mac 上配三个 remote：`origin`（GitHub，私有）、`mlab`、`biotrainee`�
 |---|---|---|---|
 | mlab | `~/miniforge3/bin/python` | 3.14.7 | base 即带 torch 2.14.1+cu130（CUDA 可用）。**别用 `/usr/bin/python3`**——裸系统 Python，无 pip 无 numpy。非交互 ssh 没有 `python`，脚本里写绝对路径或 `env PATH="$HOME/miniforge3/bin:$PATH"` |
 | biotrainee | `~/miniconda3/envs/droma/bin/python` | 3.11.17 | conda env `droma`：torch 2.14.1+cu130（CUDA 可用）、pandas 2.3.3、numpy 2.4.6、sklearn 1.9.1。base `~/miniconda3/bin/python` 是 3.13.12 且**没有 torch**；系统 `/usr/bin/python3` 是 3.12.3、无 torch |
+| dinglab | `~/dromas-venv/bin/python`（待建） | 3.12.3（系统） | **无 pip、无 conda、无 ensurepip**：`python3 -m venv --without-pip` + `get-pip.py` 引导（2026-11-19 已验证可行）。torch 装 cu128+ 才有 sm_120（5090 D Blackwell）内核 |
 | mac | `/opt/miniconda3/bin/python3` | — | pandas 3.x 与服务器 2.3.3 的字符串 dtype 行为不同，跨机摘要对不上时先查这个 |
 
 ### 服务器仓库状态（2026-11-18）
