@@ -78,12 +78,11 @@
   }, logical(1))]
 }
 
-#' Feature types that can be loaded as a matrix
+#' Feature types that are stored as wide feature-by-sample matrices
 #'
-#' Sparse long tables (mutations, fusions) are stored one (sample, feature)
-#' pair per row, so they cannot be screened or correlated. They are still
-#' part of a project's inventory and are reported separately by
-#' [dromas_api_projects()], but they must never reach a matrix loader.
+#' The mutation and fusion tables hold sparse event lists, not matrices, so
+#' the analysis layer cannot load them. This returns the subset of
+#' [`.dromas_available_feature_types()`] that the loaders can read.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param project Project name.
@@ -97,11 +96,11 @@
     return(types)
   }
   keep <- vapply(types, function(t) {
-    table <- tryCatch(
-      dromas_matrix_table(con, project, t),
-      error = function(e) NULL
-    )
-    !is.null(table) && identical(.dromas_table_layout(con, table), "wide")
+    tables <- .dromas_feature_type_tables(con, project, t)
+    length(tables) > 0L &&
+      any(vapply(tables, function(x) {
+        identical(.dromas_table_layout(con, x), "wide")
+      }, logical(1)))
   }, logical(1))
   types[keep]
 }
@@ -116,29 +115,6 @@
 .dromas_long_table_feature_types <- function(con, project) {
   all_types <- .dromas_available_feature_types(con, project)
   setdiff(all_types, .dromas_screenable_feature_types(con, project))
-}
-
-#' Feature types that are stored as wide feature-by-sample matrices
-#'
-#' The mutation and fusion tables hold sparse event lists, not matrices, so
-#' the analysis layer cannot load them. This returns the subset of
-#' [`.dromas_available_feature_types()`] that the loaders can read.
-#'
-#' @param con A read-only connection created by [dromas_connect()].
-#' @param project Project name.
-#' @return Character vector of screenable feature types.
-#' @keywords internal
-#' @noRd
-.dromas_screenable_feature_types <- function(con, project) {
-  types <- .dromas_available_feature_types(con, project)
-  keep <- vapply(types, function(t) {
-    tables <- .dromas_feature_type_tables(con, project, t)
-    length(tables) > 0L &&
-      any(vapply(tables, function(x) {
-        identical(.dromas_table_layout(con, x), "wide")
-      }, logical(1)))
-  }, logical(1))
-  types[keep]
 }
 
 #' Error message for a feature type that cannot be read as a matrix
