@@ -9,6 +9,54 @@
 # (`<project>_drug_ic50_log10`). The loading layer must not transform them
 # again; metric metadata declares `transform = "identity"`.
 
+#' Layout of a physical table
+#'
+#' DROMAS stores two different table shapes side by side:
+#'
+#' - `"wide"`: a feature-by-sample matrix with a `feature_id` column and one
+#'   column per sample. Every omics and drug table the analysis layer reads
+#'   has this shape.
+#' - `"sparse"`: an event list with one row per observed event (a mutation, a
+#'   fusion). It is identified by a `samples` column; the feature column is
+#'   named `features` in most tables and `feature_id` in a few, so the
+#'   `samples` column is the reliable discriminator.
+#' - `"other"`: anything else (annotation tables, raw dose tables, ...).
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param table Table name.
+#' @return One of `"wide"`, `"sparse"` or `"other"`.
+#' @keywords internal
+#' @noRd
+.dromas_table_layout <- function(con, table) {
+  if (!.dromas_table_exists(con, table)) return("other")
+  fields <- DBI::dbListFields(con, table)
+  if ("samples" %in% fields) {
+    return("sparse")
+  }
+  if ("feature_id" %in% fields) {
+    return("wide")
+  }
+  "other"
+}
+
+#' Physical tables backing a feature type for a project
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param feature_type Omics feature type.
+#' @return Character vector of table names (empty when the type is absent).
+#' @keywords internal
+#' @noRd
+.dromas_feature_type_tables <- function(con, project, feature_type) {
+  tables <- .dromas_table_names(con)
+  if (toupper(project) == "CMP" && identical(feature_type, "mRNA")) {
+    return(grep("^cmp_mrna_", tables, value = TRUE))
+  }
+  hits <- c(paste0(project, "_", feature_type),
+            paste0(project, "_", feature_type, "_zscore"))
+  hits[hits %in% tables]
+}
+
 #' Available omics feature types for a project
 #'
 #' @param con A read-only connection created by [dromas_connect()].
@@ -28,6 +76,91 @@
                       paste0(project, "_", t, "_zscore"))) ||
       (has_cmp_mrna && identical(t, "mRNA"))
   }, logical(1))]
+}
+
+#' Feature types that can be loaded as a matrix
+#'
+#' Sparse long tables (mutations, fusions) are stored one (sample, feature)
+#' pair per row, so they cannot be screened or correlated. They are still
+#' part of a project's inventory and are reported separately by
+#' [dromas_api_projects()], but they must never reach a matrix loader.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @return Character vector of screenable feature types.
+#' @keywords internal
+#' @noRd
+.dromas_screenable_feature_types <- function(con, project) {
+  types <- .dromas_available_feature_types(con, project)
+  if (toupper(project) == "CMP") {
+    # CMP mRNA is split into subset tables; every subset is a wide matrix.
+    return(types)
+  }
+  keep <- vapply(types, function(t) {
+    table <- tryCatch(
+      dromas_matrix_table(con, project, t),
+      error = function(e) NULL
+    )
+    !is.null(table) && identical(.dromas_table_layout(con, table), "wide")
+  }, logical(1))
+  types[keep]
+}
+
+#' Feature types stored as sparse long tables
+#'
+#' @inheritParams .dromas_screenable_feature_types
+#' @return Character vector of feature types that exist but cannot be loaded
+#'   as a matrix.
+#' @keywords internal
+#' @noRd
+.dromas_long_table_feature_types <- function(con, project) {
+  all_types <- .dromas_available_feature_types(con, project)
+  setdiff(all_types, .dromas_screenable_feature_types(con, project))
+}
+
+#' Feature types that are stored as wide feature-by-sample matrices
+#'
+#' The mutation and fusion tables hold sparse event lists, not matrices, so
+#' the analysis layer cannot load them. This returns the subset of
+#' [`.dromas_available_feature_types()`] that the loaders can read.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @return Character vector of screenable feature types.
+#' @keywords internal
+#' @noRd
+.dromas_screenable_feature_types <- function(con, project) {
+  types <- .dromas_available_feature_types(con, project)
+  keep <- vapply(types, function(t) {
+    tables <- .dromas_feature_type_tables(con, project, t)
+    length(tables) > 0L &&
+      any(vapply(tables, function(x) {
+        identical(.dromas_table_layout(con, x), "wide")
+      }, logical(1)))
+  }, logical(1))
+  types[keep]
+}
+
+#' Error message for a feature type that cannot be read as a matrix
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param feature_type Omics feature type.
+#' @return A single string.
+#' @keywords internal
+#' @noRd
+.dromas_sparse_feature_message <- function(con, project, feature_type) {
+  tables <- .dromas_feature_type_tables(con, project, feature_type)
+  table <- if (length(tables) > 0L) tables[[1]] else paste0(project, "_", feature_type)
+  screenable <- .dromas_screenable_feature_types(con, project)
+  paste0(
+    "Feature type '", feature_type, "' is stored as a sparse event list (",
+    table, ") with one row per event, not as a feature-by-sample matrix, ",
+    "so it cannot be read by the matrix loaders. ",
+    "Screenable feature types for ", project, ": ",
+    if (length(screenable) == 0L) "(none)" else paste(screenable, collapse = ", "),
+    "."
+  )
 }
 
 #' CMP mRNA subsets
@@ -113,12 +246,16 @@ dromas_matrix_table <- function(con, project, feature_type, metric = "auc",
   hits <- candidates[vapply(candidates, .dromas_table_exists,
                             logical(1), con = con)]
   if (length(hits) > 0L) {
+    if (!identical(.dromas_table_layout(con, hits[[1]]), "wide")) {
+      stop(.dromas_sparse_feature_message(con, project, feature_type),
+           call. = FALSE)
+    }
     return(hits[[1]])
   }
 
-  available <- .dromas_available_feature_types(con, project)
+  available <- .dromas_screenable_feature_types(con, project)
   stop("No ", feature_type, " table for project ", project,
-       "; available feature types: ",
+       "; screenable feature types: ",
        if (length(available) == 0L) "(none)" else paste(available, collapse = ", "),
        call. = FALSE)
 }
@@ -362,8 +499,19 @@ dromas_resolve_omics_table <- function(con, project, feature_type,
                                        samples = NULL, min_overlap = 3L) {
   direct <- tryCatch(
     dromas_matrix_table(con, project, feature_type),
-    error = function(e) NULL
+    error = function(e) e
   )
+  if (inherits(direct, "error")) {
+    # A sparse event list is a hard stop: no other project's table can stand
+    # in for it, because the loaders need a feature-by-sample matrix.
+    own <- .dromas_feature_type_tables(con, project, feature_type)
+    if (length(own) > 0L &&
+        identical(.dromas_table_layout(con, own[[1]]), "sparse")) {
+      stop(.dromas_sparse_feature_message(con, project, feature_type),
+           call. = FALSE)
+    }
+    direct <- NULL
+  }
   if (!is.null(direct)) {
     cols <- .dromas_sample_columns(con, direct)
     overlap <- if (is.null(samples)) length(cols) else length(intersect(samples, cols))
@@ -373,6 +521,10 @@ dromas_resolve_omics_table <- function(con, project, feature_type,
   tables <- .dromas_table_names(con)
   pattern <- paste0("_", feature_type, "(_zscore)?$")
   candidates <- tables[grepl(pattern, tables)]
+  # only wide feature-by-sample matrices can be scored for sample overlap
+  candidates <- candidates[vapply(candidates, function(tbl) {
+    identical(.dromas_table_layout(con, tbl), "wide")
+  }, logical(1))]
   if (length(candidates) == 0L) {
     stop("No ", feature_type, " table with overlapping samples for project ",
          project, call. = FALSE)

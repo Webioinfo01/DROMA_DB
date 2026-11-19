@@ -189,7 +189,7 @@ test_that("dromas_matrix_table() reports available feature types", {
   expect_identical(dromas_matrix_table(con, "CCLE", "drug", metric = "auc"),
                    "CCLE_drug_auc")
   expect_error(dromas_matrix_table(con, "GDSC2", "mRNA"),
-               "available feature types")
+               "screenable feature types")
 })
 
 test_that("dromas_resolve_omics_table() falls back to a shared project", {

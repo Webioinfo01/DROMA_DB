@@ -62,7 +62,8 @@ dromas_api_projects <- function(con) {
       drug_count = projects$drug_count[[i]],
       analyzable = length(metrics) > 0L,
       metrics = as.list(metrics),
-      feature_types = as.list(.dromas_available_feature_types(con, p)),
+      feature_types = as.list(.dromas_screenable_feature_types(con, p)),
+      sparse_feature_types = as.list(.dromas_long_table_feature_types(con, p)),
       subsets = if (toupper(p) == "CMP" && !is.null(cmp_subsets)) {
         lapply(seq_len(nrow(cmp_subsets)), function(j) {
           as.list(cmp_subsets[j, , drop = FALSE])
@@ -219,9 +220,7 @@ dromas_api_features <- function(con, project, type = "mRNA",
   ids <- .dromas_find_feature_ids(con, table, query, limit)
   list(status = "ok", project = project, type = type, table = table,
        subset = subset, n = length(ids), features = as.list(ids))
-}
-
-#' Compatible datasets for drug-omics pair analysis
+}#' Compatible datasets for drug-omics pair analysis
 #'
 #' @param con A read-only DROMAS connection.
 #' @param feature_type,metric Omics type and drug metric for the two project lists.

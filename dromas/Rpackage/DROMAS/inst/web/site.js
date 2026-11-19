@@ -141,6 +141,7 @@ function renderDatasets() {
     drugs: p.drug_count,
     metrics: (p.metrics || []).map(metricLabel).join(", ") || null,
     omics: (p.feature_types || []).map(featureLabel).join(", ") || null,
+    sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null,
     subsets: (p.subsets || []).map(subset =>
       `${subset.subset} (${datasetLabel(subset.dataset_type)}, ${fmt(subset.n_samples)})`
     ).join(" · ") || null
@@ -151,7 +152,8 @@ function renderDatasets() {
     { key: "samples", label: "Samples" },
     { key: "drugs", label: "Drugs" },
     { key: "metrics", label: "Sensitivity metrics" },
-    { key: "omics", label: "Omics feature types" },
+    { key: "omics", label: "Screenable omics" },
+    { key: "sparse", label: "Sparse omics" },
     { key: "subsets", label: "Subsets" }
   ], "Dataset inventory", "No datasets are available.");
   setStatus("browse-status", "");
