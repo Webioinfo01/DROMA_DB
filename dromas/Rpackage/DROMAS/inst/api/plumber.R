@@ -15,6 +15,18 @@ suppressPackageStartupMessages({
   library(plumber)
 })
 
+# The API loads the *installed* package, so an outdated install would make
+# the newer endpoints fail at request time. Refuse to start instead.
+.dromas_script_file <- local({
+  args <- commandArgs(trailingOnly = FALSE)
+  file_arg <- grep("^--file=", args, value = TRUE)
+  if (length(file_arg) > 0L) sub("^--file=", "", file_arg[[1]]) else ""
+})
+if (nzchar(.dromas_script_file)) {
+  source(file.path(dirname(.dromas_script_file), "package-check.R"))
+  .dromas_check_api_runtime(.dromas_script_file)
+}
+
 .find_default_db <- function() {
   env <- Sys.getenv("DROMAS_DB", unset = "")
   if (nzchar(env)) return(env)

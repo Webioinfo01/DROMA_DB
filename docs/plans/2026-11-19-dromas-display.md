@@ -1,0 +1,259 @@
+# DROMAS 展示层补强 — 计划
+
+> **状态（2026-11-19）**：Task 1–3 已实现并逐任务提交。Task 4–5 待做。
+> 范围限定：**只做数据展示**（数据资产 → 统计 → 展示层）。
+> ML 预测线（PharmaFormer 预训练/微调/kshot、旧仓 `v1/` 管线）本次不碰。
+
+**目标**：把「库里有��么数据」这件事讲清楚、能查、能对比。当前展示层只到
+「有哪些数据集 + 能不能跑分析」，缺三块：**尺度口径披露**、**样本/明细浏览**、
+**剂量-反应原始曲线**。同时修两个实测 bug。
+
+---
+
+## 实测发现的 bug（本次必修）
+
+### Bug 1：变异/融合表是长表，但 API 按宽表处理 → 用户点一下就 400
+
+`CCLE_mutation_gene` / `CCLE_mutation_site` / `CCLE_fusion` 的结构是
+`(samples, features)` 两列长表，**没有 `feature_id` 列**。但：
+
+- `dromas_api_projects()` 把 `mutation_gene` / `mutation_site` / `fusion`
+  列为 CCLE 的可用 feature type（`Input/README.md` 的 `data_types` 里也写着）
+- 网页 Batch screen 的 feature-type 下拉框直接用它 → 提交后：
+
+```
+POST /api/batch  {"project":"CCLE","drug":"Paclitaxel","feature_type":"mutation_gene"}
+→ {"status":"error","message":"Feature column not found in CCLE_mutation_gene: feature_id"}
+```
+
+- `GET /api/features?project=CCLE&type=mutation_gene&q=TP53`
+  → `{"status":"error","message":"no such column: feature_id"}`
+
+即：**下拉框里给用户看的选项，点下去必崩**。mRNA/cnv/meth/protein 走宽表
+路径，正常。
+
+> 顺带确认：`dromas_api_pair_sides()` 里 `mutation_*` 的 `n_matched = 0`
+> 是**正确**的（长表没有样本列，无法与药敏表对齐），不是 bug。
+
+### Bug 2：已安装的 R 包过期 → 网页 Pair 分析整个面板失效
+
+`plumber.R` 用 `library(DROMAS)` 加载**已安装**的包。mac 上已安装版本是
+2026-11-18 23:01 装的，缺 `dromas_api_pair_sides` / `dromas_api_pair_selection`
+（这两个是 07:42 的 commit `4b1e596` 才加的）：
+
+```
+GET /api/pair_sides
+→ {"status":"error","message":"could not find function \"dromas_api_pair_sides\""}
+```
+
+网页 `loadPairFields()` 抛错 → 走 catch → 下拉框显示 "Datasets unavailable"，
+Pair analysis 面板**整个不可用**（截图确认）。
+
+> 注意：Chrome 的 `--dump-dom` 会命中磁盘缓存，看起来"正常"，但
+> `curl` 和真实浏览器直接访问该 JSON 端点都返回 error。
+> **以 curl / API 直连为准**。
+
+Docker 部署走 `R CMD INSTALL`（`deploy/Dockerfile.api:26`）所以容器里是对的；
+问题只在「本地已安装包 ≠ 源码树」的场景。
+
+---
+
+## 展示层缺的三块
+
+### 缺口 A：尺度口径完全没披露（最要紧）
+
+库内各数据集的表达谱**尺度不同**，`Input/README.md` §2 明确记着：
+
+| 数据集 | 尺度 | 可逆 |
+|---|---|---|
+| GDSC / CCLE / UMPDO1-3 / Xeva / GSE280749 | log2(TPM+1) | 是 |
+| **LICOB / HKUPDO** | **z-score** | **否** |
+| **Tavor / NCI60** | **log2 微阵列** | 否 |
+| CNV（CCLE/GDSC/gCSI/LICOB/UMPDO2） | log2 ratio | 是 |
+| **Xeva_cnv** | **绝对拷贝数**（≠ log2 ratio） | 是（可转） |
+| `*_meth` | 0–1 甲基化比例 | 是 |
+| `*_protein*_zscore` | z-score | 否 |
+
+实测值域佐证：`CCLE_mRNA` 0–14.2 / 中位 3.34；`LICOB_mRNA_zscore` −1.25–3.17
+/ 中位 0.053；`HKUPDO_mRNA_zscore` −9.97–9.96 / 中位 0；`Tavor_mRNA` 0–17.7
+/ 中位 8.37；`CCLE_cnv` −7.58–5.49；`CCLE_meth` 0–1。
+
+**现状**：网页 Datasets 页只写一句 "Lower dose-response AUC and log10(IC50)
+values indicate greater drug sensitivity"，对表达谱尺度一字未提。用户
+把 LICOB 和 CCLE 的 mRNA 放一起比较，没有任何提示。
+
+### 缺口 B：没有样本级 / 明细浏览
+
+`sample_anno` 有 12,639 行 × 18 列（`SampleID` / `HarmonizedIdentifier` /
+`TumorType` / `MolecularSubtype` / `Gender` / `Age` / `TNMstage` /
+`Primary_Metastasis` / `Response` / `CliUsedDrug` / `DataType` …），是全库
+最富的元数据表。展示层只用它做了个癌种下拉框和计数。
+
+跨数据集共享情况（harmonized id 去重）：13 个库共享 1 个模型、12 个共享 4 个、
+9 个共享 9 个；**CCLE × GDSC2 共享 801 个**。
+
+### 缺口 C：剂量-反应原始曲线没露出来
+
+6 个项目有原始 dose/viability 长表：
+
+| 项目 | dose 行数 | viability 行数 |
+|---|---|---|
+| CCLE | 11,670 | 11,670 |
+| CTRP2 | 395,263 | 395,263 |
+| GDSC1 | 377,305 | 377,305 |
+| GDSC2 | 215,780 | 215,780 |
+| Prism | 723,738 | 723,738 |
+| gCSI | 16,688 | 16,688 |
+
+每个 drug × cell 有 8 个剂量点（`doses1..8`）+ 对应活力值。药名在 dose 表与
+`<project>_drug_auc` 表中**完全一致**（6 个项目 overlap 均为 100%）。
+
+已核实的坑：CCLE 有 23 对 `(cells, drugs)` 重复行（重复出现在 dose 和
+viability 两边）→ 展示时必须去重或标注。
+
+这是"展示"而非"建模"：画一条曲线给用户看，不做拟合、不做预测。
+
+---
+
+## 关键设计决策
+
+| 决策 | 选择 | 理由 |
+|---|---|---|
+| 尺度信息放哪 | **R 包内一张显式表** `dromas_scale_info()`，不建库表 | 库是共享事实，改它要三边同步；尺度是展示元数据，跟着包走更省事 |
+| 尺度怎么表达 | 每个 (project, feature_type) → `scale` / `unit` / `reversible` / `note` | 尺度是 per-table 属性，per-project 粒度不够（CNV 就有两种） |
+| z-score 表怎么处理 | 明确标 `reversible = FALSE`，网页在跨数据集分析时提示 | 不可逆是硬约束，必须说 |
+| 样本浏览放哪 | 新端点 `GET /api/samples`，网页加 "Samples" 页签 | `sample_anno` 已有全部字段，不需要新造数据 |
+| 曲线放哪 | 新端点 `POST /api/curve`，网页 Pair 页签下加 | 复用现有 pair 表单的 drug/dataset 选择，不另起炉灶 |
+| 长表（mutation/fusion） | **从可分析 feature type 中剔除**，并在 UI 标注"仅浏览" | 本轮不实现稀疏长表的矩阵化；先让用户点不崩 |
+| 图表实现 | R ggplot 渲染 → base64 PNG，与现有三个端点一致 | 单一实现，网页/MCP 数字不可能分叉 |
+
+---
+
+## Task 1：修 Bug 1 —— 长表不再让用户崩
+
+**Files:**
+- Modify: `dromas/Rpackage/DROMAS/R/load.R`（`.dromas_available_feature_types`
+  区分宽表 / 长表）
+- Modify: `dromas/Rpackage/DROMAS/R/api.R`（`dromas_api_projects` 标出
+  `screenable` 与否；`dromas_api_features` / `dromas_api_batch` 对长表给
+  结构化错误而非 SQL 报错）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/site.js`（feature-type 下拉框分组）
+- Test: `dromas/Rpackage/DROMAS/tests/testthat/test-load.R`、`test-api.R`
+
+**Step 1（失败测试）:**
+```r
+test_that("长表不被当作可筛查的宽表", {
+  con <- dromas_connect(dromas_test_db())
+  ft <- dromas_available_feature_types(con, "CCLE")
+  expect_true("mRNA" %in% ft)
+  # 长表类型要么不出现，要么被单独标记
+  expect_error(dromas_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
+                                          feature_type = "mutation_gene")),
+               "sparse|long table|not screenable")
+})
+```
+
+**Step 2:** FAIL（现在报的是 `Feature column not found`）。
+**Step 3:** 实现。
+**Step 4:** PASS + 全部既有测试不回归。
+
+---
+
+## Task 2：修 Bug 2 —— 包版本漂移不再静默
+
+**Files:**
+- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`（启动时比对已安装包
+  与源码树的导出集，缺失则明确报错并给出 `R CMD INSTALL` 提示）
+- Modify: `dromas/Rpackage/DROMAS/README.md`（quick start 补 install 步骤）
+- Test: `dromas/Rpackage/DROMAS/tests/testthat/test-api.R`
+
+**Step 1（失败测试）:** 模拟"已安装包缺导出" → 期望明确的
+`Package 'DROMAS' is out of date` 错误，而不是 `could not find function`。
+**Step 3:** plumber.R 启动时对比 `getNamespaceExports("DROMAS")` 与源码
+`NAMESPACE`，缺项即 `stop()` 并打印 `R CMD INSTALL` 命令。
+**Step 4:** PASS。
+
+---
+
+## Task 3：尺度口径披露
+
+**Files:**
+- Create: `dromas/Rpackage/DROMAS/R/scale.R`（`dromas_scale_info()`）
+- Modify: `dromas/Rpackage/DROMAS/R/api.R`（`dromas_api_projects` 每项目带
+  `scales`；新增 `dromas_api_scales()`）
+- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`（`GET /api/scales`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/index.html`、`site.js`、`site.css`
+  （Datasets 页加 "Expression scale" 列 + 不可逆标记）
+- Modify: `dromas/mcp/server.py`（`list_scales` tool）
+- Test: `test-scale.R`（新建）
+
+**Step 1（失败测试）:**
+```r
+test_that("尺度元数据覆盖每个项目", {
+  con <- dromas_connect(dromas_test_db())
+  s <- dromas_scale_info(con)
+  expect_true(s$CCLE$mRNA$scale == "log2(TPM+1)")
+  expect_false(s$LICOB$mRNA$reversible)
+  expect_true(s$Xeva$cnv$scale == "absolute copy number")
+})
+```
+
+**Step 3:** 实现 `dromas_scale_info()`：按 (project, feature_type) 给出
+`scale` / `unit` / `reversible` / `note`；数据来自一张包内静态表 +
+`Input/README.md` §2 的事实。
+**Step 4:** PASS。
+
+---
+
+## Task 4：样本浏览
+
+**Files:**
+- Modify: `dromas/Rpackage/DROMAS/R/api.R`（`dromas_api_samples()`）
+- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`（`GET /api/samples`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/*`（新 "Samples" 页签：癌种/亚型/
+  响应筛选 + 表格）
+- Modify: `dromas/mcp/server.py`（`list_samples` tool）
+- Test: `test-api.R`
+
+**Step 3:** `dromas_api_samples(con, project, tumor_type, subtype, limit)` 直接
+查 `sample_anno`，返回 `SampleID` / `HarmonizedIdentifier` / `TumorType` /
+`MolecularSubtype` / `Gender` / `Age` / `TNMstage` / `Response`。
+**Step 4:** PASS。
+
+---
+
+## Task 5：剂量-反应曲线
+
+**Files:**
+- Create: `dromas/Rpackage/DROMAS/R/curve.R`（`dromas_api_curve()`）
+- Modify: `dromas/Rpackage/DROMAS/R/plot.R`（`plotDoseResponse()`）
+- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`（`POST /api/curve`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/*`（Pair 页签下加曲线）
+- Modify: `dromas/mcp/server.py`（`dose_response_curve` tool）
+- Test: `test-curve.R`（新建）
+
+**Step 3:** 读 `<project>_drug_dose` + `<project>_drug_viability`，按
+`(cells, drugs)` join，**去重**（CCLE 23 对重复），画 dose–viability 散点 +
+连线，标出该 drug 在该 dataset 的 AUC 值。仅 6 个有原始曲线的项目可用，
+其余给明确错误。
+**Step 4:** PASS + 抽查 CCLE/Paclitaxel 的曲线与 AUC 方向一致（高 AUC = 活力
+高 = 耐药）。
+
+---
+
+## 验收清单
+
+1. `devtools::test()` 全绿（FAIL 0）。
+2. Batch screen 选任何下拉框里的 feature type 都不再 500/400。
+3. `R CMD INSTALL` 后起 API，`/api/pair_sides` 与 `/api/pair_selection` 正常；
+   未 install 的旧包起 API 时给出明确的 "out of date" 提示。
+4. 网页 Datasets 页能看到每个数据集表达谱的尺度，z-score / 微阵列 / 绝对
+   拷贝数被显式标出。
+5. 网页能按癌种/亚型浏览样本明细（含 harmonized id）。
+6. 有原始曲线的 6 个项目能画出 dose–response 曲线，重复行已去重。
+7. MCP 与网页数值一致（同一份 R 实现）。
+
+## 明确不做（本次）
+
+GSVA / 通路富集、优先级漏斗、模型训练、鉴权、任务队列、ECharts 交互图、
+稀疏长表（mutation/fusion）的矩阵化分析。

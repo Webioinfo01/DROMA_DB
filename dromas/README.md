@@ -66,6 +66,10 @@ already visible in an interactive SQLite client.
 ## Quick start
 
 ```bash
+# 0) Install the R package
+#    The API serves the *installed* package, so install before starting it.
+R CMD INSTALL --no-docs dromas/Rpackage/DROMAS
+
 # 1) API + web page
 DROMAS_DB=$PWD/Input/droma.sqlite \
 DROMAS_CTRDB=$PWD/Input/ctrdb.sqlite \
@@ -83,6 +87,11 @@ DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
 cd dromas/Rpackage/DROMAS && Rscript -e 'devtools::test()'
 cd dromas/mcp && DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
 ```
+
+The API compares the installed package against the source tree on startup and
+refuses to start when they differ, naming the missing functions and the
+`R CMD INSTALL` command to run. Without that check an outdated install fails
+later, one request at a time, with `could not find function ...`.
 
 Docker: see `deploy/README.md` (`docker compose up -d --build`).
 
