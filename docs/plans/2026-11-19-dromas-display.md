@@ -1,6 +1,7 @@
 # DROMAS 展示层补强 — 计划
 
-> **状态（2026-11-19）**：Task 1–3 已实现并逐任务提交。Task 4–5 待做。
+> **状态（2026-11-19）**：Task 1–2 已实现并逐任务提交（`55d2f51`、`1b8e917`、
+> `196b262`），三边已同步到 `196b262`。Task 3–5 待做。
 > 范围限定：**只做数据展示**（数据资产 → 统计 → 展示层）。
 > ML 预测线（PharmaFormer 预训练/微调/kshot、旧仓 `v1/` 管线）本次不碰。
 
@@ -129,49 +130,64 @@ viability 两边）→ 展示时必须去重或标注。
 
 ---
 
-## Task 1：修 Bug 1 —— 长表不再让用户崩
+## Task 1：修 Bug 1 —— 长表不再让用户崩 ✅ 已完成
 
 **Files:**
-- Modify: `dromas/Rpackage/DROMAS/R/load.R`（`.dromas_available_feature_types`
-  区分宽表 / 长表）
-- Modify: `dromas/Rpackage/DROMAS/R/api.R`（`dromas_api_projects` 标出
-  `screenable` 与否；`dromas_api_features` / `dromas_api_batch` 对长表给
-  结构化错误而非 SQL 报错）
-- Modify: `dromas/Rpackage/DROMAS/inst/web/site.js`（feature-type 下拉框分组）
-- Test: `dromas/Rpackage/DROMAS/tests/testthat/test-load.R`、`test-api.R`
+- Modify: `dromas/Rpackage/DROMAS/R/load.R`（表型判定 + 可筛查类型解析）
+- Modify: `dromas/Rpackage/DROMAS/R/api.R`（`dromas_api_projects` 拆
+  `feature_types` / `sparse_feature_types`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/site.js`（Datasets 页新增
+  "Screenable omics" / "Sparse omics" 两列）
+- Test: `dromas/Rpackage/DROMAS/tests/testthat/test-sparse.R`（新建）、
+  `test-load.R`
 
-**Step 1（失败测试）:**
-```r
-test_that("长表不被当作可筛查的宽表", {
-  con <- dromas_connect(dromas_test_db())
-  ft <- dromas_available_feature_types(con, "CCLE")
-  expect_true("mRNA" %in% ft)
-  # 长表类型要么不出现，要么被单独标记
-  expect_error(dromas_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
-                                          feature_type = "mutation_gene")),
-               "sparse|long table|not screenable")
-})
-```
+**实现要点（与计划不同，以实��为准）：**
 
-**Step 2:** FAIL（现在报的是 `Feature column not found`）。
-**Step 3:** 实现。
-**Step 4:** PASS + 全部既有测试不回归。
+库内表型判别**不能只看 `feature_id` 在不在**——`UMPDO1_mutation_gene` 的特征
+列就叫 `feature_id`，但它仍是稀疏表。判别依据是 **`samples` 列**：
+
+| 布局 | 判据 | 含义 |
+|---|---|---|
+| `wide` | 有 `feature_id`，无 `samples` | 特征 × 样本矩阵，可作矩阵载入 |
+| `sparse` | 有 `samples` | 一行一个事件（突变/融合），不可作矩阵 |
+| `other` | 两者皆无 | 注释表、原始剂量表等 |
+
+新增 `.dromas_table_layout()`、`.dromas_feature_type_tables()`、
+`.dromas_screenable_feature_types()`、`.dromas_long_table_feature_types()`、
+`.dromas_sparse_feature_message()`。
+
+`dromas_matrix_table()` 命中稀疏表 → 结构化错误 + 列出可筛查类型；
+`dromas_resolve_omics_table()` 的跨项目回退只考虑宽表（否则会回退到别的
+项目的稀疏表）。
+
+**验收**：`devtools::test()` 全绿（0 fail）；`POST /api/batch` 选
+`mutation_gene` 返回可读错误而非 SQL 报错；网页 Datasets 页两列分离，
+稀疏项标注 `(sparse)`。
 
 ---
 
-## Task 2：修 Bug 2 —— 包版本漂移不再静默
+## Task 2：修 Bug 2 —— 包版本漂移不再静默 ✅ 已完成
 
 **Files:**
-- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`（启动时比对已安装包
-  与源码树的导出集，缺失则明确报错并给出 `R CMD INSTALL` 提示）
-- Modify: `dromas/Rpackage/DROMAS/README.md`（quick start 补 install 步骤）
-- Test: `dromas/Rpackage/DROMAS/tests/testthat/test-api.R`
+- Create: `dromas/Rpackage/DROMAS/inst/api/package-check.R`
+- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`
+- Modify: `dromas/Rpackage/DROMAS/README.md`（quick start 补安装步骤）
+- Test: `dromas/Rpackage/DROMAS/tests/testthat/test-package-check.R`（新建）
 
-**Step 1（失败测试）:** 模拟"已安装包缺导出" → 期望明确的
-`Package 'DROMAS' is out of date` 错误，而不是 `could not find function`。
-**Step 3:** plumber.R 启动时对比 `getNamespaceExports("DROMAS")` 与源码
-`NAMESPACE`，缺项即 `stop()` 并打印 `R CMD INSTALL` 命令。
-**Step 4:** PASS。
+**实现要点：**
+
+`package-check.R` 是无副作用的纯比较逻辑，因此可以脱离数据库单测：
+
+- `.dromas_namespace_exports()` 解析 NAMESPACE 的 `export(...)`
+- `.dromas_drift_message()` 比对导出集，返回缺失函数名 + `R CMD INSTALL` 命令
+- `.dromas_package_root()` 从脚本路径向上找含 `NAMESPACE` 的目录
+  （源码树 `<root>/inst/api/plumber.R` 与安装后 `<lib>/DROMAS/api/plumber.R`
+  两种布局都成立）
+- `.dromas_check_api_runtime()` 两者同源时跳过检查（Docker 走
+  `R CMD INSTALL`，源码与安装物一致）
+
+**验收**：源码 NAMESPACE 多一个导出时，启动即报错并给出安装命令；正常情况
+静默通过；`devtools::test()` 全绿。
 
 ---
 
