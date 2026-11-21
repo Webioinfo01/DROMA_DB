@@ -114,7 +114,7 @@ dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
     n_projects = as.integer(counts),
     stringsAsFactors = FALSE
   )
-  hits <- hits[order(hits$feature_id), , drop = FALSE]
+  hits <- hits[order(-hits$n_projects, hits$feature_id), , drop = FALSE]
   hits <- hits[.dromas_like_filter(hits$feature_id, query), , drop = FALSE]
   total <- nrow(hits)
   page <- hits[page_index(total), , drop = FALSE]
@@ -297,6 +297,53 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
   )
   list(status = "ok", kind = kind, table = table, total = as.integer(total),
        rows = .dromas_rows(page), has_more = (offset + limit) < total)
+}
+
+#' Feature catalog for the Browse all features picker
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name providing the omics matrix.
+#' @param feature_type Feature type, e.g. `"mRNA"`.
+#' @param query Case-insensitive substring filter.
+#' @param limit Maximum number of ids.
+#' @param offset Ids to skip.
+#' @return A list with `status`, `total`, `features` and `has_more`.
+#' @export
+dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
+                                       query = NULL, limit = 100L,
+                                       offset = 0L) {
+  limit <- max(1L, min(500L, as.integer(limit)))
+  offset <- max(0L, as.integer(offset))
+  if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    table <- dromas_event_table(con, project, feature_type)
+    col <- "features"
+  } else {
+    table <- dromas_matrix_table(con, project, feature_type)
+    col <- "feature_id"
+  }
+  quoted <- as.character(DBI::dbQuoteIdentifier(con, c(table, col)))
+  where <- ""
+  params <- list()
+  if (!is.null(query) && nzchar(query)) {
+    where <- paste0(" WHERE instr(lower(", quoted[[2]], "), ?) > 0")
+    params <- list(tolower(query))
+  }
+  total <- {
+    sql <- paste0("SELECT COUNT(DISTINCT ", quoted[[2]], ") AS n FROM ",
+                  quoted[[1]], where)
+    if (length(params)) DBI::dbGetQuery(con, sql, params = params)$n
+    else DBI::dbGetQuery(con, sql)$n
+  }
+  ids <- {
+    sql <- paste0("SELECT DISTINCT ", quoted[[2]], " AS feature_id FROM ",
+                  quoted[[1]], where, " ORDER BY feature_id LIMIT ? OFFSET ?")
+    all_params <- c(params, list(limit, offset))
+    DBI::dbGetQuery(con, sql, params = all_params)$feature_id
+  }
+  ids <- ids[nzchar(ids)]
+  list(status = "ok", project = project, feature_type = feature_type,
+       table = table, total = as.integer(total), features = as.list(ids),
+       has_more = (offset + limit) < total)
 }
 
 #' Preview the first rows of a physical table

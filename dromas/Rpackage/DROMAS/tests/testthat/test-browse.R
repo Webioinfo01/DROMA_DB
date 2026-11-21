@@ -103,6 +103,26 @@ test_that("annotation tables can be searched and paged", {
   expect_identical(length(page2$rows), max(0L, min(30L, drugs$total - 30L)))
 })
 
+test_that("feature catalog pages mRNA and sparse event features", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  mrna <- dromas_api_feature_catalog(con, "CCLE", "mRNA", query = "TP53", limit = 5)
+  expect_identical(mrna$status, "ok")
+  expect_gte(mrna$total, 17L)
+  expect_true("TP53" %in% unlist(mrna$features))
+  expect_true(mrna$has_more)
+
+  page <- dromas_api_feature_catalog(con, "CCLE", "mRNA", limit = 5, offset = 5)
+  expect_identical(length(page$features), 5L)
+  expect_true(page$has_more)
+
+  event <- dromas_api_feature_catalog(con, "CCLE", "mutation_gene",
+                                      query = "TP53", limit = 5)
+  expect_true("TP53" %in% unlist(event$features))
+})
+
 test_that("table preview resolves a project data type to rows", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=event-pair">
-  <script src="suggestions.js?v=event-pair" defer></script>
-  <script src="site.js?v=event-pair" defer></script>
+  <link rel="stylesheet" href="site.css?v=browse-drugfeature3">
+  <script src="suggestions.js?v=browse-drugfeature3" defer></script>
+  <script src="site.js?v=browse-drugfeature3" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -20,7 +20,7 @@
       </a>
       <nav class="site-nav" aria-label="Main navigation">
         <a href="#overview" data-page-link="overview" aria-current="page">Overview</a>
-        <a href="#datasets" data-page-link="datasets">Datasets</a>
+        <a href="#datasets" data-page-link="datasets">Browse Data</a>
         <a href="#analysis" data-page-link="analysis">Analysis</a>
       </nav>
     </div>
@@ -65,6 +65,7 @@
       <section class="wrap workflows" aria-labelledby="workflows-title">
         <h2 id="workflows-title">Analysis workflows</h2>
         <ul class="workflow-list">
+          <li><a href="#drugfeature"><strong>Drug feature</strong><span>Inspect one drug across datasets and its response distribution.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
           <li><a href="#analysis"><strong>Pair analysis</strong><span>Test one drug against one molecular feature.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
           <li><a href="#batch"><strong>Batch screen</strong><span>Screen molecular features for associations with one drug.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
           <li><a href="#clinical"><strong>Clinical validation</strong><span>Compare responders and non-responders in CTRDB cohorts.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
@@ -86,13 +87,52 @@
       <header class="analysis-heading">
         <h1 id="analysis-title" tabindex="-1">Analysis</h1>
         <nav class="tool-nav" aria-label="Analysis workflows">
-          <a href="#analysis" data-tool-link="pair" aria-current="page">Pair analysis</a>
+          <a href="#drugfeature" data-tool-link="drugfeature" aria-current="page">Drug feature</a>
+          <a href="#pair" data-tool-link="pair">Pair analysis</a>
           <a href="#batch" data-tool-link="batch">Batch screen</a>
           <a href="#clinical" data-tool-link="clinical">Clinical validation</a>
         </nav>
       </header>
 
-      <section data-tool-panel="pair" aria-label="Pair analysis">
+      <section data-tool-panel="drugfeature" aria-label="Drug feature">
+        <form class="tool-form" id="drugfeature-form">
+          <h2 id="drugfeature-title" tabindex="-1">Drug response by dataset</h2>
+          <p class="hint" id="drugfeature-hint">See where a drug was measured, then inspect its response values and sample annotations.</p>
+          <div class="form-groups">
+            <div class="form-group" role="group" aria-labelledby="drugfeature-group-query">
+              <h3 class="group-title" id="drugfeature-group-query">Query</h3>
+              <div class="group-field full-field">
+                <label for="df-drug">Drug</label>
+                <div class="suggest-field"><input id="df-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+                <button class="text-button browse-link" id="df-browse-drugs" type="button">Browse all drugs &rarr;</button>
+              </div>
+              <div class="group-field">
+                <label for="df-metric">Drug sensitivity metric</label>
+                <select id="df-metric" required><option value="">Loading&hellip;</option></select>
+              </div>
+            </div>
+            <div class="form-group form-filters" role="group" aria-labelledby="drugfeature-group-filters">
+              <h3 class="group-title" id="drugfeature-group-filters">Filters</h3>
+              <div class="group-field">
+                <label for="df-model">Model type</label>
+                <select id="df-model"><option value="all">All model types</option></select>
+              </div>
+              <div class="group-field">
+                <label for="df-tumor">Tumor type</label>
+                <select id="df-tumor"><option value="all">All tumor types</option></select>
+              </div>
+              <p class="group-note">Filters apply to annotated samples only. Samples without a matching annotation are kept and shown with an empty label.</p>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="df-run" type="submit">Show response <span aria-hidden="true">&rarr;</span></button>
+            <p class="status" id="df-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="drugfeature-result"></div>
+      </section>
+
+      <section data-tool-panel="pair" aria-label="Pair analysis" hidden>
         <nav class="pair-modes" aria-label="Pair analysis mode">
           <a href="#pair" data-pair-mode-link="single" aria-current="page">Single comparison</a>
           <a href="#cross" data-pair-mode-link="cross">Advanced</a>
@@ -114,6 +154,7 @@
               <div class="group-field full-field">
                 <label for="pair-drug">Drug</label>
                 <div class="suggest-field"><input id="pair-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+                <button class="text-button browse-link" id="pair-browse-drugs" type="button">Browse all drugs &rarr;</button>
               </div>
             </div>
             <div class="form-group" role="group" aria-labelledby="pair-group-omics">
@@ -129,6 +170,7 @@
               <div class="group-field full-field">
                 <label for="pair-feature">Feature</label>
                 <div class="suggest-field"><input id="pair-feature" value="CACNA1H" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+                <button class="text-button browse-link" id="pair-browse-features" type="button">Browse all features &rarr;</button>
               </div>
             </div>
             <div class="form-group form-filters" role="group" aria-labelledby="pair-group-filters">
@@ -360,6 +402,31 @@
         <div class="results" id="clin-result"></div>
       </section>
     </section>
+
+    <div class="picker-backdrop" id="picker-backdrop" hidden>
+      <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+        <header class="picker-head">
+          <div>
+            <h2 id="picker-title" tabindex="-1">Choose a drug</h2>
+            <p class="picker-scope" id="picker-scope"></p>
+          </div>
+          <button class="picker-close" id="picker-close" type="button" aria-label="Close">&times;</button>
+        </header>
+        <div class="picker-search">
+          <input id="picker-search" type="search" placeholder="Search" autocomplete="off" spellcheck="false" aria-label="Search choices">
+        </div>
+        <div class="picker-list" id="picker-list" role="listbox" aria-label="Choices"></div>
+        <footer class="picker-foot">
+          <p class="picker-status" id="picker-status" role="status"></p>
+          <div class="picker-pages">
+            <button class="button secondary" id="picker-prev" type="button">Previous</button>
+            <span id="picker-page"></span>
+            <button class="button secondary" id="picker-next" type="button">Next</button>
+          </div>
+        </footer>
+      </div>
+    </div>
+
     <noscript><p class="wrap note">Enable JavaScript to browse the database and run analyses.</p></noscript>
   </main>
 

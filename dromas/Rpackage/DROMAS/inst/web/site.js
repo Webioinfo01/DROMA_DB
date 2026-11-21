@@ -139,6 +139,9 @@ function loadClinicalOptions() {
     const tumorTypes = (data.tumor_types || []).map(t => t.value);
     const selected = tumorTypes.includes("breast cancer") ? "breast cancer" : "all";
     fillSelect(el("clin-tumor"), ["all", ...tumorTypes], selected, tumorLabel);
+    if (el("df-tumor")) {
+      fillSelect(el("df-tumor"), ["all", ...tumorTypes], "all", tumorLabel);
+    }
     return (data.drugs || []).map(d => d.value);
   }).catch(error => {
     clinicalOptionsRequest = null;
@@ -255,6 +258,7 @@ async function loadProjects() {
   projects = data.projects || [];
   renderDatasets();
   syncModelOptions();
+  syncDrugFeatureOptions();
   syncBatchProjects();
 }
 
@@ -295,6 +299,45 @@ const closePairFeature = wireSuggestions(pairFeature, (query, signal) =>
   limit: suggestionLimit,
   empty: featureSearchHint,
   blocked: () => activePair ? "" : "Choose compatible datasets first."
+});
+
+// Browse all pickers on the Pair form, scoped to the datasets already chosen
+// so the list contains only drugs/features that can actually be paired.
+el("pair-browse-drugs").addEventListener("click", () => {
+  if (!activePair) {
+    setStatus("pair-status", "Choose compatible datasets before browsing drugs.", true);
+    return;
+  }
+  chooseDrug("Choose a drug",
+    `${activePair.drug_project} · ${metricLabel(activePair.metric)}`,
+    activePair.drug_project, activePair.metric, value => {
+      pairDrug.value = value;
+      closePairDrug();
+      pairDrug.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+});
+el("pair-browse-features").addEventListener("click", () => {
+  if (!activePair) {
+    setStatus("pair-status", "Choose compatible datasets before browsing features.", true);
+    return;
+  }
+  const project = activePair.omic_project;
+  const type = activePair.feature_type;
+  const config = {
+    fetch: (query, offset, limit, signal) => {
+      const params = new URLSearchParams({ project, feature_type: type,
+                                           q: query, limit, offset });
+      return api(`/api/feature_catalog?${params}`, { signal });
+    },
+    nameOf: item => typeof item === "string" ? item : item.feature_id,
+    detailOf: () => featureLabel(type)
+  };
+  openPicker("Choose a feature", `${project} · ${featureLabel(type)}`, config,
+    value => {
+      pairFeature.value = value;
+      closePairFeature();
+      pairFeature.dispatchEvent(new Event("change", { bubbles: true }));
+    });
 });
 
 const eventFeatureTypes = ["mutation_gene", "mutation_site", "fusion"];
@@ -1192,11 +1235,302 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
   };
 });
 
+// ---- Browse: generic picker (Browse all drugs / features) ----
+
+const picker = {
+  root: el("picker-backdrop"),
+  title: el("picker-title"),
+  scope: el("picker-scope"),
+  search: el("picker-search"),
+  list: el("picker-list"),
+  status: el("picker-status"),
+  page: el("picker-page"),
+  prev: el("picker-prev"),
+  next: el("picker-next"),
+  onSelect: null,
+  load: null,
+  offset: 0,
+  limit: 20,
+  total: 0,
+  request: null,
+  timer: null
+};
+
+function pickerClose() {
+  picker.request?.abort();
+  clearTimeout(picker.timer);
+  picker.root.hidden = true;
+  picker.onSelect = null;
+}
+
+function pickerRow(item, config) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "picker-option";
+  button.setAttribute("role", "option");
+  const name = document.createElement("span");
+  name.className = "picker-option-name";
+  name.textContent = config.nameOf(item);
+  const detail = document.createElement("span");
+  detail.className = "picker-option-detail";
+  detail.textContent = config.detailOf(item);
+  button.append(name, detail);
+  button.addEventListener("click", () => {
+    const value = config.nameOf(item);
+    const cb = picker.onSelect;
+    pickerClose();
+    cb?.(value);
+  });
+  return button;
+}
+
+function pickerRender(items, config) {
+  picker.list.replaceChildren(...items.map(item => pickerRow(item, config)));
+  const from = picker.total ? picker.offset + 1 : 0;
+  const to = Math.min(picker.offset + picker.limit, picker.total);
+  picker.page.textContent = `${fmt(from)}–${fmt(to)} of ${fmt(picker.total)}`;
+  picker.prev.disabled = picker.offset <= 0;
+  picker.next.disabled = picker.offset + picker.limit >= picker.total;
+  picker.status.textContent = items.length ? "" : "No matches.";
+}
+
+async function pickerFetch(config) {
+  picker._config = config;
+  picker.request?.abort();
+  const controller = new AbortController();
+  picker.request = controller;
+  picker.status.textContent = "Loading…";
+  try {
+    const data = await config.fetch(picker.search.value.trim(), picker.offset,
+                                    picker.limit, controller.signal);
+    picker.total = data.total || 0;
+    pickerRender(data.rows || data.drugs || data.features || [], config);
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    picker.status.textContent = `Could not load choices. ${error.message}`;
+  } finally {
+    if (picker.request === controller) picker.request = null;
+  }
+}
+
+function openPicker(title, scopeText, config, onSelect) {
+  picker.title.textContent = title;
+  picker.scope.textContent = scopeText;
+  picker.onSelect = onSelect;
+  picker.offset = 0;
+  picker.search.value = "";
+  picker.root.hidden = false;
+  el("picker-title").focus({ preventScroll: true });
+  pickerFetch(config);
+}
+
+el("picker-close").addEventListener("click", pickerClose);
+picker.root.addEventListener("mousedown", event => {
+  if (event.target === picker.root) pickerClose();
+});
+picker.prev.addEventListener("click", () => {
+  picker.offset = Math.max(0, picker.offset - picker.limit);
+  pickerFetch(picker._config);
+});
+picker.next.addEventListener("click", () => {
+  if (picker.offset + picker.limit < picker.total) {
+    picker.offset += picker.limit;
+    pickerFetch(picker._config);
+  }
+});
+picker.search.addEventListener("input", () => {
+  clearTimeout(picker.timer);
+  picker.timer = setTimeout(() => {
+    picker.offset = 0;
+    pickerFetch(picker._config);
+  }, 200);
+});
+document.addEventListener("keydown", event => {
+  if (!picker.root.hidden && event.key === "Escape") {
+    event.preventDefault();
+    pickerClose();
+  }
+});
+
+// A picker configuration backed by /api/drugs, either global or scoped to
+// one response dataset and metric.
+function drugPickerConfig(project, metric) {
+  return {
+    _config: null,
+    fetch: (query, offset, limit, signal) => {
+      const params = new URLSearchParams({ q: query, limit, offset });
+      if (project) {
+        params.set("project", project);
+        params.set("metric", metric);
+      }
+      return api(`/api/drugs?${params}`, { signal });
+    },
+    nameOf: item => item.drug,
+    detailOf: item => (item.n_projects || 0) > 1
+      ? `${fmt(item.n_projects)} datasets`
+      : (item.n_measured != null ? `${fmt(item.n_measured)} measured samples` : "1 dataset")
+  };
+}
+
+// Open the drug picker and remember its config for paging/search handlers.
+function chooseDrug(title, scopeText, project, metric, onSelect) {
+  const config = drugPickerConfig(project, metric);
+  openPicker(title, scopeText, config, onSelect);
+}
+
+// ---- Feature: Drug Feature panel ----
+
+const dfDrug = el("df-drug");
+const dfMetric = el("df-metric");
+const dfModel = el("df-model");
+const dfTumor = el("df-tumor");
+
+const closeDfDrug = wireSuggestions(dfDrug, (query, signal) =>
+  searchFeatures(null, "drug", dfMetric.value || "auc", query, signal), {
+  limit: suggestionLimit,
+  empty: "Type a drug name to search across all datasets."
+});
+
+// Bind the Browse all link on the Drug Feature form.
+el("df-browse-drugs").addEventListener("click", () => {
+  chooseDrug("Choose a drug", "Across all drug-response datasets", null, null, value => {
+    dfDrug.value = value;
+    closeDfDrug();
+    dfDrug.dispatchEvent(new Event("change", { bubbles: true }));
+    runDrugFeature();
+  });
+});
+
+function dfModelOptions() {
+  const types = [...new Set(projects.map(p => p.dataset_type).filter(Boolean))].sort();
+  return ["all", ...types];
+}
+
+function syncDrugFeatureOptions() {
+  fillSelect(dfMetric, ["auc", "log10_ic50"], dfMetric.value || "auc", metricLabel);
+  fillSelect(dfModel, dfModelOptions(), dfModel.value || "all", modelLabel);
+}
+
+function dfCsv(dataset) {
+  const cols = ["sample", "value", "tumor_type", "subtype", "model_type", "gender", "age"];
+  const lines = [cols.join(",")];
+  for (const row of dataset.values) {
+    lines.push(cols.map(c => {
+      const v = row[c] ?? "";
+      return `"${String(v).replace(/"/g, '""')}"`;
+    }).join(","));
+  }
+  return lines.join("\n");
+}
+
+function downloadText(filename, text, type = "text/csv;charset=utf-8") {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function runDrugFeature(signal) {
+  const drug = dfDrug.value.trim();
+  if (!drug) return;
+  setStatus("df-status", "Loading response values…");
+  el("df-run").disabled = true;
+  try {
+    const params = new URLSearchParams({
+      drug, metric: dfMetric.value || "auc",
+      data_type: dfModel.value || "all",
+      tumor_type: dfTumor.value || "all"
+    });
+    const data = await api(`/api/drug_feature?${params}`, { signal });
+    setStatus("df-status", "");
+    renderDrugFeature(data, drug);
+  } catch (error) {
+    setStatus("df-status", `Could not load response values. ${error.message}`, true);
+    el("drugfeature-result").innerHTML = "";
+  } finally {
+    el("df-run").disabled = false;
+  }
+}
+
+function renderDrugFeature(data, drug) {
+  const result = el("drugfeature-result");
+  if (!data.datasets || !data.datasets.length) {
+    result.innerHTML = `<p class="note">No annotated samples matched these filters for ${esc(drug)}.</p>`;
+    return;
+  }
+  const summary = data.datasets.map(d => ({
+    project: d.project,
+    metric: d.metric,
+    dataset_type: datasetLabel(d.dataset_type),
+    n_samples: d.n_samples,
+    n_measured: d.n_measured
+  }));
+  let html = `<h3>${esc(drug)} across ${fmt(data.n_datasets)} datasets</h3>`;
+  html += table(summary, [
+    { key: "project", label: "Dataset" },
+    { key: "dataset_type", label: "Model type" },
+    { key: "metric", label: "Metric", digits: 0 },
+    { key: "n_measured", label: "Measured samples" },
+    { key: "n_samples", label: "Samples" }
+  ], "Response by dataset", "No datasets measured this drug.");
+
+  for (const d of data.datasets) {
+    const cols = [
+      { key: "sample", label: "Sample" },
+      { key: "value", label: metricLabel(d.metric), digits: 4 },
+      { key: "tumor_type", label: "Tumor type" },
+      { key: "subtype", label: "Subtype" },
+      { key: "model_type", label: "Model type" },
+      { key: "gender", label: "Gender" },
+      { key: "age", label: "Age" }
+    ];
+    const safeName = d.project.replace(/[^A-Za-z0-9_-]/g, "_");
+    html += `<details class="disclosure df-detail"><summary><span>${esc(d.project)} response values</span><span class="disclosure-count">${fmt(d.n_measured)} of ${fmt(d.n_samples)} measured</span></summary>`;
+    html += `<div class="df-detail-body">`;
+    html += `<div class="df-detail-actions"><button class="button secondary" type="button" data-df-download="${esc(d.project)}">Download CSV</button>`;
+    html += `<button class="button secondary" type="button" data-df-pair="${esc(d.project)}">Open in Pair analysis &rarr;</button></div>`;
+    html += pagedDetails(d.values, cols, `${d.project} samples`, "No annotated samples.");
+    html += `</div></details>`;
+  }
+  result.innerHTML = html;
+
+  result.querySelectorAll("[data-df-download]").forEach(button => {
+    button.addEventListener("click", () => {
+      const d = data.datasets.find(x => x.project === button.dataset.dfDownload);
+      const safe = d.project.replace(/[^A-Za-z0-9_-]/g, "_");
+      downloadText(`${safe}_${drug.replace(/[^A-Za-z0-9_-]/g, "_")}_response.csv`, dfCsv(d));
+    });
+  });
+  result.querySelectorAll("[data-df-pair]").forEach(button => {
+    button.addEventListener("click", () => {
+      const project = button.dataset.dfPair;
+      projectSelect.value = project;
+      pairDrug.value = drug;
+      metricSelect.value = dfMetric.value || "auc";
+      closePairDrug();
+      location.hash = "analysis";
+      renderNavigation(true);
+      checkPairSelection();
+    });
+  });
+}
+
+el("drugfeature-form").addEventListener("submit", event => {
+  event.preventDefault();
+  runDrugFeature();
+});
+dfDrug.addEventListener("input", () => el("df-run").disabled = !dfDrug.value.trim());
+
 function renderNavigation(focus = false) {
   const route = location.hash.slice(1);
-  const tools = ["pair", "batch", "clinical"];
+  const tools = ["drugfeature", "pair", "batch", "clinical"];
   const tool = route === "batch_advanced" ? "batch"
-    : (tools.includes(route) ? route : "pair");
+    : (tools.includes(route) ? route : "drugfeature");
   const pairMode = route === "cross" ? "cross" : "single";
   const batchMode = route === "batch_advanced" ? "advanced" : "single";
   let page = "overview";
