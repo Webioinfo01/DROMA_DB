@@ -319,7 +319,9 @@ def batch_screen(
     """Screen every feature of one project against one drug (F-group analysis).
 
     Computes one Spearman correlation per feature, BH-adjusts p-values and
-    returns the top hits plus a volcano plot.
+    returns the top hits plus a volcano plot. When the response dataset has no
+    matrix of its own, the feature matrix can come from another project;
+    `omics_project` reports the source.
 
     Args:
         project: project name.
@@ -345,6 +347,7 @@ def batch_screen(
     data = _post("/api/batch", payload)
     summary = {
         "project": data["project"],
+        "omics_project": data.get("omics_project", project),
         "drug": data["drug"],
         "metric": data["metric"],
         "metric_note": _metric_blurb(metric),

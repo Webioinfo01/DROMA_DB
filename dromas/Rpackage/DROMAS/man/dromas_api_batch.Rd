@@ -13,8 +13,8 @@ dromas_api_batch(con, params)
 \code{metric}, \code{p_threshold}, \code{effect_threshold}, \code{max_features}, \code{top_n}.}
 }
 \value{
-A list with \code{data} (top hits), \code{meta} (counts) and \code{plots}
-(volcano PNG).
+A list with \code{project}, \code{omics_project} (the source of the feature
+matrix), \code{data} (top hits), counts and \code{plots} (volcano PNG).
 }
 \description{
 POST /api/batch handler

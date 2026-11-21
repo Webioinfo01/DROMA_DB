@@ -1,4 +1,5 @@
-function wireSuggestions(input, search) {
+function wireSuggestions(input, search,
+                         { empty = "Type to search.", limit = 24, blocked } = {}) {
   const popup = document.createElement("div");
   const list = document.createElement("ul");
   const status = document.createElement("p");
@@ -16,7 +17,6 @@ function wireSuggestions(input, search) {
   input.setAttribute("aria-controls", list.id);
   input.setAttribute("aria-expanded", "false");
 
-  let selectedValue = input.value;
   let activeIndex = -1;
   let pendingArrow = 0;
   let request;
@@ -56,7 +56,7 @@ function wireSuggestions(input, search) {
   function choose(option) {
     const value = option.textContent;
     const changed = input.value !== value;
-    input.value = selectedValue = value;
+    input.value = value;
     close();
     if (changed) input.dispatchEvent(new Event("change", { bubbles: true }));
   }
@@ -67,7 +67,8 @@ function wireSuggestions(input, search) {
     const top = viewport?.offsetTop ?? 0;
     const above = field.top - top;
     const below = top + (viewport?.height ?? window.innerHeight) - field.bottom;
-    const openAbove = below < 176 && above > below;
+    // 20rem is the tallest the list gets; flip up when that does not fit.
+    const openAbove = below < 320 && above > below;
     const room = (openAbove ? above : below) - 24;
     popup.classList.toggle("above", openAbove);
     popup.style.setProperty("--suggest-space", `${Math.max(48, room)}px`);
@@ -77,8 +78,17 @@ function wireSuggestions(input, search) {
     cancelSearch();
     fitPopup();
     popup.hidden = false;
-    showMessage("Searching…");
     pendingArrow = direction;
+    const blockedMessage = blocked?.();
+    if (blockedMessage) {
+      showMessage(blockedMessage);
+      return;
+    }
+    if (!query) {
+      showMessage(typeof empty === "function" ? empty() : empty);
+      return;
+    }
+    showMessage("Searching…");
     const controller = new AbortController();
     const { signal } = controller;
     request = controller;
@@ -99,7 +109,9 @@ function wireSuggestions(input, search) {
           option.textContent = value;
           return option;
         }));
-        status.hidden = true;
+        status.textContent = values.length < limit
+          ? "" : `Showing the first ${values.length} matches. Keep typing to narrow the list.`;
+        status.hidden = !status.textContent;
         list.hidden = false;
         input.setAttribute("aria-expanded", "true");
         if (pendingArrow) activate(pendingArrow > 0 ? 0 : values.length - 1);
@@ -114,7 +126,9 @@ function wireSuggestions(input, search) {
     else load();
   }
 
-  const browseQuery = () => input.value === selectedValue ? "" : input.value.trim();
+  // Clicking a filled field searches its text instead of listing an arbitrary
+  // alphabetical slice of a catalogue with tens of thousands of entries.
+  const browseQuery = () => input.value.trim();
   input.addEventListener("click", () => {
     if (popup.hidden || (!request && list.hidden)) open(browseQuery());
   });

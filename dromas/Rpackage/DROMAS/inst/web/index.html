@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=analysis-forms">
-  <script src="suggestions.js" defer></script>
-  <script src="site.js?v=analysis-forms" defer></script>
+  <link rel="stylesheet" href="site.css?v=suggest-fix">
+  <script src="suggestions.js?v=suggest-fix" defer></script>
+  <script src="site.js?v=suggest-fix" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -141,7 +141,7 @@
                 <label for="pair-tumor">Tumor type</label>
                 <select id="pair-tumor"><option value="all">All tumor types</option></select>
               </div>
-              <p class="group-note">Model type narrows the dataset choices. Tumor type filters matched samples.</p>
+              <p class="group-note">Model type narrows the dataset choices. Tumor type filters matched samples; only types with at least three matches are listed.</p>
             </div>
           </div>
           <div class="form-actions">
@@ -169,6 +169,7 @@
             <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
             <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
+            <p class="group-note">Tumor types are listed when at least three samples match between the chosen datasets.</p>
           </div>
           <details class="disclosure cross-datasets">
             <summary><span>Dataset selection</span><span class="disclosure-count" id="cross-dataset-count">Loading&hellip;</span></summary>

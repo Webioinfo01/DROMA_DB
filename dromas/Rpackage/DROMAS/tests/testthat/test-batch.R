@@ -15,7 +15,21 @@ test_that("batchFindSignificantFeatures() screens a feature subset", {
   expect_true(all(res$data$direction %in% c("negative", "positive")))
   expect_true(all(res$data$n_samples > 400L))
   expect_identical(res$metric, "auc")
+  expect_identical(res$omics_project, "CCLE")
   expect_null(res$plots)
+})
+
+test_that("batchFindSignificantFeatures() reports a borrowed feature matrix", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- batchFindSignificantFeatures(
+    con, "GDSC1", "Paclitaxel", feature_type = "cnv", max_features = 10
+  )
+  expect_identical(res$project, "GDSC1")
+  expect_identical(res$omics_project, "GDSC")
+  expect_equal(nrow(res$data), 10)
 })
 
 test_that("batchFindSignificantFeatures() screens the whole transcriptome quickly", {

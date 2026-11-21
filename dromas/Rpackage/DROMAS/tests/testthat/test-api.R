@@ -131,6 +131,7 @@ test_that("dromas_api_batch() caps rows and returns a volcano plot", {
     max_features = 150, top_n = 20
   ))
   expect_identical(res$status, "ok")
+  expect_identical(res$omics_project, "CCLE")
   expect_lte(res$n_features, 150L)
   expect_lte(nrow(res$data), 20L)
   expect_gt(res$n_significant, 0L)

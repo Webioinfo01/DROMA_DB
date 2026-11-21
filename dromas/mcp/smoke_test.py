@@ -100,6 +100,7 @@ async def main() -> None:
             },
         )
         batch_data = _json_block(batch)
+        assert batch_data["omics_project"] == "CCLE"
         assert batch_data["n_features"] <= 300
         assert _count_images(batch) == 1
 

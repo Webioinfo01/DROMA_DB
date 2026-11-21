@@ -23,7 +23,9 @@
 #'   for quick API calls and tests).
 #' @param censor_filter `"all"` or `"measured"` (IC50 only).
 #' @return A list with `feature_type`, `drug`, `metric`, `metric_info`,
-#'   `project`, `data` (all screened features with `feature_id`,
+#'   `project`, `omics_project` (the project that supplied the feature
+#'   matrix, which can differ when a project borrows another project's
+#'   omics table), `data` (all screened features with `feature_id`,
 #'   `effect_size`, `p_value`, `q_value`, `n_samples`, `direction`),
 #'   `significant` (filtered table) and `plots` (filled by the plotting layer).
 #' @export
@@ -99,6 +101,7 @@ batchFindSignificantFeatures <- function(con, project, drug,
 
   list(
     project = project,
+    omics_project = omics$project,
     feature_type = feature_type,
     drug = drug,
     metric = metric,

@@ -33,8 +33,10 @@ const modelLabels = {
 };
 
 const numberFormat = new Intl.NumberFormat("en-US");
-const suggestionLimit = 24;
+const suggestionLimit = 50;
 let projects = [];
+let compatiblePairs = [];
+let pairsLoaded = false;
 let clinicalOptionsRequest;
 
 function el(id) { return document.getElementById(id); }
@@ -47,6 +49,15 @@ function tumorLabel(value) {
 function modelLabel(value) {
   return value === "all" ? "All model types" : (modelLabels[value] ?? value);
 }
+
+// A typeahead cannot list tens of thousands of drugs, so an empty query gets
+// a plain instruction instead of the alphabetically first handful of names.
+function drugSearchHint(projectName) {
+  const project = projects.find(item => item.project_name === projectName);
+  if (!project?.drug_count) return "Type a drug name to search.";
+  return `Type a drug name to search ${fmt(project.drug_count)} drugs in ${project.project_name}.`;
+}
+const featureSearchHint = "Type a feature name, such as TP53.";
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, character => ({
@@ -171,13 +182,64 @@ function renderDatasets() {
   setStatus("browse-status", "");
 }
 
+// Batch screens can borrow an omics matrix from another project (GDSC1 uses
+// GDSC_mRNA, NCI60 can use CCLE_cnv). The pair inventory already records
+// exactly those resolvable combinations, so reuse it instead of listing only
+// the project's own tables.
+function batchFeatureTypes() {
+  const project = el("batch-project").value;
+  const metric = el("batch-metric").value;
+  const types = pairChoices(compatiblePairs.filter(pair =>
+    pair.drug_project === project && pair.metric === metric), "feature_type").sort();
+  if (types.length || pairsLoaded) return types;
+  const info = projects.find(item => item.project_name === project);
+  return info?.feature_types?.length ? info.feature_types : ["mRNA"];
+}
+
+function syncBatchFeatureTypes() {
+  const select = el("batch-ftype");
+  const types = batchFeatureTypes();
+  if (!types.length) {
+    select.replaceChildren(new Option("No screenable features", ""));
+    select.disabled = true;
+    return;
+  }
+  const chosen = types.includes(select.value) ? select.value
+    : (types.includes("mRNA") ? "mRNA" : types[0]);
+  fillSelect(select, types, chosen, featureLabel);
+  select.disabled = false;
+}
+
 function syncBatchFields() {
   const project = projects.find(p => p.project_name === el("batch-project").value);
+  if (!project) return;
   const metric = el("batch-metric");
-  const type = el("batch-ftype");
   fillSelect(metric, project.metrics, metric.value, metricLabel);
-  fillSelect(type, project.feature_types.length ? project.feature_types : ["mRNA"],
-    type.value, featureLabel);
+  syncBatchFeatureTypes();
+}
+
+function batchProjectNames() {
+  const names = projects.filter(p => p.analyzable).map(p => p.project_name);
+  if (!pairsLoaded) return names;
+  const paired = new Set(compatiblePairs.map(pair => pair.drug_project));
+  return names.filter(name => paired.has(name));
+}
+
+function syncBatchProjects() {
+  if (!projects.length) return;
+  const names = batchProjectNames();
+  const select = el("batch-project");
+  if (!names.length) {
+    select.replaceChildren(new Option("No datasets available", ""));
+    batchAnalysis.reset();
+    setStatus("batch-status", "No response datasets can be screened.");
+    return;
+  }
+  const chosen = names.includes(select.value) ? select.value
+    : (names.includes("CCLE") ? "CCLE" : names[0]);
+  fillSelect(select, names, chosen);
+  syncBatchFields();
+  refreshBatchDrug();
 }
 
 async function loadProjects() {
@@ -185,15 +247,7 @@ async function loadProjects() {
   projects = data.projects || [];
   renderDatasets();
   syncModelOptions();
-  const names = projects.filter(p => p.analyzable).map(p => p.project_name);
-  if (!names.length) {
-    el("batch-project").replaceChildren(new Option("No datasets available", ""));
-    setStatus("batch-status", "No response datasets are available.");
-    return;
-  }
-  fillSelect(el("batch-project"), names, "CCLE");
-  syncBatchFields();
-  refreshBatchDrug();
+  syncBatchProjects();
 }
 
 function syncModelOptions() {
@@ -208,7 +262,6 @@ function syncModelOptions() {
   }
 }
 
-let compatiblePairs = [];
 let activePair;
 let pairSelection;
 let pairCheck;
@@ -224,9 +277,17 @@ const tumorSelect = el("pair-tumor");
 const modelSelect = el("pair-model");
 
 const closePairDrug = wireSuggestions(pairDrug, (query, signal) =>
-  searchFeatures(activePair?.drug_project, "drug", activePair?.metric, query, signal));
+  searchFeatures(activePair?.drug_project, "drug", activePair?.metric, query, signal), {
+  limit: suggestionLimit,
+  empty: () => drugSearchHint(activePair?.drug_project),
+  blocked: () => activePair ? "" : "Choose compatible datasets first."
+});
 const closePairFeature = wireSuggestions(pairFeature, (query, signal) =>
-  searchFeatures(activePair?.omic_project, activePair?.feature_type, activePair?.metric, query, signal));
+  searchFeatures(activePair?.omic_project, activePair?.feature_type, activePair?.metric, query, signal), {
+  limit: suggestionLimit,
+  empty: featureSearchHint,
+  blocked: () => activePair ? "" : "Choose compatible datasets first."
+});
 
 function pairChoices(rows, key) {
   return Array.from(new Set(rows.map(row => row[key])));
@@ -353,7 +414,9 @@ for (const [key, input] of [["drug", pairDrug], ["feature", pairFeature]]) {
 async function loadPairFields() {
   const data = await api("/api/pair_sides");
   compatiblePairs = data.compatible_pairs;
+  pairsLoaded = true;
   syncModelOptions();
+  syncBatchProjects();
   if (compatiblePairs.length) {
     if (!el("pair-form").closest("[hidden]")) syncPairFields();
     syncCrossFields();
@@ -395,8 +458,18 @@ async function searchCrossFeatures(side, query, signal) {
     .slice(0, suggestionLimit);
 }
 
-const closeCrossDrug = wireSuggestions(crossDrug, (query, signal) => searchCrossFeatures("drug", query, signal));
-const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) => searchCrossFeatures("omic", query, signal));
+const closeCrossDrug = wireSuggestions(crossDrug, (query, signal) =>
+  searchCrossFeatures("drug", query, signal), {
+  limit: suggestionLimit,
+  empty: "Type a drug name to search the selected datasets.",
+  blocked: () => crossState.drug.size ? "" : "Select at least one drug response dataset."
+});
+const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) =>
+  searchCrossFeatures("omic", query, signal), {
+  limit: suggestionLimit,
+  empty: featureSearchHint,
+  blocked: () => crossState.omic.size ? "" : "Select at least one omics dataset."
+});
 
 function countCompatibleCrossPairs() {
   return crossState.available.filter(pair =>
@@ -620,7 +693,7 @@ wireSuggestions(el("clin-drug"), async query => {
   const drugs = await loadClinicalOptions();
   const search = query.toLowerCase();
   return drugs.filter(drug => drug.toLowerCase().includes(search)).slice(0, suggestionLimit);
-});
+}, { limit: suggestionLimit, empty: "Type a drug name to search the clinical cohorts." });
 const closeClinicalGene = wireSuggestions(el("clin-feature"), async (query, signal) => {
   await loadClinicalOptions().catch(() => { /* Use the current tumor filter. */ });
   const drug = el("clin-drug").value.trim();
@@ -630,6 +703,10 @@ const closeClinicalGene = wireSuggestions(el("clin-feature"), async (query, sign
   });
   const data = await api(`/api/clinical_features?${params}`, { signal });
   return data.features || [];
+}, {
+  limit: suggestionLimit,
+  empty: "Type a gene name, such as TP53.",
+  blocked: () => el("clin-drug").value.trim() ? "" : "Choose a drug first."
 });
 el("clin-drug").addEventListener("input", closeClinicalGene);
 el("clin-drug").addEventListener("change", closeClinicalGene);
@@ -714,7 +791,10 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
 const batchDrug = el("batch-drug");
 const searchBatchDrugs = (query, signal, limit) => searchFeatures(
   el("batch-project").value, "drug", el("batch-metric").value, query, signal, limit);
-const closeBatchDrug = wireSuggestions(batchDrug, searchBatchDrugs);
+const closeBatchDrug = wireSuggestions(batchDrug, searchBatchDrugs, {
+  limit: suggestionLimit,
+  empty: () => drugSearchHint(el("batch-project").value)
+});
 let batchCheck;
 
 async function availableBatchDrug(drug, signal) {
@@ -729,6 +809,12 @@ async function refreshBatchDrug() {
   const controller = new AbortController();
   batchCheck = controller;
   batchAnalysis.reset();
+  if (!el("batch-ftype").value) {
+    batchCheck = null;
+    setStatus("batch-status", "No molecular feature type is available for this dataset.");
+    batchAnalysis.refresh();
+    return;
+  }
   const drug = batchDrug.value.trim();
   try {
     const available = await availableBatchDrug(drug, controller.signal);
@@ -750,7 +836,10 @@ el("batch-project").addEventListener("change", () => {
   syncBatchFields();
   refreshBatchDrug();
 });
-el("batch-metric").addEventListener("change", refreshBatchDrug);
+el("batch-metric").addEventListener("change", () => {
+  syncBatchFeatureTypes();
+  refreshBatchDrug();
+});
 el("batch-ftype").addEventListener("change", () => batchAnalysis.reset());
 batchDrug.addEventListener("input", () => batchAnalysis.reset());
 batchDrug.addEventListener("change", () => batchAnalysis.refresh());
@@ -772,9 +861,12 @@ const batchAnalysis = wireAnalysis("batch", "Screening features…", async signa
   const data = await post("/api/batch", payload, signal);
   const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
+  const source = data.omics_project && data.omics_project !== data.project
+    ? `<p class="note">Feature matrix from ${esc(data.omics_project)} (${esc(featureLabel(data.feature_type))}).</p>`
+    : "";
   return {
     status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} features met both thresholds.${displayNote}`,
-    content: table(data.data, [
+    content: source + table(data.data, [
       { key: "feature_id", label: "Feature" },
       { key: "effect_size", label: "Spearman rho", digits: 4 },
       { key: "p_value", label: "p-value" },
@@ -784,7 +876,8 @@ const batchAnalysis = wireAnalysis("batch", "Screening features…", async signa
     ], "Batch screen results", "No features could be tested.") +
     figures(data.plots, { volcano: "Volcano plot of effect size and −log10(p)" })
   };
-}, () => Boolean(!batchCheck && el("batch-project").value && batchDrug.value.trim()));
+}, () => Boolean(!batchCheck && el("batch-project").value && el("batch-ftype").value &&
+  batchDrug.value.trim()));
 
 wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
   const data = await post("/api/clinical", {

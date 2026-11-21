@@ -47,7 +47,9 @@ for quick API calls and tests).}
 }
 \value{
 A list with \code{feature_type}, \code{drug}, \code{metric}, \code{metric_info},
-\code{project}, \code{data} (all screened features with \code{feature_id},
+\code{project}, \code{omics_project} (the project that supplied the feature
+matrix, which can differ when a project borrows another project's
+omics table), \code{data} (all screened features with \code{feature_id},
 \code{effect_size}, \code{p_value}, \code{q_value}, \code{n_samples}, \code{direction}),
 \code{significant} (filtered table) and \code{plots} (filled by the plotting layer).
 }

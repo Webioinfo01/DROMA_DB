@@ -47,7 +47,17 @@ with filters below. Advanced searches for drugs and features across its own
 selected datasets. Each mode has its own model and tumor type selections.
 
 Model type narrows both dataset pickers using `projects.dataset_type`.
-Tumor type filters the matched samples through `sample_anno.TumorType`.
+Tumor type filters the matched samples through `sample_anno.TumorType`; only
+types with at least three matched samples are listed.
+
+Drug and feature fields search as you type. An empty field names the catalogue
+size instead of showing an arbitrary first page, and a query that fills the
+result cap says how many matches are shown.
+
+Batch screen lists every feature type it can resolve for the chosen drug
+dataset, including matrices borrowed from another project. The result names
+the source when it differs from the response dataset. Datasets with no
+screenable omics are not offered.
 
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and

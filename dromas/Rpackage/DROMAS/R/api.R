@@ -561,8 +561,8 @@ dromas_api_cross <- function(con, params) {
 #' @param con A read-only DROMAS connection.
 #' @param params Decoded JSON body with `project`, `drug`, `feature_type`,
 #'   `metric`, `p_threshold`, `effect_threshold`, `max_features`, `top_n`.
-#' @return A list with `data` (top hits), `meta` (counts) and `plots`
-#'   (volcano PNG).
+#' @return A list with `project`, `omics_project` (the source of the feature
+#'   matrix), `data` (top hits), counts and `plots` (volcano PNG).
 #' @export
 dromas_api_batch <- function(con, params) {
   project <- .dromas_param_chr(params, "project")
@@ -594,6 +594,7 @@ dromas_api_batch <- function(con, params) {
   list(
     status = "ok",
     project = project,
+    omics_project = res$omics_project,
     drug = drug,
     feature_type = res$feature_type,
     metric = res$metric,

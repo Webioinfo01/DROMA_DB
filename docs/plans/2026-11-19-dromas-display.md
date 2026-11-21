@@ -217,6 +217,43 @@ model type 筛选。
 
 ---
 
+## 追加：补全建议下拉与 Batch 特征类型 ✅ 已完成（2026-11-21）
+
+用户反馈 Advanced 的药品下拉「不全」，随后发现 Batch 也有同类问题、Single
+comparison 正常。实测有两个独立原因：
+
+1. **共享建议框没有空状态。** 空输入直接列目录里字母序前 24 项，NCI60 的
+   前 24 个药名全是 `((1H-Indol-...` 这类 IUPAC 名；结果又被 14rem 高度
+   截住，看起来像只加载了一小部分。
+2. **Batch 的特征类型只列本项目自己的表。** Batch 引擎其实通过
+   `dromas_resolve_omics_table()` 借用其他项目的矩阵：NCI60 可以筛 CCLE 的
+   cnv/meth/protein，GDSC1 可以筛 GDSC 的矩阵。UI 却只给
+   `projects.feature_types`，于是 NCI60/GDSC1/gCSI 都只剩 1 个类型；反过来
+   PDTXBreast 没有任何可筛矩阵，UI 仍给它一个必定失败的 mRNA 选项。Single
+   comparison 的类型来自 `compatible_pairs`，所以没有这个问题。
+
+**Files:**
+- Modify: `dromas/Rpackage/DROMAS/inst/web/suggestions.js`（空输入提示；
+  结果触顶时说明「前 N 条」；点击已填字段按当前文本搜索；弹层高度 20rem）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/site.js`（`suggestionLimit` 50；
+  `batchFeatureTypes()` 改从 `compatible_pairs` 取；无类型时禁用；
+  结果披露借用矩阵的 `omics_project`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/index.html`、`site.css`（版本号、
+  tumor type ≥3 样本说明）
+- Modify: `dromas/Rpackage/DROMAS/R/batch.R`、`R/api.R`（返回
+  `omics_project`）
+- Modify: `dromas/Rpackage/DROMAS/tests/testthat/test-batch.R`、`test-api.R`
+- Modify: `scratch/pair-web-smoke.cjs`（空状态、触顶提示、Batch 类型与借用
+  矩阵端到端验证）
+
+**验收**：NCI60/GDSC1/gCSI 的 Batch 类型均为
+`cnv, mRNA, meth, proteinms, proteinrppa`，默认仍是 mRNA；PDTXBreast 不再
+出现在 Batch 数据集里；NCI60 + cnv 跑完后结果显示
+`Feature matrix from CCLE (Copy number)`；Advanced 空输入只显示目录规模提示，
+输入 `a` 时显示「前 50 条」提示。
+
+---
+
 ## Task 3：尺度口径披露
 
 **Files:**
