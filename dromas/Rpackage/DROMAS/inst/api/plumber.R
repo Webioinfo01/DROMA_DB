@@ -169,6 +169,13 @@ pr <- plumber::pr_post(pr, "/api/batch", function(req, res) {
   })
 })
 
+pr <- plumber::pr_post(pr, "/api/batch_advanced", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_batch_advanced(con, params)
+  })
+})
+
 pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
   .handle(res, {
     ctrdb_con <- .require_ctrdb()

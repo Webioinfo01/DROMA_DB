@@ -559,43 +559,78 @@ dromas_api_cross <- function(con, params) {
 #' POST /api/batch handler
 #'
 #' @param con A read-only DROMAS connection.
-#' @param params Decoded JSON body with `project`, `drug`, `feature_type`,
-#'   `metric`, `p_threshold`, `effect_threshold`, `max_features`, `top_n`.
+#' @param params Decoded JSON body with `direction` (`"features"` fixes a drug
+#'   and screens omics features; `"drugs"` fixes a feature and screens drugs),
+#'   `drug_project` (legacy name `project`), `omic_project`, the anchor
+#'   (`drug` or `feature`), `feature_type`, `metric`, `p_threshold`,
+#'   `effect_threshold`, `max_features`, `top_n`.
 #' @return A list with `project`, `omics_project` (the source of the feature
 #'   matrix), `data` (top hits), counts and `plots` (volcano PNG).
 #' @export
 dromas_api_batch <- function(con, params) {
-  project <- .dromas_param_chr(params, "project")
-  drug <- .dromas_param_chr(params, "drug")
-  if (is.null(project) || is.null(drug)) {
-    stop("'project' and 'drug' are required", call. = FALSE)
-  }
+  direction <- .dromas_param_chr(params, "direction",
+                                 .dromas_param_chr(params, "mode", "features"))
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
+  feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
+  metric <- .dromas_param_chr(params, "metric", "auc")
+  min_samples <- .dromas_param_num(params, "min_samples", 3L)
+  max_features <- .dromas_param_int(params, "max_features", NULL)
+  censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
 
-  res <- batchFindSignificantFeatures(
-    con,
-    project = project,
-    drug = drug,
-    feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
-    metric = .dromas_param_chr(params, "metric", "auc"),
-    min_samples = .dromas_param_num(params, "min_samples", 3L),
-    p_threshold = p_threshold,
-    effect_threshold = effect_threshold,
-    adjust_method = .dromas_param_chr(params, "adjust_method", "BH"),
-    max_features = .dromas_param_int(params, "max_features", NULL),
-    censor_filter = .dromas_param_chr(params, "censor_filter", "all")
-  )
+  if (identical(direction, "features")) {
+    # `project` is the legacy name for the drug-response dataset.
+    dp <- .dromas_param_chr(params, "drug_project")
+    if (is.null(dp)) dp <- .dromas_param_chr(params, "project")
+    op <- .dromas_param_chr(params, "omic_project")
+    if (is.null(op)) op <- dp
+    drug <- .dromas_param_chr(params, "drug")
+    if (is.null(dp) || is.null(drug)) {
+      stop("'project' and 'drug' are required for a feature screen",
+           call. = FALSE)
+    }
+    res <- batchScreen(
+      con, direction = "features", drug_project = dp, omics_project = op,
+      drug = drug, feature_type = feature_type, metric = metric,
+      min_samples = min_samples, p_threshold = p_threshold,
+      effect_threshold = effect_threshold, max_features = max_features,
+      censor_filter = censor_filter
+    )
+  } else {
+    dp <- .dromas_param_chr(params, "drug_project")
+    op <- .dromas_param_chr(params, "omic_project")
+    feature <- .dromas_param_chr(params, "feature")
+    if (is.null(dp) || is.null(op) || is.null(feature)) {
+      stop("'drug_project', 'omic_project' and 'feature' are required for a drug screen",
+           call. = FALSE)
+    }
+    res <- batchScreen(
+      con, direction = "drugs", drug_project = dp, omics_project = op,
+      feature = feature, feature_type = feature_type, metric = metric,
+      min_samples = min_samples, p_threshold = p_threshold,
+      effect_threshold = effect_threshold, max_features = max_features,
+      censor_filter = censor_filter
+    )
+  }
 
   top_n <- .dromas_param_int(params, "top_n", 500L)
   volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
-                             effect_threshold = effect_threshold)
+                             effect_threshold = effect_threshold,
+                             title = if (identical(direction, "drugs")) {
+                               paste0(res$feature, " across drugs")
+                             } else {
+                               paste0(res$drug, " across features")
+                             })
 
   list(
     status = "ok",
-    project = project,
+    mode = "single",
+    direction = res$direction,
+    project = res$drug_project,
+    drug_project = res$drug_project,
     omics_project = res$omics_project,
-    drug = drug,
+    drug = res$drug,
+    feature = res$feature,
     feature_type = res$feature_type,
     metric = res$metric,
     metric_info = res$metric_info,
@@ -603,7 +638,42 @@ dromas_api_batch <- function(con, params) {
     n_significant = nrow(res$significant),
     data = utils::head(res$data, top_n),
     plots = list(volcano = dromas_to_png_base64(volcano, width = 7,
-                                                height = 5))
+                                               height = 5))
+  )
+}
+
+#' POST /api/batch_advanced handler
+#'
+#' @param con A read-only DROMAS connection.
+#' @param params Decoded JSON body; see [batchScreenAdvanced()].
+#' @return A list with `data` (capped hits), `summary`, `skipped` and a volcano
+#'   PNG of all retained hits.
+#' @export
+dromas_api_batch_advanced <- function(con, params) {
+  p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
+  effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
+  res <- batchScreenAdvanced(con, params)
+  top_n <- .dromas_param_int(params, "top_n", 100L)
+  volcano <- if (nrow(res$data)) {
+    plotMetaVolcano(res$data, p_threshold = p_threshold,
+                    effect_threshold = effect_threshold,
+                    title = "Advanced batch screen")
+  } else NULL
+  list(
+    status = "ok",
+    mode = "advanced",
+    direction = res$direction,
+    feature_type = res$feature_type,
+    metric = res$metric,
+    metric_info = res$metric_info,
+    n_features = nrow(res$data),
+    n_combinations = nrow(res$summary),
+    n_significant = sum(res$summary$n_significant),
+    summary = res$summary,
+    skipped = res$skipped,
+    data = utils::head(res$data, top_n),
+    plots = list(volcano = if (is.null(volcano)) NULL else
+      dromas_to_png_base64(volcano, width = 8, height = 5.5))
   )
 }
 

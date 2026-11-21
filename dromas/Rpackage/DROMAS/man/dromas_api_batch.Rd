@@ -9,8 +9,11 @@ dromas_api_batch(con, params)
 \arguments{
 \item{con}{A read-only DROMAS connection.}
 
-\item{params}{Decoded JSON body with \code{project}, \code{drug}, \code{feature_type},
-\code{metric}, \code{p_threshold}, \code{effect_threshold}, \code{max_features}, \code{top_n}.}
+\item{params}{Decoded JSON body with \code{direction} (\code{"features"} fixes a drug
+and screens omics features; \code{"drugs"} fixes a feature and screens drugs),
+\code{drug_project} (legacy name \code{project}), \code{omic_project}, the anchor
+(\code{drug} or \code{feature}), \code{feature_type}, \code{metric}, \code{p_threshold},
+\code{effect_threshold}, \code{max_features}, \code{top_n}.}
 }
 \value{
 A list with \code{project}, \code{omics_project} (the source of the feature
