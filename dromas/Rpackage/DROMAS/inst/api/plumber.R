@@ -97,6 +97,43 @@ pr <- plumber::pr_get(pr, "/api/projects", function(res) {
   .handle(res, dromas_api_projects(con))
 })
 
+pr <- plumber::pr_get(pr, "/api/drugs",
+                      function(res, project = NULL, metric = "auc", q = NULL,
+                                limit = 100, offset = 0) {
+  .handle(res, dromas_api_drug_catalog(
+    con, project = project, metric = metric, query = q,
+    limit = as.integer(limit), offset = as.integer(offset)
+  ))
+})
+
+pr <- plumber::pr_get(pr, "/api/drug_feature",
+                      function(res, drug, metric = "auc", project = NULL,
+                                tumor_type = "all", data_type = "all") {
+  .handle(res, dromas_api_drug_feature(
+    con, drug, metric = metric,
+    projects = if (is.null(project)) NULL else strsplit(project, ",", fixed = TRUE)[[1]],
+    tumor_type = tumor_type, data_type = data_type
+  ))
+})
+
+pr <- plumber::pr_get(pr, "/api/annotations",
+                      function(res, kind = "samples", project = NULL,
+                                tumor_type = NULL, q = NULL,
+                                limit = 100, offset = 0) {
+  .handle(res, dromas_api_annotations(
+    con, kind = kind, project = project, tumor_type = tumor_type, query = q,
+    limit = as.integer(limit), offset = as.integer(offset)
+  ))
+})
+
+pr <- plumber::pr_get(pr, "/api/table_preview",
+                      function(res, project, data_type, metric = "auc",
+                                limit = 10) {
+  .handle(res, dromas_api_table_preview(
+    con, project, data_type, metric = metric, limit = as.integer(limit)
+  ))
+})
+
 pr <- plumber::pr_get(pr, "/api/coverage", function(res) {
   .handle(res, dromas_api_coverage(con))
 })
