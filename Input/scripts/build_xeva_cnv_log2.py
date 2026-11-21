@@ -80,7 +80,13 @@ def main():
     # 非法值检查：CN 必须为正，否则 log2 无定义
     bad = np.sum(finite <= 0)
     if bad:
-        sys.exit(f"CN 存在 {bad} 个 <= 0 的值，log2 无定义，先处理源数据")
+        # Xeva_cnv 现在已经是 log2(CN/2)：负值与中位数 0 正是二倍体基线的特征。
+        # 再跑一次转换会二次取 log2，把尺度弄坏。
+        print(f"源表 {SRC_TABLE} 有 {bad} 个 <= 0 的值，绝对拷贝数不可能为负。")
+        print("Xeva_cnv 在 2026-11-21 复核后确认已是 log2(CN/2)（中位数 0.0000、"
+              "45.8% 为负），本脚本已过时：再跑会把 log2 ratio 二次取 log2。")
+        print("Xeva_cnv 现在与 CCLE/gCSI/GDSC 的 CNV 同尺度，可直接比较，无需转换。")
+        sys.exit("源表已是对数尺度，不做转换")
     below_floor = np.sum(finite < FLOOR)
     if below_floor:
         print(f"  警告: {below_floor} 个 CN < {FLOOR}，将被截断到 {FLOOR}")

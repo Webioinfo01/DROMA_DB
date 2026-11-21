@@ -115,12 +115,14 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
 - UMPDO3 分子亚型 EC/MSEC/SC/SCC，全为原发灶。
 - HKUPDO/LICOB 为 z-score 不可逆；Tavor/NCI60 为微阵列。如需使用应各自内部
   z-score 后单独作为补充数据集。
-- CNV：Xeva 绝对拷贝数可用 log2(CN/2) 与 CCLE/gCSI log2 ratio 对齐；
-  proteinms 各表再标准化一遍即可对齐。
-  → 已生成 `Xeva_cnv_log2`（19,112 基因 × 190 样本，log2(CN/2)），
-  脚本 `scripts/build_xeva_cnv_log2.py`（`--check` 只读）。源表 `Xeva_cnv` 保留未改动。
-  190 个样本逐样本 CN 中位数落在 1.78–2.13，故 `/2` 为全局二倍体基线、无需逐样本归一化；
-  转换后分位数 p1/p25/p50/p75/p95 = −1.30/−0.23/0.00/0.09/0.68，与 `CCLE_cnv` 同量纲。
+- CNV：proteinms 各表再标准化一遍即可对齐。
+  ⚠️ **2026-11-21 更正**：`Xeva_cnv` 早已是 **log2(CN/2)**（二倍体基线），不是绝对拷贝数。
+  实测：min −5.6439、中位数 0.0000、45.8% 为负、14.8% 落在 ±0.01 内 → 已是 log2 ratio；
+  min 对应的 CN = 2·2^(−5.6439) = 0.04，正是转换前的绝对拷贝数最小值。
+  活库与冻结快照 `dromas/data/snapshots/droma_v1.0.0.sqlite` 数值完全一致，无分叉。
+  因此 `Xeva_cnv_log2` **从未生成**，库内也没有这张表；
+  `scripts/build_xeva_cnv_log2.py` 已过时——它会二次转换，脚本内的 ≤0 守卫会报错退出
+  （不会写坏库）。**Xeva_cnv 现在与 CCLE/gCSI/GDSC 的 CNV 同尺度，可直接比较。**
 
 > 实际进入 `v1/data/<dataset>/finetune_pairs.parquet` 的配对数是交集后的可用值，
 > 见总 README §3.2。
