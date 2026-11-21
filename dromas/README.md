@@ -27,6 +27,8 @@ so nothing is web-only or MCP-only:
 | Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
 | E: one drug x one feature + scatter/forest figures | Pair analysis tab | `analyzeDrugOmicPair()` + `plotCorrelation()` / `createForestPlot()` | `POST /api/pair` | `drug_omic_pair` |
 | F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
+| F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
+| F: screen the anchor across many dataset pairs | Batch screen Advanced tab | `batchScreenAdvanced()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
 
 Conventions shared by all three: drug metrics are `auc` (default) and
@@ -54,10 +56,18 @@ Drug and feature fields search as you type. An empty field names the catalogue
 size instead of showing an arbitrary first page, and a query that fills the
 result cap says how many matches are shown.
 
-Batch screen lists every feature type it can resolve for the chosen drug
-dataset, including matrices borrowed from another project. The result names
-the source when it differs from the response dataset. Datasets with no
-screenable omics are not offered.
+Batch screen offers **Single dataset** (`#batch`) and **Advanced**
+(`#batch_advanced`). Both pick a drug-response dataset and an omics dataset,
+and both switch the screen direction: fix a drug and screen every feature, or
+fix a feature and screen every drug. Single dataset runs one pair; Advanced
+runs every combination of the selected datasets and reports the pairs it had
+to skip.
+
+Single dataset lists every feature type it can resolve for the chosen drug
+dataset, including matrices borrowed from another project. The omics dataset
+with the most matched samples is offered first. The result names the source
+when it differs from the response dataset. Datasets with no screenable omics
+are not offered.
 
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and
@@ -142,7 +152,8 @@ Coverage on the current database: `auc` in 17 projects, `log10_ic50` in 9
 | Group | Function | API | MCP |
 |---|---|---|---|
 | E | `analyzeDrugOmicPair()` | `POST /api/pair` | `drug_omic_pair` |
-| F | `batchFindSignificantFeatures()` | `POST /api/batch` | `batch_screen` |
+| F | `batchFindSignificantFeatures()`, `batchScreen()` | `POST /api/batch` | `batch_screen` |
+| F | `batchScreenAdvanced()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | G | `analyzeClinicalDrugResponse()`, `batchFindClinicalSigResponse()` | `POST /api/clinical` | `clinical_validate` |
 
 Every analysis endpoint returns data plus base64 PNG figures:

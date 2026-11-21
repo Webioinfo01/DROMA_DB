@@ -5,6 +5,20 @@
 # for the opposite direction (one feature against every drug) and for every
 # combination of the selected response and omics datasets.
 
+#' First feature ids of a table
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param table Table name.
+#' @param limit Maximum number of ids.
+#' @return Character vector of feature ids in table order.
+#' @noRd
+.dromas_first_feature_ids <- function(con, table, limit) {
+  if (is.null(limit)) return(NULL)
+  sql <- sprintf("SELECT feature_id FROM %s LIMIT ?",
+                 as.character(DBI::dbQuoteIdentifier(con, table)))
+  as.character(DBI::dbGetQuery(con, sql, params = list(as.integer(limit)))$feature_id)
+}
+
 #' Screen one anchor against every row of the other matrix
 #'
 #' @param con A read-only connection created by [dromas_connect()].
@@ -49,7 +63,9 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     anchor <- dromas_load_drug(con, drug_project, drug, metric = metric,
                                censor_filter = censor_filter,
                                samples = matched$b)
-    screen <- dromas_load_matrix(con, omics_table, samples = matched$a)
+    screen <- dromas_load_matrix(con, omics_table, samples = matched$a,
+                                  features = .dromas_first_feature_ids(
+                                    con, omics_table, max_features))
   } else {
     if (is.null(feature)) {
       stop("'feature' is required for a drug screen", call. = FALSE)
@@ -58,7 +74,9 @@ batchScreen <- function(con, direction = c("features", "drugs"),
                                      samples = matched$a)
     anchor <- as.numeric(anchor_mat[1, ])
     names(anchor) <- colnames(anchor_mat)
-    screen <- dromas_load_matrix(con, drug_table, samples = matched$b)
+    screen <- dromas_load_matrix(con, drug_table, samples = matched$b,
+                                  features = .dromas_first_feature_ids(
+                                    con, drug_table, max_features))
   }
 
   keep <- is.finite(anchor) & !is.na(anchor)
@@ -68,11 +86,6 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     stop("Only ", length(anchor), " complete pairs (min_samples = ",
          min_samples, ")", call. = FALSE)
   }
-  if (!is.null(max_features)) {
-    screen <- screen[seq_len(min(nrow(screen), as.integer(max_features))), ,
-                     drop = FALSE]
-  }
-
   rho <- suppressWarnings(stats::cor(
     t(screen), anchor, method = "spearman", use = "pairwise.complete.obs"
   ))

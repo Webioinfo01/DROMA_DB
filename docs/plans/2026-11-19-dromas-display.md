@@ -254,6 +254,48 @@ comparison 正常。实测有两个独立原因：
 
 ---
 
+## 追加：Batch 双向扫描 + Advanced 多数据集 ✅ 已完成（2026-11-21）
+
+用户要求 Batch 不只「一个药 × 全部特征」，而是能选药或选组学跟另一侧全量比；
+并且像 Single comparison 一样分「挑两个数据集」和「多个数据集」两档。
+
+**Files:**
+- Add: `dromas/Rpackage/DROMAS/R/batch-screen.R`（`batchScreen()`、
+  `batchScreenAdvanced()`）
+- Modify: `dromas/Rpackage/DROMAS/R/api.R`（`dromas_api_batch()` 支持
+  `direction`；新增 `dromas_api_batch_advanced()`）
+- Modify: `dromas/Rpackage/DROMAS/R/db.R`（`dromas_sample_aliases()` 按连接
+  缓存，批量扫描时省掉重复的 0.3 s 查询）
+- Modify: `dromas/Rpackage/DROMAS/inst/api/plumber.R`（新增
+  `POST /api/batch_advanced`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/index.html`、`site.js`、`site.css`
+  （Batch 分 Single dataset / Advanced 两档；方向开关；两个数据集选择器）
+- Modify: `dromas/mcp/server.py`（`batch_screen` 支持 `direction`；
+  新增 `batch_screen_advanced`）
+- Add: `dromas/Rpackage/DROMAS/tests/testthat/test-batch-dir.R`
+
+**设计决策：**
+
+- **方向切换而不是两个表单。** 「固定药物扫特征」和「固定特征扫药物」共用同一
+  套统计（Spearman + BH），差别只在固定哪一侧，所以做成一个下拉开关，而不是
+  两个入口。
+- **Single dataset 也让用户显式选两个数据集。** 原来 Batch 只选药敏数据集，
+  组学矩阵由 `dromas_resolve_omics_table()` 暗中借用。现在组学数据集也是下拉
+  框，默认给出匹配样本最多的那个（NCI60 → CCLE），行为跟旧版一致但可见。
+- **Advanced 复用 cross 的 chip 交互**，跳过项单独列一张可分页表。
+- **别名表按连接缓存。** `dromas_sample_aliases()` 每次调用约 0.3 s，128 个
+  数据集组合就要 40 s；缓存后整轮 1.6 s。`sample_anno` 在连接生命周期内不变，
+  所以按连接缓存是安全的。
+- **`max_features` 下推到 SQL。** 原来先载入整张 1.8 万行的矩阵再截断，
+  现在先取前 N 个 feature_id 再载。
+
+**验收**：`GDSC2` × `GDSC` 固定 TP53 扫药物，得到 759 个药物的排序结果；固定
+Paclitaxel 扫特征得到 750 个基因的排序结果；Advanced 一次跑 33 个数据集组合
+（约 1.6 s），95 个组合因样本不足进跳过表。R 全量测试通过，浏览器 10 项验证
+通过，MCP smoke 10 个工具通过。
+
+---
+
 ## Task 3：尺度口径披露
 
 **Files:**

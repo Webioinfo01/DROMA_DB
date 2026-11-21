@@ -65,6 +65,22 @@ test_that("advanced batch screens every matching dataset pair", {
   expect_gt(nchar(res$plots$volcano), 1000)
 })
 
+test_that("a drug screen accepts the legacy project name", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_batch(con, list(
+    mode = "drugs", project = "GDSC2", omic_project = "GDSC",
+    feature = "TP53", feature_type = "mRNA", metric = "auc",
+    max_features = 50
+  ))
+  expect_identical(res$direction, "drugs")
+  expect_identical(res$drug_project, "GDSC2")
+  expect_identical(res$omics_project, "GDSC")
+  expect_gt(res$n_features, 0L)
+})
+
 test_that("a drug screen needs both datasets and an anchor", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

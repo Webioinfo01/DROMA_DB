@@ -246,6 +246,13 @@ dromas_project_info <- function(con, project = NULL) {
 #'   `alias` (first occurrence wins) and free of empty harmonized values.
 #' @export
 dromas_sample_aliases <- function(con) {
+  # The alias table is derived from `sample_anno`, which does not change while
+  # a connection is open. Reading it costs about 0.3 s, so a screen over many
+  # dataset pairs would pay it once per pair. Cache it per connection.
+  key <- .dromas_connection_key(con)
+  cached <- .dromas_alias_cache[[key]]
+  if (!is.null(cached)) return(cached)
+
   anno <- DBI::dbGetQuery(
     con,
     paste0(
@@ -279,7 +286,21 @@ dromas_sample_aliases <- function(con) {
   out <- out[ok, , drop = FALSE]
   out <- out[!duplicated(out$alias), , drop = FALSE]
   rownames(out) <- NULL
+  .dromas_alias_cache[[key]] <- out
   out
+}
+
+# Cache of alias tables, keyed by connection.
+.dromas_alias_cache <- new.env(parent = emptyenv())
+
+#' A stable key for a database connection
+#'
+#' @param con A read-only connection.
+#' @return A string identifying the connection.
+#' @noRd
+.dromas_connection_key <- function(con) {
+  address <- tryCatch(DBI::dbGetInfo(con)$addr, error = function(e) NULL)
+  if (is.null(address)) "default" else paste0(as.character(address))
 }
 
 #' Match sample columns between two tables

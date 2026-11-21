@@ -41,6 +41,7 @@ async def main() -> None:
             "database_coverage",
             "drug_omic_pair",
             "batch_screen",
+            "batch_screen_advanced",
             "clinical_validate",
         }
         assert expected <= tools, tools
@@ -104,6 +105,38 @@ async def main() -> None:
         assert batch_data["n_features"] <= 300
         assert _count_images(batch) == 1
 
+        drugs = await client.call_tool(
+            "batch_screen",
+            {
+                "project": "GDSC2",
+                "omics_project": "GDSC",
+                "direction": "drugs",
+                "feature": "TP53",
+                "max_features": 100,
+                "top_n": 5,
+            },
+        )
+        drugs_data = _json_block(drugs)
+        assert drugs_data["direction"] == "drugs"
+        assert drugs_data["feature"] == "TP53"
+        assert drugs_data["n_features"] <= 100
+        assert _count_images(drugs) == 1
+
+        advanced = await client.call_tool(
+            "batch_screen_advanced",
+            {
+                "drug_projects": ["CCLE", "GDSC2"],
+                "omic_projects": ["CCLE", "GDSC"],
+                "drug": "Paclitaxel",
+                "max_features": 50,
+                "top_n": 5,
+            },
+        )
+        advanced_data = _json_block(advanced)
+        assert advanced_data["n_combinations"] >= 2
+        assert advanced_data["n_features"] <= 200
+        assert _count_images(advanced) == 1
+
         clinical = await client.call_tool(
             "clinical_validate",
             {
@@ -116,7 +149,7 @@ async def main() -> None:
         assert abs(clinical_data["roc_auc"] - 0.669) < 0.01
         assert _count_images(clinical) == 2
 
-    print("MCP smoke test passed: 9 tools, discovery + pair/batch/clinical with images")
+    print("MCP smoke test passed: 10 tools, discovery + pair/batch/advanced/clinical with images")
 
 
 if __name__ == "__main__":

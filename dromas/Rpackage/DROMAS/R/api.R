@@ -598,7 +598,9 @@ dromas_api_batch <- function(con, params) {
     )
   } else {
     dp <- .dromas_param_chr(params, "drug_project")
+    if (is.null(dp)) dp <- .dromas_param_chr(params, "project")
     op <- .dromas_param_chr(params, "omic_project")
+    if (is.null(op)) op <- dp
     feature <- .dromas_param_chr(params, "feature")
     if (is.null(dp) || is.null(op) || is.null(feature)) {
       stop("'drug_project', 'omic_project' and 'feature' are required for a drug screen",

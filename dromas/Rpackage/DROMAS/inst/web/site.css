@@ -568,8 +568,8 @@ td:first-child { font-weight: 600; }
   font-size: 0.94rem;
 }
 
-.pair-results { scroll-margin-top: 24px; }
-.pair-results .figures {
+.pair-results, .batch-results { scroll-margin-top: 24px; }
+.pair-results .figures, .batch-results .figures {
   grid-template-columns: minmax(0, 1fr);
   max-width: 52rem;
   margin-block: 12px 16px;

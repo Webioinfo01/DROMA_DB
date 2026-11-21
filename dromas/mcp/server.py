@@ -308,7 +308,10 @@ def cross_dataset_pair(
 @mcp.tool
 def batch_screen(
     project: str,
-    drug: str,
+    drug: str | None = None,
+    feature: str | None = None,
+    omics_project: str | None = None,
+    direction: str = "features",
     feature_type: str = "mRNA",
     metric: str = "auc",
     p_threshold: float = 0.05,
@@ -316,16 +319,22 @@ def batch_screen(
     max_features: int | None = None,
     top_n: int = 50,
 ) -> list[TextContent | ImageContent]:
-    """Screen every feature of one project against one drug (F-group analysis).
+    """Screen one anchor against every item of the other side (F-group analysis).
 
-    Computes one Spearman correlation per feature, BH-adjusts p-values and
-    returns the top hits plus a volcano plot. When the response dataset has no
-    matrix of its own, the feature matrix can come from another project;
-    `omics_project` reports the source.
+    `direction="features"` fixes a drug and screens every molecular feature of
+    the omics matrix. `direction="drugs"` fixes a feature and screens every
+    drug of the response dataset. One Spearman correlation is computed per
+    screened item, p-values are BH-adjusted, and the top hits plus a volcano
+    plot are returned. When the response dataset has no matrix of its own, the
+    feature matrix can come from another project; `omics_project` reports the
+    source.
 
     Args:
-        project: project name.
-        drug: drug name.
+        project: drug-response project name.
+        drug: drug name; required when direction is "features".
+        feature: feature id; required when direction is "drugs".
+        omics_project: omics project; defaults to `project`.
+        direction: "features" (default) or "drugs".
         feature_type: omics layer, default "mRNA".
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
@@ -335,24 +344,100 @@ def batch_screen(
     """
     payload: dict[str, Any] = {
         "project": project,
-        "drug": drug,
+        "direction": direction,
         "feature_type": feature_type,
         "metric": metric,
         "p_threshold": p_threshold,
         "effect_threshold": effect_threshold,
         "top_n": top_n,
     }
+    if direction == "features":
+        payload["drug"] = drug
+    else:
+        payload["feature"] = feature
+    if omics_project is not None:
+        payload["omic_project"] = omics_project
     if max_features is not None:
         payload["max_features"] = max_features
     data = _post("/api/batch", payload)
     summary = {
         "project": data["project"],
         "omics_project": data.get("omics_project", project),
-        "drug": data["drug"],
+        "direction": data.get("direction", direction),
+        "drug": data.get("drug"),
+        "feature": data.get("feature"),
         "metric": data["metric"],
         "metric_note": _metric_blurb(metric),
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "top_hits": data["data"],
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    png = (data.get("plots") or {}).get("volcano")
+    if png:
+        blocks.append(_image(png))
+    return blocks
+
+
+@mcp.tool
+def batch_screen_advanced(
+    drug_projects: list[str],
+    omic_projects: list[str],
+    drug: str | None = None,
+    feature: str | None = None,
+    direction: str = "features",
+    feature_type: str = "mRNA",
+    metric: str = "auc",
+    p_threshold: float = 0.05,
+    effect_threshold: float = 0.0,
+    max_features: int | None = None,
+    top_n: int = 50,
+) -> list[TextContent | ImageContent]:
+    """Screen one anchor across every combination of the selected datasets.
+
+    Each drug-response dataset is screened against each omics dataset with the
+    same statistics as `batch_screen`. Combinations without enough matched
+    samples are reported instead of aborting the run.
+
+    Args:
+        drug_projects: drug-response project names.
+        omic_projects: omics project names.
+        drug: drug name; required when direction is "features".
+        feature: feature id; required when direction is "drugs".
+        direction: "features" (default) or "drugs".
+        feature_type: omics layer, default "mRNA".
+        metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
+        p_threshold: nominal p cutoff used to flag hits and draw the volcano.
+        effect_threshold: minimum |effect size| for a hit.
+        max_features: optional cap per dataset pair, for a quick exploratory run.
+        top_n: number of top rows to include in the textual summary.
+    """
+    payload: dict[str, Any] = {
+        "drug_projects": list(drug_projects),
+        "omic_projects": list(omic_projects),
+        "direction": direction,
+        "feature_type": feature_type,
+        "metric": metric,
+        "p_threshold": p_threshold,
+        "effect_threshold": effect_threshold,
+        "top_n": top_n,
+    }
+    if direction == "features":
+        payload["drug"] = drug
+    else:
+        payload["feature"] = feature
+    if max_features is not None:
+        payload["max_features"] = max_features
+    data = _post("/api/batch_advanced", payload)
+    summary = {
+        "direction": data.get("direction", direction),
+        "metric": data["metric"],
+        "metric_note": _metric_blurb(metric),
+        "n_combinations": data["n_combinations"],
+        "n_features": data["n_features"],
+        "n_significant": data["n_significant"],
+        "datasets": data.get("summary", []),
+        "skipped": data.get("skipped", []),
         "top_hits": data["data"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
