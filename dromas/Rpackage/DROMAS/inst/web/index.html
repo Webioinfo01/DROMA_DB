@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="site.css?v=analysis-forms">
   <script src="suggestions.js" defer></script>
-  <script src="site.js" defer></script>
+  <script src="site.js?v=analysis-forms" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -82,24 +82,27 @@
       <div id="browse-result"></div>
     </section>
 
-    <section class="wrap page" data-page="analysis" aria-labelledby="analysis-title" hidden>
-      <header class="page-heading">
+    <section class="wrap page analysis-page" data-page="analysis" aria-labelledby="analysis-title" hidden>
+      <header class="analysis-heading">
         <h1 id="analysis-title" tabindex="-1">Analysis</h1>
-        <p class="intro">Study drug response in preclinical models and clinical cohorts.</p>
+        <nav class="tool-nav" aria-label="Analysis workflows">
+          <a href="#analysis" data-tool-link="pair" aria-current="page">Pair analysis</a>
+          <a href="#batch" data-tool-link="batch">Batch screen</a>
+          <a href="#clinical" data-tool-link="clinical">Clinical validation</a>
+        </nav>
       </header>
-      <nav class="tool-nav" aria-label="Analysis workflows">
-        <a href="#analysis" data-tool-link="pair" aria-current="page">Pair analysis</a>
-        <a href="#batch" data-tool-link="batch">Batch screen</a>
-        <a href="#clinical" data-tool-link="clinical">Clinical validation</a>
-      </nav>
 
-      <section data-tool-panel="pair" aria-labelledby="pair-title">
-        <form class="tool-form" id="pair-form">
+      <section data-tool-panel="pair" aria-label="Pair analysis">
+        <nav class="pair-modes" aria-label="Pair analysis mode">
+          <a href="#pair" data-pair-mode-link="single" aria-current="page">Single comparison</a>
+          <a href="#cross" data-pair-mode-link="cross">Advanced</a>
+        </nav>
+        <form class="tool-form" id="pair-form" data-pair-mode-panel="single">
           <h2 id="pair-title" tabindex="-1">Drug and feature association</h2>
           <p class="hint">Measure the Spearman correlation between drug response and a molecular feature.</p>
           <div class="form-groups">
             <div class="form-group" role="group" aria-labelledby="pair-group-drug">
-              <h3 class="group-title" id="pair-group-drug">Drug</h3>
+              <h3 class="group-title" id="pair-group-drug">Drug response</h3>
               <div class="group-field">
                 <label for="pair-project">Drug response dataset</label>
                 <select id="pair-project" required><option value="">Loading datasets&hellip;</option></select>
@@ -108,7 +111,7 @@
                 <label for="pair-metric">Drug sensitivity metric</label>
                 <select id="pair-metric" required><option value="">Loading&hellip;</option></select>
               </div>
-              <div class="group-field">
+              <div class="group-field full-field">
                 <label for="pair-drug">Drug</label>
                 <div class="suggest-field"><input id="pair-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
               </div>
@@ -123,22 +126,22 @@
                 <label for="pair-ftype">Feature type</label>
                 <select id="pair-ftype" required><option value="">Loading&hellip;</option></select>
               </div>
-              <div class="group-field">
+              <div class="group-field full-field">
                 <label for="pair-feature">Feature</label>
                 <div class="suggest-field"><input id="pair-feature" value="CACNA1H" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
               </div>
             </div>
-            <div class="form-group" role="group" aria-labelledby="pair-group-filters">
+            <div class="form-group form-filters" role="group" aria-labelledby="pair-group-filters">
               <h3 class="group-title" id="pair-group-filters">Filters</h3>
-              <div class="group-field">
-                <label for="pair-tumor">Tumor type</label>
-                <select id="pair-tumor"><option value="all">All tumor types</option></select>
-              </div>
               <div class="group-field">
                 <label for="pair-model">Model type</label>
                 <select id="pair-model"><option value="all">All model types</option></select>
               </div>
-              <p class="group-note">Model type narrows the datasets on offer; tumor type filters the samples of the drug response dataset.</p>
+              <div class="group-field">
+                <label for="pair-tumor">Tumor type</label>
+                <select id="pair-tumor"><option value="all">All tumor types</option></select>
+              </div>
+              <p class="group-note">Model type narrows the dataset choices. Tumor type filters matched samples.</p>
             </div>
           </div>
           <div class="form-actions">
@@ -146,27 +149,52 @@
             <p class="status" id="pair-status" role="status"></p>
           </div>
         </form>
-        <div class="results" id="pair-result"></div>
+        <div class="results pair-results" id="pair-result" data-pair-mode-panel="single"></div>
 
-        <form class="tool-form advanced" id="cross-form" hidden>
-          <h2 id="cross-title" tabindex="-1">Advanced: cross-dataset combinations</h2>
-          <p class="hint">Test the drug and feature above across the selected datasets.</p>
-          <div class="chip-row">
-            <div class="chip-group" role="group" aria-labelledby="cross-drug-label">
-              <span class="chip-label" id="cross-drug-label">Drug datasets</span>
-              <div class="chips" id="cross-drug-chips"></div>
+        <form class="tool-form" id="cross-form" data-pair-mode-panel="cross" hidden>
+          <h2 id="cross-title" tabindex="-1">Cross-dataset comparisons</h2>
+          <p class="hint">Test one drug and one molecular feature across your selected datasets.</p>
+          <div class="cross-query">
+            <div>
+              <label for="cross-drug">Drug</label>
+              <div class="suggest-field"><input id="cross-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
             </div>
-            <div class="chip-group" role="group" aria-labelledby="cross-omic-label">
-              <span class="chip-label" id="cross-omic-label">Omics datasets</span>
-              <div class="chips" id="cross-omic-chips"></div>
+            <div>
+              <label for="cross-feature">Feature</label>
+              <div class="suggest-field"><input id="cross-feature" value="CACNA1H" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
             </div>
           </div>
+          <div class="cross-filters">
+            <div><label for="cross-metric">Drug sensitivity metric</label><select id="cross-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
+            <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
+          </div>
+          <details class="disclosure cross-datasets">
+            <summary><span>Dataset selection</span><span class="disclosure-count" id="cross-dataset-count">Loading&hellip;</span></summary>
+            <div class="chip-row">
+              <div class="chip-group" role="group" aria-labelledby="cross-drug-label">
+                <div class="chip-heading">
+                  <span class="chip-label" id="cross-drug-label">Drug response datasets</span>
+                  <button class="text-button" id="cross-drug-toggle" type="button" disabled>Clear all</button>
+                </div>
+                <div class="chips" id="cross-drug-chips"></div>
+              </div>
+              <div class="chip-group" role="group" aria-labelledby="cross-omic-label">
+                <div class="chip-heading">
+                  <span class="chip-label" id="cross-omic-label">Omics datasets</span>
+                  <button class="text-button" id="cross-omic-toggle" type="button" disabled>Clear all</button>
+                </div>
+                <div class="chips" id="cross-omic-chips"></div>
+              </div>
+            </div>
+          </details>
           <div class="form-actions">
-            <button class="button primary" id="cross-run" type="submit" disabled>Run combinations <span aria-hidden="true">&rarr;</span></button>
-            <p class="status" id="cross-status" role="status"></p>
+            <button class="button primary" id="cross-run" type="submit" disabled>Run comparisons <span aria-hidden="true">&rarr;</span></button>
+            <p class="status" id="cross-status" role="status">Loading compatible datasets&hellip;</p>
           </div>
         </form>
-        <div class="results" id="cross-result"></div>
+        <div class="results pair-results" id="cross-result" data-pair-mode-panel="cross" hidden></div>
       </section>
 
       <section data-tool-panel="batch" aria-labelledby="batch-title" hidden>
@@ -175,7 +203,7 @@
           <p class="hint">Test each molecular feature against one drug and report adjusted q-values.</p>
           <div class="form-groups">
             <div class="form-group" role="group" aria-labelledby="batch-group-drug">
-              <h3 class="group-title" id="batch-group-drug">Drug</h3>
+              <h3 class="group-title" id="batch-group-drug">Drug response</h3>
               <div class="group-field">
                 <label for="batch-project">Drug response dataset</label>
                 <select id="batch-project" required><option value="">Loading datasets&hellip;</option></select>
@@ -184,20 +212,21 @@
                 <label for="batch-metric">Drug sensitivity metric</label>
                 <select id="batch-metric" required><option value="">Loading&hellip;</option></select>
               </div>
-              <div class="group-field">
+              <div class="group-field full-field">
                 <label for="batch-drug">Drug</label>
                 <div class="suggest-field"><input id="batch-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
               </div>
             </div>
-            <div class="form-group" role="group" aria-labelledby="batch-group-omics">
-              <h3 class="group-title" id="batch-group-omics">Omics</h3>
+            <div class="form-group" role="group" aria-labelledby="batch-group-screen">
+              <h3 class="group-title" id="batch-group-screen">Screen settings</h3>
               <div class="group-field">
                 <label for="batch-ftype">Feature type</label>
                 <select id="batch-ftype" required><option value="">Loading&hellip;</option></select>
               </div>
-            </div>
-            <div class="form-group" role="group" aria-labelledby="batch-group-screen">
-              <h3 class="group-title" id="batch-group-screen">Screen</h3>
+              <div class="group-field">
+                <label for="batch-max">Feature limit <span class="optional">Optional</span></label>
+                <input id="batch-max" type="number" min="1" placeholder="All features">
+              </div>
               <div class="group-field">
                 <label for="batch-p">Maximum p-value</label>
                 <input id="batch-p" type="number" value="0.05" step="any" min="0" max="1" required>
@@ -205,10 +234,6 @@
               <div class="group-field">
                 <label for="batch-effect">Minimum absolute effect</label>
                 <input id="batch-effect" type="number" value="0.2" step="any" min="0" max="1" required>
-              </div>
-              <div class="group-field">
-                <label for="batch-max">Feature limit <span class="optional">Optional</span></label>
-                <input id="batch-max" type="number" min="1" placeholder="All features">
               </div>
             </div>
           </div>
@@ -226,14 +251,11 @@
           <p class="hint">Compare gene expression in responders and non-responders and assess discrimination with ROC AUC.</p>
           <div class="form-groups">
             <div class="form-group" role="group" aria-labelledby="clin-group-drug">
-              <h3 class="group-title" id="clin-group-drug">Drug</h3>
+              <h3 class="group-title" id="clin-group-drug">Treatment and cohort</h3>
               <div class="group-field">
                 <label for="clin-drug">Drug</label>
                 <div class="suggest-field"><input id="clin-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
               </div>
-            </div>
-            <div class="form-group" role="group" aria-labelledby="clin-group-cohort">
-              <h3 class="group-title" id="clin-group-cohort">Cohort</h3>
               <div class="group-field">
                 <label for="clin-tumor">Tumor type</label>
                 <select id="clin-tumor"><option value="all">All tumor types</option></select>

@@ -196,12 +196,16 @@ async function loadProjects() {
   refreshBatchDrug();
 }
 
-// Model-type facet: the kinds of model that actually carry drug response.
 function syncModelOptions() {
-  const types = Array.from(new Set(
-    projects.filter(project => project.analyzable).map(project => project.dataset_type)
-  )).sort();
-  fillSelect(el("pair-model"), ["all", ...types], el("pair-model").value, modelLabel);
+  const types = new Set();
+  for (const pair of compatiblePairs) {
+    const type = datasetTypeOf(pair.drug_project);
+    if (type && datasetTypeOf(pair.omic_project) === type) types.add(type);
+  }
+  const options = ["all", ...Array.from(types).sort()];
+  for (const select of [modelSelect, crossModel]) {
+    fillSelect(select, options, select.value, modelLabel);
+  }
 }
 
 let compatiblePairs = [];
@@ -232,10 +236,7 @@ function datasetTypeOf(name) {
   return projects.find(project => project.project_name === name)?.dataset_type;
 }
 
-// The model-type facet narrows both dataset pickers to one kind of model
-// (cell line, organoid, xenograft, patient-derived culture).
-function visiblePairs() {
-  const type = modelSelect.value;
+function pairsForModel(type) {
   if (!type || type === "all") return compatiblePairs;
   return compatiblePairs.filter(pair =>
     datasetTypeOf(pair.drug_project) === type &&
@@ -246,7 +247,7 @@ function syncPairFields(featureTypeChanged = false) {
   const previousType = activePair?.feature_type;
   const pinnedOmic = omicSelect.value;
   const matchesPin = pair => !pinnedOmic || pair.omic_project === pinnedOmic;
-  const pairs = visiblePairs();
+  const pairs = pairsForModel(modelSelect.value);
   const drugChoices = pairChoices(pairs.filter(matchesPin), "drug_project");
   fillSelect(projectSelect, drugChoices, projectSelect.value || "CCLE");
 
@@ -267,9 +268,8 @@ function syncPairFields(featureTypeChanged = false) {
     fillSelect(tumorSelect, ["all"], "all", tumorLabel);
     closePairDrug();
     closePairFeature();
-    syncCrossChips();
+    checkPairSelection();
     setStatus("pair-status", "No drug and omics datasets match this selection.");
-    checkPairSelection({ clearUnavailable: true });
     return;
   }
   fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pinnedOmic,
@@ -282,7 +282,6 @@ function syncPairFields(featureTypeChanged = false) {
   }
   closePairDrug();
   closePairFeature();
-  syncCrossChips();
   checkPairSelection({ clearUnavailable: true });
 }
 
@@ -291,7 +290,6 @@ function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
   pairCheck?.abort();
   pairSelection = null;
   pairAnalysis.reset();
-  crossAnalysis.reset();
   if (!activePair) return;
   const { drug_project, omic_project, metric, feature_type } = activePair;
   const drug = pairDrug.value.trim();
@@ -316,7 +314,6 @@ function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
       if (selection.feature || clearUnavailable) pairFeature.value = selection.feature ?? "";
       setStatus("pair-status", pairSelectionMessage(selection));
       pairAnalysis.refresh();
-      crossAnalysis.refresh();
     } catch (error) {
       if (!controller.signal.aborted) setStatus("pair-status", `Could not check selections. ${error.message}`, true);
     }
@@ -341,10 +338,7 @@ projectSelect.addEventListener("change", () => syncPairFields());
 omicSelect.addEventListener("change", () => syncPairFields());
 metricSelect.addEventListener("change", () => syncPairFields());
 typeSelect.addEventListener("change", () => syncPairFields(true));
-tumorSelect.addEventListener("change", () => {
-  syncCrossChips();
-  checkPairSelection();
-});
+tumorSelect.addEventListener("change", () => checkPairSelection());
 modelSelect.addEventListener("change", () => {
   omicSelect.value = "";
   syncPairFields();
@@ -359,101 +353,268 @@ for (const [key, input] of [["drug", pairDrug], ["feature", pairFeature]]) {
 async function loadPairFields() {
   const data = await api("/api/pair_sides");
   compatiblePairs = data.compatible_pairs;
-  if (compatiblePairs.length) syncPairFields();
-  else {
+  syncModelOptions();
+  if (compatiblePairs.length) {
+    if (!el("pair-form").closest("[hidden]")) syncPairFields();
+    syncCrossFields();
+  } else {
     projectSelect.replaceChildren(new Option("No compatible datasets", ""));
-    setStatus("pair-status", "No drug and omics datasets share enough samples.");
+    const message = "No drug and omics datasets share enough samples.";
+    setStatus("pair-status", message);
+    setStatus("cross-status", message);
+    el("cross-dataset-count").textContent = "Unavailable";
   }
 }
 
+const crossDrug = el("cross-drug");
+const crossFeature = el("cross-feature");
+const crossMetric = el("cross-metric");
+const crossType = el("cross-ftype");
+const crossTumor = el("cross-tumor");
+const crossModel = el("cross-model");
+const crossSides = ["drug", "omic"];
 const crossState = {
-  drug: null,
-  omic: null,
+  drug: new Set(),
+  omic: new Set(),
   available: []
 };
 
-function selectedCrossPairs() {
-  return crossState.available.filter(pair =>
-    crossState.drug.has(pair.drug_project) && crossState.omic.has(pair.omic_project));
+async function searchCrossFeatures(side, query, signal) {
+  const type = side === "drug" ? "drug" : crossType.value;
+  const values = await Promise.all(Array.from(crossState[side], project =>
+    searchFeatures(project, type, crossMetric.value, query, signal)));
+  const term = query.toLowerCase();
+  const rank = value => {
+    if (value === query) return 0;
+    const lower = value.toLowerCase();
+    if (lower === term) return 1;
+    return lower.startsWith(term) ? 2 : 3;
+  };
+  return [...new Set(values.flat())]
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+    .slice(0, suggestionLimit);
 }
 
-function renderChips(container, values, state) {
-  container.replaceChildren(...values.map(name => {
+const closeCrossDrug = wireSuggestions(crossDrug, (query, signal) => searchCrossFeatures("drug", query, signal));
+const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) => searchCrossFeatures("omic", query, signal));
+
+function countCompatibleCrossPairs() {
+  return crossState.available.filter(pair =>
+    crossState.drug.has(pair.drug_project) && crossState.omic.has(pair.omic_project)).length;
+}
+
+function refreshCrossSelection() {
+  crossAnalysis.reset();
+  const total = crossState.drug.size * crossState.omic.size;
+  const matched = countCompatibleCrossPairs();
+  let message = "Select at least one dataset on each side.";
+  if (total) {
+    message = matched
+      ? `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.`
+      : "The selected datasets do not share enough samples.";
+  }
+  setStatus("cross-status", message);
+}
+
+function refreshCrossDatasets() {
+  closeCrossDrug();
+  closeCrossFeature();
+  for (const side of crossSides) {
+    const toggle = el(`cross-${side}-toggle`);
+    const count = pairChoices(crossState.available, `${side}_project`).length;
+    toggle.disabled = !count;
+    toggle.textContent = crossState[side].size === count ? "Clear all" : "Select all";
+  }
+  el("cross-dataset-count").textContent = `${fmt(crossState.drug.size)} drug · ${fmt(crossState.omic.size)} omics`;
+  refreshCrossSelection();
+}
+
+function renderCrossChips(side) {
+  const values = pairChoices(crossState.available, `${side}_project`);
+  const state = crossState[side];
+  el(`cross-${side}-chips`).replaceChildren(...values.map(name => {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "chip";
+    chip.setAttribute("aria-label", name);
     chip.setAttribute("aria-pressed", String(state.has(name)));
-    chip.dataset.value = name;
     chip.textContent = name;
     chip.addEventListener("click", () => {
       if (state.has(name)) state.delete(name);
       else state.add(name);
       chip.setAttribute("aria-pressed", String(state.has(name)));
-      crossAnalysis.reset();
-      const n = selectedCrossPairs().length;
-      setStatus("cross-status", `${fmt(n)} compatible ${n === 1 ? "combination" : "combinations"} selected.`);
+      refreshCrossDatasets();
     });
     return chip;
   }));
 }
 
-function syncCrossChips() {
-  const available = visiblePairs().filter(pair => pair.metric === metricSelect.value &&
-    pair.feature_type === typeSelect.value && (tumorSelect.value === "all" ||
-      pair.tumor_types.includes(tumorSelect.value)));
-  for (const side of ["drug", "omic"]) {
+function syncCrossChips(pairs) {
+  const previousPairs = crossState.available;
+  crossState.available = pairs.filter(pair => crossTumor.value === "all" ||
+    pair.tumor_types.includes(crossTumor.value));
+  for (const side of crossSides) {
     const key = `${side}_project`;
-    const names = pairChoices(available, key);
+    const names = pairChoices(crossState.available, key);
     const previous = crossState[side];
-    const allSelected = !previous || pairChoices(crossState.available, key).every(name => previous.has(name));
-    const stillSelected = names.filter(name => previous?.has(name));
-    crossState[side] = new Set(allSelected || (previous?.size && !stillSelected.length) ? names : stillSelected);
-    renderChips(el(`cross-${side}-chips`), names, crossState[side]);
+    const allSelected = pairChoices(previousPairs, key).every(name => previous.has(name));
+    const stillSelected = names.filter(name => previous.has(name));
+    crossState[side] = new Set(allSelected || (previous.size && !stillSelected.length) ? names : stillSelected);
+    renderCrossChips(side);
   }
-  crossState.available = available;
-  el("cross-form").hidden = !available.length;
+  refreshCrossDatasets();
 }
 
-const crossAnalysis = wireAnalysis("cross", "Pairing dataset combinations…", async signal => {
-  const selected = selectedCrossPairs();
+function syncCrossFields() {
+  const previousType = crossType.value;
+  const pairs = pairsForModel(crossModel.value);
+  fillSelect(crossMetric, pairChoices(pairs, "metric"), crossMetric.value || "auc", metricLabel);
+  const withMetric = pairs.filter(pair => pair.metric === crossMetric.value);
+  fillSelect(crossType, pairChoices(withMetric, "feature_type"), previousType || "mRNA", featureLabel);
+  if (previousType && previousType !== crossType.value) crossFeature.value = "";
+  const eligible = withMetric.filter(pair => pair.feature_type === crossType.value);
+  const tumors = new Set(eligible.flatMap(pair => pair.tumor_types));
+  fillSelect(crossTumor, ["all", ...Array.from(tumors).sort()], crossTumor.value, tumorLabel);
+  syncCrossChips(eligible);
+}
+
+crossMetric.addEventListener("change", syncCrossFields);
+crossModel.addEventListener("change", syncCrossFields);
+crossType.addEventListener("change", () => {
+  crossFeature.value = "";
+  syncCrossFields();
+});
+crossTumor.addEventListener("change", syncCrossFields);
+for (const input of [crossDrug, crossFeature]) {
+  input.addEventListener("input", refreshCrossSelection);
+  input.addEventListener("change", refreshCrossSelection);
+}
+for (const side of crossSides) {
+  el(`cross-${side}-toggle`).addEventListener("click", () => {
+    const names = pairChoices(crossState.available, `${side}_project`);
+    crossState[side] = new Set(crossState[side].size === names.length ? [] : names);
+    renderCrossChips(side);
+    refreshCrossDatasets();
+  });
+}
+
+function pagedDetails(rows, columns, label) {
+  const pageSize = 8;
+  const details = document.createElement("details");
+  details.className = "disclosure result-details";
+  details.innerHTML = `<summary><span>${esc(label)}</span><span class="disclosure-count">${fmt(rows.length)}</span></summary>
+    <div class="result-details-body">
+      <div class="result-table"></div>
+      <div class="table-pagination"${rows.length <= pageSize ? " hidden" : ""}>
+        <p class="status" role="status"></p>
+        <div class="page-buttons">
+          <button class="button secondary" type="button">Previous</button>
+          <button class="button secondary" type="button">Next</button>
+        </div>
+      </div>
+    </div>`;
+  const [previous, next] = details.querySelectorAll("button");
+  const pageCount = details.querySelector(".status");
+  const tableView = details.querySelector(".result-table");
+  let offset = 0;
+  function showPage() {
+    const end = Math.min(offset + pageSize, rows.length);
+    tableView.innerHTML = table(rows.slice(offset, end), columns, label, "");
+    pageCount.textContent = `${fmt(offset + 1)}–${fmt(end)} of ${fmt(rows.length)}`;
+    previous.disabled = offset === 0;
+    next.disabled = end === rows.length;
+  }
+  for (const [button, step, other] of [[previous, -1, next], [next, 1, previous]]) {
+    button.addEventListener("click", () => {
+      offset += step * pageSize;
+      showPage();
+      if (button.disabled) other.focus({ preventScroll: true });
+    });
+  }
+  showPage();
+  return details;
+}
+
+function showCrossPlots(result, plots) {
+  const charts = [
+    ["forest", "Effect sizes", "Combination effects and pooled estimate"],
+    ["grid", "Scatterplots", "Drug response and omics measurements by dataset combination"]
+  ].filter(([key]) => plots?.[key]);
+  if (!charts.length) return;
+
+  const viewer = document.createElement("div");
+  viewer.className = "cross-plots";
+  const controls = charts.length > 1 ? `<div class="plot-switch" role="group" aria-label="Result plots">
+    ${charts.map(([key, label], index) => `<button type="button" aria-controls="cross-plot-${key}" aria-pressed="${index === 0}">${label}</button>`).join("")}
+  </div>` : "";
+  viewer.innerHTML = controls + charts.map(([key, , caption], index) => `
+    <div id="cross-plot-${key}" class="cross-chart"${index ? " hidden" : ""}>
+      ${figures({ [key]: plots[key] }, { [key]: caption })}
+    </div>`).join("");
+  const buttons = viewer.querySelectorAll("button");
+  const panels = viewer.querySelectorAll(".cross-chart");
+  viewer.querySelectorAll("figure").forEach(figure => { figure.tabIndex = 0; });
+  buttons.forEach((button, index) => {
+    button.addEventListener("click", () => {
+      buttons.forEach((control, i) => control.setAttribute("aria-pressed", String(i === index)));
+      panels.forEach((panel, i) => { panel.hidden = i !== index; });
+    });
+  });
+  result.append(viewer);
+}
+
+const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signal => {
+  const drugQuery = crossDrug.value.trim();
+  const featureQuery = crossFeature.value.trim();
+  const [drugs, features] = await Promise.all([
+    searchCrossFeatures("drug", drugQuery, signal),
+    searchCrossFeatures("omic", featureQuery, signal)
+  ]);
+  const drug = drugs.find(value => value.toLowerCase() === drugQuery.toLowerCase());
+  const feature = features.find(value => value.toLowerCase() === featureQuery.toLowerCase());
+  if (!drug) throw new Error("Choose a drug available in the selected drug response datasets.");
+  if (!feature) throw new Error("Choose a feature available in the selected omics datasets.");
+  signal.throwIfAborted();
+  crossDrug.value = drug;
+  crossFeature.value = feature;
   const data = await post("/api/cross", {
-    drug_projects: pairChoices(selected, "drug_project"),
-    omic_projects: pairChoices(selected, "omic_project"),
-    drug: pairSelection.drug,
-    feature: pairSelection.feature,
-    feature_type: typeSelect.value,
-    metric: metricSelect.value,
-    tumor_type: tumorSelect.value
+    drug_projects: [...crossState.drug],
+    omic_projects: [...crossState.omic],
+    drug,
+    feature,
+    feature_type: crossType.value,
+    metric: crossMetric.value,
+    tumor_type: crossTumor.value
   }, signal);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
   const pooled = meta?.n_datasets > 1
-    ? `<p class="note"><strong>Pooled effect</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}, ${esc(fmt(meta.n_datasets))} combinations).</p>`
+    ? ` <span>Pooled ρ ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))})</span>`
     : "";
-  const skipped = data.skipped?.length
-    ? `<p class="note"><strong>Skipped combinations</strong></p>` + table(data.skipped, [
-      { key: "drug_project", label: "Drug dataset" },
-      { key: "omic_project", label: "Omics dataset" },
-      { key: "n_matched", label: "Matched samples" },
-      { key: "reason", label: "Reason" }
-    ], "Skipped combinations", "")
-    : "";
+  const rows = data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) }));
+  const skipped = data.skipped || [];
   return {
-    status: data.n_combinations
-      ? `${fmt(data.n_combinations)} ${data.n_combinations === 1 ? "combination" : "combinations"} analyzed.`
-      : "No selected combination had enough usable data.",
-    content: table(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })), [
-      { key: "study", label: "Drug × omics" },
-      { key: "dataset_type", label: "Model type" },
-      { key: "effect", label: "Spearman rho", digits: 4 },
-      { key: "p", label: "p-value" },
-      { key: "n", label: "Samples" }
-    ], "Cross-dataset results", "No combination had enough matched samples.") + pooled + skipped +
-    figures(data.plots, {
-      grid: "Drug × omics dataset combinations (shared axes)",
-      forest: "Combination effects and pooled estimate"
-    })
+    status: "",
+    content: `<p class="result-query">${esc(drug)} × ${esc(feature)} <span>${esc(metricLabel(data.metric))}</span></p>
+      <p class="result-counts"><span>${fmt(rows.length)} analyzed · ${fmt(skipped.length)} skipped</span>${pooled}</p>` +
+      (rows.length ? "" : `<p class="note">No selected combination had enough usable data. See skip reasons below.</p>`),
+    mount(result) {
+      showCrossPlots(result, data.plots);
+      if (rows.length) result.append(pagedDetails(rows, [
+        { key: "study", label: "Drug × omics" },
+        { key: "dataset_type", label: "Model type" },
+        { key: "effect", label: "Spearman rho", digits: 4 },
+        { key: "p", label: "p-value" },
+        { key: "n", label: "Samples" }
+      ], "Combination results"));
+      if (skipped.length) result.append(pagedDetails(skipped, [
+        { key: "drug_project", label: "Drug dataset" },
+        { key: "omic_project", label: "Omics dataset" },
+        { key: "n_matched", label: "Matched samples" },
+        { key: "reason", label: "Reason" }
+      ], "Skipped combinations"));
+    }
   };
-}, () => Boolean(pairSelection?.drug && pairSelection.feature && selectedCrossPairs().length));
+}, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()), true);
 
 wireSuggestions(el("clin-drug"), async query => {
   const drugs = await loadClinicalOptions();
@@ -474,7 +635,7 @@ el("clin-drug").addEventListener("input", closeClinicalGene);
 el("clin-drug").addEventListener("change", closeClinicalGene);
 el("clin-tumor").addEventListener("change", closeClinicalGene);
 
-function wireAnalysis(id, progress, analyze, ready = () => true) {
+function wireAnalysis(id, progress, analyze, ready = () => true, revealResults = false) {
   const button = el(`${id}-run`);
   const result = el(`${id}-result`);
   let request;
@@ -488,10 +649,19 @@ function wireAnalysis(id, progress, analyze, ready = () => true) {
     result.replaceChildren();
     setStatus(`${id}-status`, progress);
     try {
-      const { status, content } = await analyze(controller.signal);
+      const { status, content, mount } = await analyze(controller.signal);
       if (controller.signal.aborted) return;
-      result.innerHTML = `<h3>Results</h3>${content}`;
+      result.innerHTML = `<h3 tabindex="-1">Results</h3>${content}`;
+      mount?.(result);
       setStatus(`${id}-status`, status);
+      if (revealResults) {
+        const plot = result.querySelector("img");
+        if (plot) await plot.decode().catch(() => {});
+        if (!controller.signal.aborted && !result.closest("[hidden]")) {
+          result.querySelector("h3").focus({ preventScroll: true });
+          result.scrollIntoView({ block: "start" });
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) setStatus(`${id}-status`, error.message, true);
     } finally {
@@ -529,17 +699,17 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
     : "";
   return {
     status: data.metric_info?.description || metricLabel(data.metric),
-    content: table(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })), [
+    content: figures(data.plots, { scatter: "Feature values and drug response", forest: "Dataset effects and pooled estimate" }) +
+    table(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })), [
       { key: "study", label: "Drug dataset" },
       { key: "omics_project", label: "Omics dataset" },
       { key: "dataset_type", label: "Model type" },
       { key: "effect", label: "Spearman rho", digits: 4 },
       { key: "p", label: "p-value" },
       { key: "n", label: "Samples" }
-    ], "Pair analysis results", "No matched samples were found.") + pooled +
-    figures(data.plots, { scatter: "Feature values and drug response", forest: "Dataset effects and pooled estimate" })
+    ], "Pair analysis results", "No matched samples were found.") + pooled
   };
-}, () => pairSelection?.ready === true);
+}, () => pairSelection?.ready === true, true);
 
 const batchDrug = el("batch-drug");
 const searchBatchDrugs = (query, signal, limit) => searchFeatures(
@@ -644,9 +814,10 @@ function renderNavigation(focus = false) {
   const route = location.hash.slice(1);
   const tools = ["pair", "batch", "clinical"];
   const tool = tools.includes(route) ? route : "pair";
+  const pairMode = route === "cross" ? "cross" : "single";
   let page = "overview";
   if (route === "datasets") page = "datasets";
-  if (route === "analysis" || tools.includes(route)) page = "analysis";
+  if (route === "analysis" || route === "cross" || tools.includes(route)) page = "analysis";
 
   for (const panel of document.querySelectorAll("[data-page]")) {
     panel.hidden = panel.dataset.page !== page;
@@ -654,14 +825,21 @@ function renderNavigation(focus = false) {
   for (const panel of document.querySelectorAll("[data-tool-panel]")) {
     panel.hidden = panel.dataset.toolPanel !== tool;
   }
-  for (const link of document.querySelectorAll("[data-page-link], [data-tool-link]")) {
-    const active = link.dataset.pageLink === page || link.dataset.toolLink === tool;
+  for (const panel of document.querySelectorAll("[data-pair-mode-panel]")) {
+    panel.hidden = panel.dataset.pairModePanel !== pairMode;
+  }
+  for (const link of document.querySelectorAll("[data-page-link], [data-tool-link], [data-pair-mode-link]")) {
+    const active = link.dataset.pageLink === page || link.dataset.toolLink === tool ||
+      link.dataset.pairModeLink === pairMode;
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
 
+  if (page === "analysis" && tool === "pair" && pairMode === "single" && compatiblePairs.length && !activePair) {
+    syncPairFields();
+  }
   if (focus) {
-    const title = page === "analysis" && tool !== "pair" ? tool : page;
+    const title = page === "analysis" && route !== "analysis" ? route : page;
     el(`${title}-title`).focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
@@ -682,7 +860,10 @@ loadProjects().catch(error => {
 });
 loadPairFields().catch(error => {
   projectSelect.replaceChildren(new Option("Datasets unavailable", ""));
-  setStatus("pair-status", `Could not load compatible datasets. ${error.message}`, true);
+  const message = `Could not load compatible datasets. ${error.message}`;
+  setStatus("pair-status", message, true);
+  setStatus("cross-status", message, true);
+  el("cross-dataset-count").textContent = "Unavailable";
 });
 api("/api/coverage").then(renderCoverage).catch(error => {
   setStatus("coverage-status", `Coverage counts are currently unavailable. ${error.message}`, true);

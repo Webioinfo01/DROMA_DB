@@ -41,21 +41,17 @@ counts.
 
 ## Analysis form layout
 
-Every analysis form is a row of three labelled groups, so the reader always
-knows which side of the comparison a field belongs to:
+Pair analysis offers **Single comparison** (`#pair`) and **Advanced**
+(`#cross`). Single comparison puts drug response and omics side by side,
+with filters below. Advanced searches for drugs and features across its own
+selected datasets. Each mode has its own model and tumor type selections.
 
-| Group | Pair analysis | Batch screen | Clinical validation |
-|---|---|---|---|
-| **Drug** | response dataset, metric, drug | response dataset, metric, drug | drug |
-| **Omics** | omics dataset, feature type, feature | feature type | gene, normalization |
-| **Filters** | tumor type, model type | screen thresholds | cohort (tumor type) |
+Model type narrows both dataset pickers using `projects.dataset_type`.
+Tumor type filters the matched samples through `sample_anno.TumorType`.
 
-The **model type** facet narrows the dataset pickers to one kind of model
-(`projects.dataset_type`: CellLine, PDO, PDC, PDX). It is a dataset-level
-facet, not a sample filter: within a single drug-response dataset the model
-type is constant, so a sample-level filter would never remove anything. The
-**tumor type** filter, in contrast, does filter samples, through
-`sample_anno.TumorType`.
+Pair results open at the plots. Advanced shows the forest plot first when
+available, with a control to switch to scatterplots. Combination results and
+skip reasons open in separate tables with eight rows per page.
 
 ## Layout
 
