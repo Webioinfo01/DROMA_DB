@@ -1,9 +1,37 @@
 # DROMAS 展示层补强 — 计划
 
-> **状态（2026-11-19）**：Task 1–2 已实现并逐任务提交（`55d2f51`、`1b8e917`、
-> `196b262`），三边已同步到 `196b262`。Task 3–5 待做。
+> **状态（2026-11-21）**：Task 1–2 已完成；另完成「浏览数据 + 下载 + Drug Feature
+> 分析 + Browse all 选择器」（`6284c9e`、`5cff6b2`、`bc3400f`、`5efcc39`）。
 > 范围限定：**只做数据展示**（数据资产 → 统计 → 展示层）。
 > ML 预测线（PharmaFormer 预训练/微调/kshot、旧仓 `v1/` 管线）本次不碰。
+
+## 2026-11-21：浏览数据与 Drug Feature（已落地）
+
+按「先浏览数据、再分析」的顺序补了展示层入口：
+
+**Browse Data**（主导航，原 Datasets 标签改名）：下分 Datasets / Samples / Drugs
+三栏。Samples 按数据集、癌种过滤并可搜 Sample ID 或 Cellosaurus ID；Drugs 按
+数据集过滤并可搜药名、MOA、靶点。两栏都分页浏览，Download CSV 翻遍所有匹配
+页导出完整结果。后端 `dromas_api_annotations()` 直查 `sample_anno` / `drug_anno`。
+
+**Drug Feature**（Analysis 第一个 tab）：选一款药，列出哪些数据集测过、各多少
+实测样本；按模型类型/癌种过滤后，逐样本展开响应值与注释，导出 CSV，或带
+参数跳转 Pair analysis。后端 `dromas_api_drug_feature()` 复用 `dromas_load_drug()`
+保证浏览值与统计值同源；不做跨库 z-score，存储尺度原样呈现。
+
+**Browse all 选择器**（解决空输入只提示 "Type a feature name" 的问题）：
+Drug Feature 与 Pair 表单的药/特征字段旁加 Browse all。弹窗可搜索、分页，
+显示每药实测样本数或覆盖数据集数；点选回填并保留其他表单项，Esc/×/点遮罩
+关闭。全局药物目录按覆盖数据集数降序（Paclitaxel 第一）。特征目录用新端点
+`/api/feature_catalog`，宽表与稀疏事件表都可翻页。
+
+**验收**：`devtools::test()` 全绿（新增 40+ 测试）；CDP 驱动实测 Drug Feature
+14 项目出表、弹窗搜索/回填/Esc、Browse Data 点击→搜索→分页均通过，无 console
+异常。所有值经 API 直连核对（CCLE Paclitaxel：503 样本 / 498 实测值）。
+
+**仍未做**：尺度口径披露（Task 3，现在 Drug Feature 只原样显示尺度但不解释）、
+剂量-反应曲线（Task 5）、药物/样本注释的深入统计画像（旧站 StatAnno 的计数/
+重叠/MOA 图）。
 
 **目标**：把「库里有��么数据」这件事讲清楚、能查、能对比。当前展示层只到
 「有哪些数据集 + 能不能跑分析」，缺三块：**尺度口径披露**、**样本/明细浏览**、
