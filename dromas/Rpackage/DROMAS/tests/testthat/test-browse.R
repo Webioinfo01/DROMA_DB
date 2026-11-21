@@ -1,0 +1,121 @@
+test_that("drug catalog lists measured drugs with project and sample counts", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  scoped <- dromas_api_drug_catalog(con, project = "CCLE", metric = "auc",
+                                    query = "pacli", limit = 10)
+  expect_identical(scoped$status, "ok")
+  expect_identical(scoped$scope$project, "CCLE")
+  expect_true(length(scoped$drugs) >= 1L)
+  pac <- Filter(function(d) d$drug == "Paclitaxel", scoped$drugs)[[1]]
+  expect_gt(pac$n_samples, 0L)
+  expect_identical(pac$n_projects, 1L)
+
+  all <- dromas_api_drug_catalog(con, query = "paclitaxel", limit = 50)
+  pac_all <- Filter(function(d) d$drug == "Paclitaxel", all$drugs)[[1]]
+  expect_gte(pac_all$n_projects, 2L)
+})
+
+test_that("drug catalog respects project and metric scope", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # Erlotinib is in both CCLE metrics; the two scopes report the same drug
+  # but their table is metric specific.
+  auc <- dromas_api_drug_catalog(con, project = "CCLE", metric = "auc",
+                                 query = "erlotinib", limit = 10)
+  ic <- dromas_api_drug_catalog(con, project = "CCLE", metric = "log10_ic50",
+                                query = "erlotinib", limit = 10)
+  expect_identical(auc$scope$metric, "auc")
+  expect_identical(ic$scope$metric, "log10_ic50")
+  expect_true("Erlotinib" %in% vapply(auc$drugs, function(d) d$drug, character(1)))
+  expect_true("Erlotinib" %in% vapply(ic$drugs, function(d) d$drug, character(1)))
+
+  expect_error(dromas_api_drug_catalog(con, project = "CCLE", metric = "nope"),
+               "Unsupported metric")
+})
+
+test_that("drug feature returns per-dataset response values and annotations", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_drug_feature(con, "Paclitaxel", metric = "auc",
+                                 projects = c("CCLE", "GDSC2"))
+  expect_identical(res$status, "ok")
+  expect_identical(res$drug, "Paclitaxel")
+  expect_identical(res$metric, "auc")
+  expect_true(all(c("CCLE", "GDSC2") %in% vapply(res$datasets, function(d) d$project, character(1))))
+  cc <- Filter(function(d) d$project == "CCLE", res$datasets)[[1]]
+  expect_gt(cc$n_samples, 0L)
+  expect_gt(cc$n_measured, 0L)
+  expect_identical(length(cc$values), cc$n_samples)
+  # annotation columns are present and match the sample names
+  expect_true(all(c("sample", "value", "tumor_type", "model_type") %in% names(cc$values[[1]])))
+  expect_true(any(nzchar(vapply(cc$values, function(v) v$tumor_type, character(1)))))
+})
+
+test_that("drug feature honours tumor type and model type filters", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_drug_feature(con, "Paclitaxel", metric = "auc",
+                                 projects = "CCLE", tumor_type = "breast cancer")
+  cc <- res$datasets[[1]]
+  expect_gt(cc$n_samples, 0L)
+  expect_true(all(tolower(vapply(cc$values, function(v) v$tumor_type, character(1))) == "breast cancer"))
+
+  res2 <- dromas_api_drug_feature(con, "Paclitaxel", metric = "auc",
+                                  projects = "CCLE", data_type = "PDX")
+  expect_identical(res2$datasets, list())
+})
+
+test_that("drug feature rejects an unknown drug or metric", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  expect_error(dromas_api_drug_feature(con, "NOT_A_DRUG_XYZ"),
+               "No dataset measures")
+  expect_error(dromas_api_drug_feature(con, "Paclitaxel", metric = "nope"),
+               "Unsupported metric")
+})
+
+test_that("annotation tables can be searched and paged", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  samples <- dromas_api_annotations(con, "samples", project = "CCLE",
+                                    query = "A549", limit = 10)
+  expect_identical(samples$status, "ok")
+  expect_gt(samples$total, 0L)
+  expect_true(any(grepl("A549", vapply(samples$rows, function(r) r$SampleID, character(1)))))
+
+  drugs <- dromas_api_annotations(con, "drugs", query = "paclitaxel", limit = 30)
+  expect_gt(drugs$total, 0L)
+  expect_true(all(grepl("paclitaxel", tolower(vapply(drugs$rows, function(r) r$DrugName, character(1))))))
+  page2 <- dromas_api_annotations(con, "drugs", query = "paclitaxel",
+                                  limit = 30, offset = 30)
+  expect_identical(length(page2$rows), max(0L, min(30L, drugs$total - 30L)))
+})
+
+test_that("table preview resolves a project data type to rows", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_table_preview(con, "CCLE", "drug_auc", limit = 5)
+  expect_identical(res$status, "ok")
+  expect_identical(res$table, "CCLE_drug_auc")
+  expect_identical(length(res$rows), 5L)
+  expect_true("feature_id" %in% res$columns)
+
+  # sparse long tables are disclosed rather than silently matrix-ized
+  ev <- dromas_api_table_preview(con, "CCLE", "mutation_gene", limit = 5)
+  expect_identical(ev$layout, "sparse")
+  expect_true(nzchar(ev$note))
+})

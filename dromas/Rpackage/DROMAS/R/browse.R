@@ -1,0 +1,352 @@
+# R/browse.R — read-only handlers for browsing data and downloading tables
+#
+# These handlers back the Browse Data page and the Browse all pickers. They
+# reuse the same loaders as the analysis layer so a value shown in the browser
+# is the value the statistics would use. No handler mutates the database.
+#
+# All row collections are returned as lists of lists, which serialize to JSON
+# arrays of objects; data.frames would serialize column-wise and break the
+# front-end table renderer.
+
+`%||%` <- function(x, y) if (is.null(x)) y else x
+
+#' Convert a data.frame into a list of row lists for JSON output
+#' @noRd
+.dromas_rows <- function(df) {
+  lapply(seq_len(nrow(df)), function(i) as.list(df[i, , drop = FALSE]))
+}
+
+#' Case-insensitive substring filter returning a logical mask
+#' @noRd
+.dromas_like_filter <- function(values, query) {
+  if (is.null(query) || !nzchar(query)) return(rep(TRUE, length(values)))
+  grepl(tolower(query), tolower(values), fixed = TRUE)
+}
+
+#' Drug response tables that can carry a metric
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param metric `"auc"` or `"log10_ic50"`.
+#' @return A named character vector: names are projects, values are table names.
+#' @noRd
+.dromas_drug_tables <- function(con, metric) {
+  if (!metric %in% c("auc", "log10_ic50")) {
+    stop("Unsupported metric: ", metric, " (expected 'auc' or 'log10_ic50')",
+         call. = FALSE)
+  }
+  suffix <- if (identical(metric, "auc")) "_drug_auc" else "_drug_ic50_log10"
+  tables <- .dromas_table_names(con)
+  hits <- grep(paste0(suffix, "$"), tables, value = TRUE)
+  stats::setNames(hits, sub(suffix, "", hits))
+}
+
+#' Drug catalog for the Browse all picker
+#'
+#' Lists drug names present in the response tables, optionally scoped to one
+#' project and metric. In the project scope `n_measured` is counted from the
+#' loaded values. The global scope reports how many projects measure each drug
+#' but does not scan every value (NCI60 alone holds ~55k names).
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Optional project name. `NULL` searches all projects.
+#' @param metric Metric for the project scope.
+#' @param query Case-insensitive substring filter on the drug name.
+#' @param limit Maximum number of drugs to return.
+#' @param offset Number of matches to skip (for paging).
+#' @return A list with `status`, `scope`, `total` and `drugs`.
+#' @export
+dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
+                                    query = NULL, limit = 100L,
+                                    offset = 0L) {
+  limit <- max(1L, min(500L, as.integer(limit)))
+  offset <- max(0L, as.integer(offset))
+  scope <- list(project = project, metric = metric)
+  page_index <- function(total) {
+    if (total < 1L) return(integer(0))
+    seq.int(offset + 1L, min(total, offset + limit))
+  }
+
+  if (!is.null(project)) {
+    tables <- .dromas_drug_tables(con, metric)
+    if (!project %in% names(tables)) {
+      stop("Project '", project, "' has no ", metric, " response table",
+           call. = FALSE)
+    }
+    ids <- DBI::dbGetQuery(
+      con,
+      sprintf("SELECT feature_id FROM %s ORDER BY feature_id",
+              as.character(DBI::dbQuoteIdentifier(con, tables[[project]])))
+    )$feature_id
+    ids <- ids[nzchar(ids)]
+    matched <- ids[.dromas_like_filter(ids, query)]
+    total <- length(matched)
+    drugs <- lapply(matched[page_index(total)], function(id) {
+      x <- dromas_load_drug(con, project, id, metric = metric)
+      list(
+        drug = id,
+        n_samples = length(x),
+        n_measured = sum(!is.na(x)),
+        n_projects = 1L,
+        projects = list(project)
+      )
+    })
+    return(list(status = "ok", scope = scope, total = as.integer(total),
+                drugs = drugs, has_more = (offset + limit) < total))
+  }
+
+  # Global scope: count distinct tables per drug name directly. DISTINCT over
+  # the UNION of feature_id is not enough: the same name can appear in an AUC
+  # and an IC50 table of the same project.
+  tables <- unique(c(.dromas_drug_tables(con, "auc"),
+                     .dromas_drug_tables(con, "log10_ic50")))
+  parts <- lapply(unname(tables), function(table) {
+    DBI::dbGetQuery(
+      con,
+      sprintf("SELECT DISTINCT feature_id FROM %s",
+              as.character(DBI::dbQuoteIdentifier(con, table)))
+    )$feature_id
+  })
+  names(parts) <- names(tables)
+  all_ids <- unlist(parts, use.names = FALSE)
+  counts <- table(all_ids)
+  hits <- data.frame(
+    feature_id = names(counts),
+    n_projects = as.integer(counts),
+    stringsAsFactors = FALSE
+  )
+  hits <- hits[order(hits$feature_id), , drop = FALSE]
+  hits <- hits[.dromas_like_filter(hits$feature_id, query), , drop = FALSE]
+  total <- nrow(hits)
+  page <- hits[page_index(total), , drop = FALSE]
+  drugs <- lapply(seq_len(nrow(page)), function(i) {
+    list(
+      drug = page$feature_id[[i]],
+      n_projects = as.integer(page$n_projects[[i]]),
+      n_samples = NA_integer_,
+      n_measured = NA_integer_,
+      projects = list()
+    )
+  })
+  list(status = "ok", scope = scope, total = as.integer(total), drugs = drugs,
+       has_more = (offset + limit) < total)
+}
+
+#' Response of one drug by dataset, with sample annotations
+#'
+#' Returns one entry per project/metric that measures the drug. Each entry
+#' carries per-sample values and annotation columns for filtering and plots.
+#' Cross-dataset z-scoring is deliberately not applied: stored values keep
+#' their original scale and the caller decides how to compare them.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param drug Drug name (must match `feature_id` exactly).
+#' @param metric `"auc"`, `"log10_ic50"`, or `NULL` for both.
+#' @param projects Optional project names; `NULL` uses every project with the
+#'   requested metric.
+#' @param tumor_type Tumor type filter, or `"all"`.
+#' @param data_type Model type filter (matched against `sample_anno.DataType`),
+#'   or `"all"`.
+#' @param censor_filter Censoring filter, only for `log10_ic50`.
+#' @return A list with `status`, `drug`, `metric`, `datasets` and `n_datasets`.
+#' @export
+dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
+                                    tumor_type = "all", data_type = "all",
+                                    censor_filter = "all") {
+  drug <- as.character(drug)[[1]]
+  metrics <- if (is.null(metric)) c("auc", "log10_ic50") else {
+    if (!metric %in% c("auc", "log10_ic50")) {
+      stop("Unsupported metric: ", metric, " (expected 'auc' or 'log10_ic50')",
+           call. = FALSE)
+    }
+    metric
+  }
+
+  anno <- DBI::dbGetQuery(con, paste0(
+    "SELECT SampleID, ProjectID, TumorType, MolecularSubtype, DataType, ",
+    "Gender, Age, Primary_Metastasis FROM sample_anno"
+  ))
+
+  datasets <- list()
+  drug_found <- FALSE
+  for (m in metrics) {
+    tables <- .dromas_drug_tables(con, m)
+    candidates <- if (is.null(projects)) names(tables) else {
+      intersect(as.character(projects), names(tables))
+    }
+    for (project in candidates) {
+      table <- tables[[project]]
+      exists <- DBI::dbGetQuery(
+        con,
+        sprintf("SELECT 1 FROM %s WHERE feature_id = ? LIMIT 1",
+                as.character(DBI::dbQuoteIdentifier(con, table))),
+        params = list(drug)
+      )
+      if (nrow(exists) == 0L) next
+      drug_found <- TRUE
+
+      x <- tryCatch(
+        dromas_load_drug(con, project, drug, metric = m,
+                         censor_filter = censor_filter),
+        error = function(e) NULL
+      )
+      if (is.null(x)) next
+
+      meta <- anno[anno$ProjectID == project, , drop = FALSE]
+      meta <- meta[!duplicated(meta$SampleID), , drop = FALSE]
+      idx <- match(names(x), meta$SampleID)
+      pick <- function(column, default) {
+        out <- rep(default, length(x))
+        hit <- !is.na(idx)
+        out[hit] <- meta[[column]][idx[hit]]
+        out[is.na(out)] <- default
+        out
+      }
+      values <- data.frame(
+        sample = names(x),
+        value = as.numeric(x),
+        tumor_type = pick("TumorType", ""),
+        subtype = pick("MolecularSubtype", ""),
+        model_type = pick("DataType", ""),
+        gender = pick("Gender", ""),
+        age = as.numeric(pick("Age", NA_real_)),
+        stringsAsFactors = FALSE
+      )
+      if (!identical(tumor_type, "all") && nzchar(tumor_type)) {
+        values <- values[tolower(values$tumor_type) == tolower(tumor_type), , drop = FALSE]
+      }
+      if (!identical(data_type, "all") && nzchar(data_type)) {
+        values <- values[tolower(values$model_type) == tolower(data_type), , drop = FALSE]
+      }
+      if (nrow(values) == 0L) next
+
+      info <- dromas_metric_info(m)
+      datasets[[length(datasets) + 1L]] <- list(
+        project = project,
+        metric = m,
+        table = table,
+        dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
+        metric_info = list(name = info$name, unit = info$unit,
+                           direction = info$direction),
+        n_samples = nrow(values),
+        n_measured = sum(!is.na(values$value)),
+        values = .dromas_rows(values)
+      )
+    }
+  }
+  if (!drug_found) {
+    stop("No dataset measures drug '", drug, "' with the requested metric",
+         call. = FALSE)
+  }
+  list(status = "ok", drug = drug,
+       metric = if (length(metrics) == 1L) metrics[[1]] else "all",
+       datasets = datasets, n_datasets = length(datasets))
+}
+
+#' Search an annotation table with paging
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param kind Either `"samples"` (`sample_anno`) or `"drugs"` (`drug_anno`).
+#' @param project Optional project filter.
+#' @param tumor_type Tumor type filter for samples.
+#' @param query Case-insensitive substring filter across a few text columns.
+#' @param limit Maximum rows to return.
+#' @param offset Rows to skip.
+#' @return A list with `status`, `kind`, `total` and `rows`.
+#' @export
+dromas_api_annotations <- function(con, kind = "samples", project = NULL,
+                                   tumor_type = NULL, query = NULL,
+                                   limit = 100L, offset = 0L) {
+  kind <- match.arg(kind, c("samples", "drugs"))
+  limit <- max(1L, min(1000L, as.integer(limit)))
+  offset <- max(0L, as.integer(offset))
+  table <- if (identical(kind, "samples")) "sample_anno" else "drug_anno"
+
+  clauses <- character(0)
+  params <- list()
+  if (!is.null(project) && nzchar(project)) {
+    clauses <- c(clauses, "ProjectID = ?")
+    params <- c(params, list(as.character(project)[[1]]))
+  }
+  if (identical(kind, "samples") && !is.null(tumor_type) &&
+      nzchar(tumor_type) && !identical(tumor_type, "all")) {
+    clauses <- c(clauses, "TumorType = ?")
+    params <- c(params, list(as.character(tumor_type)[[1]]))
+  }
+  text_cols <- if (identical(kind, "samples")) {
+    c("SampleID", "HarmonizedIdentifier", "TumorType", "MolecularSubtype")
+  } else {
+    c("DrugName", "MOA", "Targets")
+  }
+  if (!is.null(query) && nzchar(query)) {
+    like <- paste(vapply(text_cols, function(col) {
+      paste0("COALESCE(", as.character(DBI::dbQuoteIdentifier(con, col)), ", '') LIKE ?")
+    }, character(1)), collapse = " OR ")
+    clauses <- c(clauses, paste0("(", like, ")"))
+    needle <- paste0("%", tolower(query), "%")
+    params <- c(params, rep(list(needle), length(text_cols)))
+  }
+  where <- if (length(clauses)) paste0(" WHERE ", paste(clauses, collapse = " AND ")) else ""
+  quoted <- as.character(DBI::dbQuoteIdentifier(con, table))
+
+  total <- DBI::dbGetQuery(
+    con, paste0("SELECT COUNT(*) AS n FROM ", quoted, where), params = params
+  )$n
+  page <- DBI::dbGetQuery(
+    con, paste0("SELECT * FROM ", quoted, where, " LIMIT ? OFFSET ?"),
+    params = c(params, list(limit, offset))
+  )
+  list(status = "ok", kind = kind, table = table, total = as.integer(total),
+       rows = .dromas_rows(page), has_more = (offset + limit) < total)
+}
+
+#' Preview the first rows of a physical table
+#'
+#' Sparse event tables are not matrix-ized; their layout and a short note are
+#' returned so the UI can explain why no numeric grid is shown.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param data_type Data type suffix (`"drug_auc"`, `"drug_ic50_log10"`,
+#'   `"mRNA"`, ...).
+#' @param metric Metric alias accepted for `drug_auc`/`drug_ic50_log10`.
+#' @param limit Number of rows to preview.
+#' @return A list with `status`, `table`, `layout`, `columns`, `rows` and `note`.
+#' @export
+dromas_api_table_preview <- function(con, project, data_type,
+                                     metric = "auc", limit = 10L) {
+  limit <- max(1L, min(200L, as.integer(limit)))
+  project <- as.character(project)[[1]]
+  if (data_type %in% c("drug", "drug_auc", "drug_ic50_log10")) {
+    resolved_metric <- if (identical(data_type, "drug_ic50_log10")) {
+      "log10_ic50"
+    } else {
+      metric
+    }
+    table <- dromas_resolve_table(con, project, type = "drug",
+                                  metric = resolved_metric)
+  } else if (data_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    # Sparse event lists cannot go through dromas_matrix_table(); read the
+    # physical table directly and disclose its layout to the caller.
+    table <- paste0(project, "_", data_type)
+    if (!.dromas_table_exists(con, table)) {
+      table <- .dromas_feature_type_tables(con, project, data_type)[[1]]
+    }
+  } else {
+    table <- dromas_matrix_table(con, project, data_type)
+  }
+  layout <- .dromas_table_layout(con, table)
+  note <- ""
+  if (identical(layout, "sparse")) {
+    note <- paste0(table, " stores one (sample, feature) event per row, not a ",
+                   "numeric matrix. Browse the raw rows or use the event ",
+                   "analysis in Pair analysis.")
+  }
+  rows <- DBI::dbGetQuery(
+    con,
+    sprintf("SELECT * FROM %s LIMIT ?",
+            as.character(DBI::dbQuoteIdentifier(con, table))),
+    params = list(limit)
+  )
+  list(status = "ok", project = project, table = table, layout = layout,
+       columns = names(rows), rows = .dromas_rows(rows), note = note)
+}
