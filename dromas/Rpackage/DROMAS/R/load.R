@@ -460,7 +460,10 @@ dromas_load_drug_censor <- function(con, project, drug,
 #' Some projects do not carry their own expression tables (GDSC1/GDSC2 share
 #' `GDSC_mRNA`). This helper first tries [dromas_matrix_table()] for the given
 #' project, then scans every `<any_project>_<feature_type>` table and keeps the
-#' one with the largest harmonized sample overlap.
+#' one with the largest harmonized sample overlap. Sparse event tables
+#' (`mutation_gene`, `mutation_site`, `fusion`) are resolved the same way for
+#' the event analysis layer; when the caller needs a matrix the caller rejects
+#' the sparse result.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param project Project name.
@@ -478,13 +481,15 @@ dromas_resolve_omics_table <- function(con, project, feature_type,
     error = function(e) e
   )
   if (inherits(direct, "error")) {
-    # A sparse event list is a hard stop: no other project's table can stand
-    # in for it, because the loaders need a feature-by-sample matrix.
     own <- .dromas_feature_type_tables(con, project, feature_type)
     if (length(own) > 0L &&
         identical(.dromas_table_layout(con, own[[1]]), "sparse")) {
-      stop(.dromas_sparse_feature_message(con, project, feature_type),
-           call. = FALSE)
+      # The project has its own event list; return it for the event layer.
+      # Matrix callers reject it (see .dromas_reject_sparse_omics()).
+      cols <- .dromas_sample_columns(con, own[[1]])
+      overlap <- if (is.null(samples)) length(cols) else length(intersect(samples, cols))
+      return(list(table = own[[1]], project = project,
+                  overlap = as.integer(overlap), layout = "sparse"))
     }
     direct <- NULL
   }
@@ -497,9 +502,10 @@ dromas_resolve_omics_table <- function(con, project, feature_type,
   tables <- .dromas_table_names(con)
   pattern <- paste0("_", feature_type, "(_zscore)?$")
   candidates <- tables[grepl(pattern, tables)]
-  # only wide feature-by-sample matrices can be scored for sample overlap
+  # only wide matrices and sparse event lists carry sample columns to score
   candidates <- candidates[vapply(candidates, function(tbl) {
-    identical(.dromas_table_layout(con, tbl), "wide")
+    layout <- .dromas_table_layout(con, tbl)
+    layout == "wide" || layout == "sparse"
   }, logical(1))]
   if (length(candidates) == 0L) {
     stop("No ", feature_type, " table with overlapping samples for project ",
@@ -515,7 +521,13 @@ dromas_resolve_omics_table <- function(con, project, feature_type,
   }
 
   scores <- vapply(candidates, function(tbl) {
-    cols <- .dromas_sample_columns(con, tbl)
+    layout <- .dromas_table_layout(con, tbl)
+    cols <- if (identical(layout, "sparse")) {
+      # event lists keep their samples in rows, not columns
+      dromas_event_samples(con, tbl)
+    } else {
+      .dromas_sample_columns(con, tbl)
+    }
     if (is.null(samples)) {
       return(length(cols))
     }
@@ -538,6 +550,27 @@ dromas_resolve_omics_table <- function(con, project, feature_type,
   list(
     table = chosen,
     project = dromas_table_project(con, chosen),
-    overlap = as.integer(best)
+    overlap = as.integer(best),
+    layout = .dromas_table_layout(con, chosen)
   )
+}
+
+#' Stop when a resolved omics table is not a matrix
+#'
+#' Matrix loaders and every matrix-based analysis call this after
+#' [dromas_resolve_omics_table()]: the resolver now also returns sparse event
+#' lists (for the event layer), so matrix callers must reject them explicitly.
+#'
+#' @param con A read-only DROMAS connection.
+#' @param resolved Return value of [dromas_resolve_omics_table()].
+#' @return `resolved`, invisibly, when the table is a wide matrix.
+#' @noRd
+.dromas_reject_sparse_omics <- function(con, resolved) {
+  if (!is.null(resolved$layout) && resolved$layout == "sparse") {
+    stop(.dromas_sparse_feature_message(
+      con, resolved$project,
+      sub(paste0("^", resolved$project, "_"), "", resolved$table)
+    ), call. = FALSE)
+  }
+  invisible(resolved)
 }

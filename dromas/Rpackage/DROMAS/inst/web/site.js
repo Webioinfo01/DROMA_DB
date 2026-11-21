@@ -297,6 +297,19 @@ const closePairFeature = wireSuggestions(pairFeature, (query, signal) =>
   blocked: () => activePair ? "" : "Choose compatible datasets first."
 });
 
+const eventFeatureTypes = ["mutation_gene", "mutation_site", "fusion"];
+function isEventType(type) { return eventFeatureTypes.includes(type); }
+
+// Event features are 0/1 groups, not continuous values: the hint tells the
+// reader which test the result will use before they run it.
+function syncPairHint() {
+  const hint = el("pair-hint");
+  if (!hint) return;
+  hint.textContent = isEventType(typeSelect.value)
+    ? "Compare drug response between samples with and without a recorded event (mutations or fusions are stored as event lists)."
+    : "Measure the Spearman correlation between drug response and a molecular feature.";
+}
+
 function pairChoices(rows, key) {
   return Array.from(new Set(rows.map(row => row[key])));
 }
@@ -326,6 +339,7 @@ function syncPairFields(featureTypeChanged = false) {
   const matchesMetric = matchesDrug.filter(pair => pair.metric === metricSelect.value);
   fillSelect(typeSelect, pairChoices(matchesMetric.filter(matchesPin), "feature_type"),
     typeSelect.value || "mRNA", featureLabel);
+  syncPairHint();
 
   const omicChoices = matchesMetric.filter(pair => pair.feature_type === typeSelect.value);
   omicChoices.sort((a, b) => (b.omic_project === projectSelect.value) - (a.omic_project === projectSelect.value) ||
@@ -396,6 +410,10 @@ function pairSelectionMessage(selection) {
   if (!selection.feature) return pairFeature.value.trim()
     ? `This feature is not available in ${activePair.omic_project}. Choose a suggested feature.`
     : `Choose a feature from ${activePair.omic_project}.`;
+  if (isEventType(activePair?.feature_type)) {
+    if (selection.ready) return `${fmt(selection.n_samples)} samples compared (${fmt(selection.n_event)} recorded, ${fmt(selection.n_no_event)} not; ${fmt(selection.n_excluded)} not profiled, excluded).`;
+    return `Need at least 3 samples in each group; got ${fmt(selection.n_event)} recorded and ${fmt(selection.n_no_event)} not.`;
+  }
   if (selection.ready) return `${fmt(selection.n_samples)} samples with both measurements.`;
   if (selection.n_samples < 3) {
     return `Only ${fmt(selection.n_samples)} samples have both measurements. Choose another drug, feature, or tumor type.`;
@@ -783,17 +801,37 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
   const pooled = meta?.n_datasets > 1
     ? `<p class="note"><strong>Pooled effect</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}, ${esc(fmt(meta.n_datasets))} datasets).</p>`
     : "";
+  const eventResult = isEventType(data.feature_type);
+  const plotCaptions = eventResult
+    ? { scatter: "Drug response by event status", forest: "Dataset effects and pooled estimate" }
+    : { scatter: "Feature values and drug response", forest: "Dataset effects and pooled estimate" };
+  const columns = eventResult
+    ? [
+        { key: "study", label: "Drug dataset" },
+        { key: "event_project", label: "Omics dataset" },
+        { key: "dataset_type", label: "Model type" },
+        { key: "effect", label: "Cliff's delta", digits: 4 },
+        { key: "p", label: "p-value" },
+        { key: "n_event", label: "Recorded" },
+        { key: "n_no_event", label: "Not recorded" },
+        { key: "n_excluded", label: "Not profiled" }
+      ]
+    : [
+        { key: "study", label: "Drug dataset" },
+        { key: "omics_project", label: "Omics dataset" },
+        { key: "dataset_type", label: "Model type" },
+        { key: "effect", label: "Spearman rho", digits: 4 },
+        { key: "p", label: "p-value" },
+        { key: "n", label: "Samples" }
+      ];
+  const note = eventResult
+    ? `<p class="note">Only samples recorded in the ${esc(featureLabel(data.feature_type))} event list are compared. "Not profiled" samples are excluded, never treated as negative.</p>`
+    : "";
   return {
     status: data.metric_info?.description || metricLabel(data.metric),
-    content: figures(data.plots, { scatter: "Feature values and drug response", forest: "Dataset effects and pooled estimate" }) +
-    table(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })), [
-      { key: "study", label: "Drug dataset" },
-      { key: "omics_project", label: "Omics dataset" },
-      { key: "dataset_type", label: "Model type" },
-      { key: "effect", label: "Spearman rho", digits: 4 },
-      { key: "p", label: "p-value" },
-      { key: "n", label: "Samples" }
-    ], "Pair analysis results", "No matched samples were found.") + pooled
+    content: figures(data.plots, plotCaptions) + note +
+    table(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })),
+      columns, "Pair analysis results", "No matched samples were found.") + pooled
   };
 }, () => pairSelection?.ready === true, true);
 

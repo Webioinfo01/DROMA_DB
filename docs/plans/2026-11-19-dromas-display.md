@@ -374,7 +374,54 @@ test_that("尺度元数据覆盖每个项目", {
 6. 有原始曲线的 6 个项目能画出 dose–response 曲线，重复行已去重。
 7. MCP 与网页数值一致（同一份 R 实现）。
 
+## 追加：离散事件特征（突变/融合）的 Pair 比较 ✅ 已完成（2026-11-21）
+
+用户明确要把 `mutation_gene` / `mutation_site` / `fusion` 做成 Pair 比较，
+参考 `ref/DROMA_R/R/FuncPairDrugOmicPair.R` 的图表风格：有事件的样本 vs
+无记录的样本，两组药敏做 Wilcoxon + Cliff's delta，画箱线图。
+
+**数据现实**：事件表只存阳性事件行，没有「测过但零事件」的样本。所以不能把
+表外样本当野生型。沿用旧版 `pairDiscreteFeatures()` 的三态口径：
+
+- **Recorded**：表里对该特征有记录 → 组 1
+- **Not recorded**：表里出现过，但是别的事件 → 组 0
+- **Not profiled（排除）**：整张表都没这个样本 → 既不计入，也不填 0
+
+**关键决策**：
+1. 分组用**直接样本名**做成员判断，不走 harmonized 别名。实测用别名会把
+   `769P`（CVCL_1050）换成另一条细胞系的名字，改变分组人群；直接名匹配与
+   参考实现逐字一致（BRAF/Dabrafenib = 63/642/48，BCR–ABL1/Nilotinib =
+   5/383/28）。
+2. 事件表跨项目解析（GDSC1/GDSC2 用 `GDSC_*` 事件表）：优先同前缀家族
+   （`stem("GDSC2")=="GDSC"`），外来家族需覆盖 ≥50% 药敏样本才采用，
+   避免用更大的 CCLE 表悄悄替换样本集。
+3. `dromas_resolve_omics_table()` 现在也解析稀疏表并返回 `layout="sparse"`，
+   矩阵调用方通过 `.dromas_reject_sparse_omics()` 显式拒绝；批筛仍不支持
+   事件类型（需要连续矩阵）。
+4. 事件样本集合按连接缓存，否则 `pair_sides` 对每个药敏项目全表扫事件表，
+   首次请求 41 秒；缓存后 2.5 秒。
+
+**Files:**
+- Create: `R/events.R`（`dromas_event_samples` / `dromas_event_table` /
+  `analyzeDrugEventPair`）
+- Modify: `R/api.R`（`dromas_api_features` 搜事件特征；`pair_sides` 列出事件
+  配对；`pair_selection` 三态计数；`POST /api/pair` 分派到事件分支）
+- Modify: `R/plot.R`（`plotEventComparison` / `plotMultipleEventComparisons`；
+  `createForestPlot` 支持 Cliff's delta 的 SE）
+- Modify: `R/load.R`（resolver 返回稀疏表 + 拒绝函数）
+- Modify: `inst/web/*`（hint 随类型切换；结果图表头改 Cliff's delta，
+  增加 Recorded / Not recorded / Not profiled 三列）
+- Modify: `dromas/README.md`、`dromas/mcp/server.py` 文档
+- Test: `test-events.R`（新建）、`test-sparse.R`（更新契约）
+
+**验收**：全量 `devtools::test()` 全绿；golden anchors（63/642/48 与
+5/383/28）；BRAF p=2.03e-29、delta=-0.85；`/api/pair_sides` 返回 57 个事件
+配对且 2.5 秒；Chrome 验证 GDSC2×BRAF 与 CCLE×融合的前端分组图、表头与
+排除说明。
+
+---
+
 ## 明确不做（本次）
 
-GSVA / 通路富集、优先级漏斗、模型训练、鉴权、任务队列、ECharts 交互图、
-稀疏长表（mutation/fusion）的矩阵化分析。
+GSVA / 通路富集、优先级漏斗、模型训练、鉴权、任务队列、ECharts 交互图。
+（稀疏长表已在上面的追加章节完成 Pair 比较，不再属于未做项。）

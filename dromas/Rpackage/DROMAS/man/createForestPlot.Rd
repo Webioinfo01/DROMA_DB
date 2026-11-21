@@ -8,7 +8,8 @@ createForestPlot(
   x,
   meta = NULL,
   effect_label = "Spearman rho",
-  title = "Per-dataset effects"
+  title = "Per-dataset effects",
+  se = NULL
 )
 }
 \arguments{

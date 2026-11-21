@@ -32,5 +32,8 @@ A list with \code{table}, \code{project} (inferred from the table name) and
 Some projects do not carry their own expression tables (GDSC1/GDSC2 share
 \code{GDSC_mRNA}). This helper first tries \code{\link[=dromas_matrix_table]{dromas_matrix_table()}} for the given
 project, then scans every \verb{<any_project>_<feature_type>} table and keeps the
-one with the largest harmonized sample overlap.
+one with the largest harmonized sample overlap. Sparse event tables
+(\code{mutation_gene}, \code{mutation_site}, \code{fusion}) are resolved the same way for
+the event analysis layer; when the caller needs a matrix the caller rejects
+the sparse result.
 }

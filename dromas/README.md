@@ -56,6 +56,23 @@ Drug and feature fields search as you type. An empty field names the catalogue
 size instead of showing an arbitrary first page, and a query that fills the
 result cap says how many matches are shown.
 
+**Event features** (`mutation_gene`, `mutation_site`, `fusion`) use a group
+comparison instead of a correlation. Event tables store only observed events,
+so "not profiled" cannot be told apart from "assayed with no event". The
+comparison therefore uses three groups:
+
+- **Recorded**: the sample has a row for the requested gene/site/fusion;
+- **Not recorded**: the sample appears in the same event table with other
+  events, none for the requested feature;
+- **Not profiled (excluded)**: the sample never appears in the event table.
+
+Only the first two groups enter the Wilcoxon test; the effect size is Cliff's
+delta (negative = event group has lower response, i.e. more sensitive for
+AUC/IC50 where high means resistant). The result reports the three counts per
+dataset. The same rules apply to `analyzeDrugEventPair()` and `POST /api/pair`;
+event types are excluded from Batch, which needs a continuous matrix. This
+matches the reference `DROMA_R::pairDiscreteFeatures()`.
+
 Batch screen offers **Single dataset** (`#batch`) and **Advanced**
 (`#batch_advanced`). Both pick a drug-response dataset and an omics dataset,
 and both switch the screen direction: fix a drug and screen every feature, or

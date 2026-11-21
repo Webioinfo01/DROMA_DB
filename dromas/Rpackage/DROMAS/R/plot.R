@@ -84,7 +84,8 @@ plotCorrelation <- function(x, y = NULL,
 #' @export
 createForestPlot <- function(x, meta = NULL,
                              effect_label = "Spearman rho",
-                             title = "Per-dataset effects") {
+                             title = "Per-dataset effects",
+                             se = NULL) {
   if (is.list(x) && !is.data.frame(x)) {
     if (is.null(meta)) meta <- x$meta
     x <- x$data
@@ -93,6 +94,10 @@ createForestPlot <- function(x, meta = NULL,
     stop("createForestPlot() needs at least one dataset", call. = FALSE)
   }
   if (is.null(meta)) meta <- dromas_meta_concon(x)
+  # Cliff's delta rows carry n1/n2 group sizes; their CI comes from the
+  # delta's standard error, not Fisher z on n.
+  condis <- all(c("n1", "n2") %in% names(x)) &&
+    all(is.finite(x$n1)) && all(is.finite(x$n2))
 
   df <- data.frame(
     study = x$study,
@@ -100,15 +105,26 @@ createForestPlot <- function(x, meta = NULL,
     n = x$n,
     stringsAsFactors = FALSE
   )
-  df$ci_lower <- .dromas_fisher_z_inv(
-    .dromas_fisher_z(df$effect) - 1.96 / sqrt(pmax(df$n - 3, 1))
-  )
-  df$ci_upper <- .dromas_fisher_z_inv(
-    .dromas_fisher_z(df$effect) + 1.96 / sqrt(pmax(df$n - 3, 1))
-  )
+  if (condis) {
+    se <- sqrt((1 - df$effect^2) * (x$n1 + x$n2 + 1) / (12 * x$n1 * x$n2))
+    df$ci_lower <- df$effect - 1.96 * se
+    df$ci_upper <- df$effect + 1.96 * se
+  } else {
+    df$ci_lower <- .dromas_fisher_z_inv(
+      .dromas_fisher_z(df$effect) - 1.96 / sqrt(pmax(df$n - 3, 1))
+    )
+    df$ci_upper <- .dromas_fisher_z_inv(
+      .dromas_fisher_z(df$effect) + 1.96 / sqrt(pmax(df$n - 3, 1))
+    )
+  }
   # random-effects weights on the z scale (same scale the pooling uses)
   tau2 <- if (!is.null(meta) && is.finite(meta$tau2)) meta$tau2 else 0
-  w <- 1 / (tau2 + 1 / pmax(df$n - 3, 1))
+  if (condis) {
+    w <- 1 / (tau2 + pmax((1 - df$effect^2) * (x$n1 + x$n2 + 1) /
+                            (12 * x$n1 * x$n2), .Machine$double.eps))
+  } else {
+    w <- 1 / (tau2 + 1 / pmax(df$n - 3, 1))
+  }
   df$weight <- 100 * w / sum(w)
   df$size <- 1.6 + 2.6 * df$weight / max(df$weight)
   df$study <- factor(df$study, levels = rev(df$study))
@@ -116,7 +132,8 @@ createForestPlot <- function(x, meta = NULL,
   # prediction interval: open diamonds + pale band at the pooled row. These
   # annotate() layers must come AFTER the discrete study layers: in ggplot2 4
   # a continuous annotate() trained first would flip the y scale (see tests).
-  has_pi <- !is.null(meta) && is.finite(meta$pi_lower)
+  pi_lower <- if (!is.null(meta)) meta$pi_lower else NULL
+  has_pi <- !is.null(pi_lower) && is.finite(pi_lower)
 
   p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
@@ -313,6 +330,105 @@ plotGroupComparison <- function(x, yes = NULL,
     ggplot2::labs(x = NULL, y = y_label, title = title,
                   subtitle = sprintf("Wilcoxon p = %.3g", test$p.value)) +
     .dromas_theme()
+}
+
+#' Box plot comparing two groups (event vs no-record)
+#'
+#' Reference style (DROMA_R plotGroupComparison): box + jitter with the
+#' Wilcoxon p-value in the subtitle.
+#'
+#' @param x A per-project result of [analyzeDrugEventPair()] (a list with
+#'   `event_values` and `no_values`), or a numeric vector of no-event values.
+#' @param event_values Event-group values when `x` is a numeric vector.
+#' @param group_labels Labels for the two groups.
+#' @param y_label Axis label.
+#' @param title Plot title.
+#' @param subtitle Extra subtitle text.
+#' @return A ggplot object.
+#' @export
+plotEventComparison <- function(x, event_values = NULL,
+                                group_labels = c("No record", "Event"),
+                                y_label = "Drug response",
+                                title = "Event vs drug response",
+                                subtitle = NULL) {
+  if (is.list(x)) {
+    no <- x$no_values
+    event_values <- x$event_values
+  } else {
+    no <- x
+  }
+  if (is.null(event_values) || is.null(no)) {
+    stop("plotEventComparison() needs two groups", call. = FALSE)
+  }
+
+  df <- data.frame(
+    group = factor(
+      c(rep(group_labels[[1]], length(no)),
+        rep(group_labels[[2]], length(event_values))),
+      levels = group_labels
+    ),
+    value = c(as.numeric(no), as.numeric(event_values))
+  )
+  df <- df[is.finite(df$value), , drop = FALSE]
+  test <- suppressWarnings(stats::wilcox.test(
+    df$value[df$group == group_labels[[2]]],
+    df$value[df$group == group_labels[[1]]]
+  ))
+
+  ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
+                                   fill = .data$group)) +
+    ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
+                          colour = "grey30") +
+    ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
+                         colour = "grey25") +
+    ggplot2::scale_fill_manual(values = c("#6C8EBF", "#B23A48"),
+                               guide = "none") +
+    ggplot2::labs(x = NULL, y = y_label, title = title,
+                  subtitle = paste(c(
+                    sprintf("Wilcoxon p = %.3g", test$p.value), subtitle
+                  ), collapse = "\n")) +
+    .dromas_theme()
+}
+
+#' Multi-panel event comparison grid
+#'
+#' One box-plot panel per project, in the style of [plotMultipleCorrelations()].
+#'
+#' @param pairs Named list of per-project event results.
+#' @inheritParams plotEventComparison
+#' @return A ggplot object.
+#' @export
+plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
+                                         title = NULL) {
+  parts <- lapply(names(pairs), function(nm) {
+    p <- pairs[[nm]]
+    sub <- sprintf("%s\nCliff's delta = %.3f, p = %.3g, n = %d+%d", nm,
+                   p$effect, if (is.finite(p$p_value)) p$p_value else NA,
+                   p$n_event, p$n_no_event)
+    df <- data.frame(
+      group = factor(rep(c("No record", "Event"), c(p$n_no_event, p$n_event)),
+                     levels = c("No record", "Event")),
+      value = c(as.numeric(p$no_values), as.numeric(p$event_values))
+    )
+    df <- df[is.finite(df$value), , drop = FALSE]
+    ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
+                                     fill = .data$group)) +
+      ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
+                            colour = "grey30") +
+      ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.5,
+                           colour = "grey25") +
+      ggplot2::scale_fill_manual(values = c("#6C8EBF", "#B23A48"),
+                                 guide = "none") +
+      ggplot2::labs(subtitle = sub) +
+      .dromas_theme(compact = TRUE)
+  })
+  names(parts) <- names(pairs)
+
+  plot <- patchwork::wrap_plots(parts)
+  if (!is.null(title)) {
+    plot <- plot + patchwork::plot_annotation(title = title)
+  }
+  plot & ggplot2::labs(y = y_label)
 }
 
 #' Faceted scatter plots for several datasets

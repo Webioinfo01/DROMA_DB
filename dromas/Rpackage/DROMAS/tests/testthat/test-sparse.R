@@ -39,19 +39,18 @@ test_that("resolving a sparse feature type explains why it cannot be loaded", {
   )
 })
 
-test_that("the cross-project omics fallback never returns a sparse table", {
+test_that("the cross-project omics resolver reports sparse event lists", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
-  expect_error(
-    dromas_resolve_omics_table(con, "CCLE", "mutation_gene"),
-    "sparse event list"
-  )
-  expect_error(
-    dromas_resolve_omics_table(con, "UMPDO1", "mutation_gene"),
-    "sparse event list"
-  )
+  # sparse event lists resolve (for the event layer) and are labelled as such;
+  # matrix callers reject them through .dromas_reject_sparse_omics()
+  res <- dromas_resolve_omics_table(con, "CCLE", "mutation_gene")
+  expect_identical(res$table, "CCLE_mutation_gene")
+  expect_identical(res$layout, "sparse")
+  expect_error(DROMAS:::.dromas_reject_sparse_omics(con, res),
+               "sparse event list")
 
   # a wide type still resolves across projects; without a sample list the
   # table with the most sample columns wins
@@ -60,15 +59,20 @@ test_that("the cross-project omics fallback never returns a sparse table", {
   expect_gt(res$overlap, 0L)
 })
 
-test_that("dromas_api_features() refuses a sparse feature type", {
+test_that("dromas_api_features() searches a sparse event list", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
-  expect_error(
-    dromas_api_features(con, "CCLE", "mutation_gene", query = "TP53"),
-    "sparse event list"
-  )
+  res <- dromas_api_features(con, "CCLE", "mutation_gene", query = "TP53",
+                             limit = 3)
+  expect_identical(res$status, "ok")
+  expect_true("TP53" %in% unlist(res$features))
+
+  fusions <- dromas_api_features(con, "CCLE", "fusion", query = "BCR--ABL1",
+                                 limit = 3)
+  expect_true("BCR--ABL1" %in% unlist(fusions$features))
+
   # the wide path still works
   res <- dromas_api_features(con, "CCLE", "mRNA", query = "TP53", limit = 3)
   expect_identical(res$status, "ok")
@@ -80,6 +84,7 @@ test_that("dromas_api_batch() refuses a sparse feature type", {
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
+  # event types belong to the pair/event layer, not the matrix screen
   expect_error(
     dromas_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
                                feature_type = "mutation_gene")),

@@ -210,6 +210,13 @@ dromas_api_features <- function(con, project, type = "mRNA",
                                 metric = "auc", query = NULL,
                                 limit = 1000L, subset = NULL,
                                 match_response = FALSE) {
+  if (type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    # sparse event list: search the distinct features of the event table
+    table <- dromas_event_table(con, project, type)
+    ids <- .dromas_find_event_ids(con, table, query, limit)
+    return(list(status = "ok", project = project, type = type, table = table,
+                subset = NULL, n = length(ids), features = as.list(ids)))
+  }
   table <- if (isTRUE(match_response) && type != "drug" && is.null(subset)) {
     drug_table <- dromas_resolve_table(con, project, metric = metric)
     samples <- .dromas_sample_columns(con, drug_table)
@@ -220,6 +227,30 @@ dromas_api_features <- function(con, project, type = "mRNA",
   ids <- .dromas_find_feature_ids(con, table, query, limit)
   list(status = "ok", project = project, type = type, table = table,
        subset = subset, n = length(ids), features = as.list(ids))
+}
+
+#' Search the feature column of an event table
+#' @noRd
+.dromas_find_event_ids <- function(con, table, query, limit) {
+  table <- as.character(DBI::dbQuoteIdentifier(con, table))
+  sql <- paste0("SELECT features AS feature_id FROM ", table)
+  params <- list()
+  order <- "feature_id"
+  if (!is.null(query) && nzchar(query)) {
+    query <- tolower(query)
+    sql <- paste0(sql, " WHERE instr(lower(features), ?) > 0")
+    params <- list(query, query, query)
+    order <- paste0("CASE WHEN feature_id = ? THEN 0 ",
+                    "WHEN instr(feature_id, ?) = 1 THEN 1 ",
+                    "ELSE 2 END, feature_id")
+  }
+  sql <- paste0(
+    "SELECT DISTINCT feature_id FROM (", sql, ") ",
+    "ORDER BY ", order, " LIMIT ?"
+  )
+  params <- c(params, list(as.integer(limit)))
+  out <- DBI::dbGetQuery(con, sql, params = params)$feature_id
+  out[!duplicated(out)]
 }#' Compatible datasets for drug-omics pair analysis
 #'
 #' @param con A read-only DROMAS connection.
@@ -246,6 +277,16 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
     data.frame(project = p$project_name, type = types,
                table = vapply(types, function(type) {
                  dromas_matrix_table(con, p$project_name, type)
+               }, character(1)))
+  }))
+  # event tables (mutation_gene / mutation_site / fusion) pair with the drug
+  # projects whose samples they overlap by direct name
+  event_sources <- do.call(rbind, lapply(inventory, function(p) {
+    types <- unlist(p$sparse_feature_types)
+    if (!length(types) || toupper(p$project_name) == "CMP") return(NULL)
+    data.frame(project = p$project_name, type = types,
+               table = vapply(types, function(type) {
+                 dromas_event_table(con, p$project_name, type)
                }, character(1)))
   }))
 
@@ -276,6 +317,31 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
             n_matched = nrow(matched), tumor_types = as.list(tumors[has_samples])
           )
         }
+        # event pairings: direct sample-name overlap, family tables preferred
+        if (!is.null(event_sources)) {
+          drug_cols <- .dromas_sample_columns(con, drug$table)
+          for (j in seq_len(nrow(event_sources))) {
+            event <- event_sources[j, ]
+            table <- tryCatch(
+              dromas_event_table(con, project, event$type, samples = drug_cols),
+              error = function(e) NULL
+            )
+            if (is.null(table) || table != event$table) next
+            overlap <- length(intersect(
+              drug_cols, dromas_event_samples(con, table)
+            ))
+            if (overlap < 3L) next
+            has_samples <- vapply(tumors, function(tumor) {
+              length(.dromas_tumor_samples(anno, drug_cols, tumor)) >= 3L
+            }, logical(1))
+            pairs[[length(pairs) + 1L]] <- list(
+              drug_project = project, metric = drug$metric,
+              omic_project = event$project, feature_type = event$type,
+              n_matched = overlap, tumor_types = as.list(tumors[has_samples]),
+              event = TRUE
+            )
+          }
+        }
       }
     }
   }
@@ -300,6 +366,18 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   if (length(id)) id[[1]] else NULL
 }
 
+#' Exact feature lookup for event tables (features column)
+#' @noRd
+.dromas_exact_event_id <- function(con, table, value) {
+  if (is.null(value) || !nzchar(trimws(value))) return(NULL)
+  value <- trimws(value)
+  id <- DBI::dbGetQuery(con, paste0(
+    "SELECT DISTINCT features FROM ", DBI::dbQuoteIdentifier(con, table),
+    " WHERE features = ? COLLATE NOCASE LIMIT 1"
+  ), params = list(value))$features
+  if (length(id)) id[[1]] else NULL
+}
+
 #' Check values in the selected drug and omics datasets
 #'
 #' @param con A read-only DROMAS connection.
@@ -313,6 +391,40 @@ dromas_api_pair_selection <- function(con, project, omic_project,
                                       feature_type = "mRNA", metric = "auc",
                                       drug = NULL, feature = NULL, tumor_type = "all") {
   drug_table <- dromas_resolve_table(con, project, metric = metric)
+  if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    event_table <- tryCatch(
+      dromas_event_table(con, project, feature_type),
+      error = function(e) NULL
+    )
+    drug <- .dromas_exact_feature_id(con, drug_table, drug)
+    if (is.null(event_table)) {
+      return(list(status = "ok", drug = drug, feature = NULL,
+                  n_samples = NA_integer_, ready = FALSE))
+    }
+    feature <- .dromas_exact_event_id(con, event_table, feature)
+    n <- NA_integer_
+    ready <- FALSE
+    if (!is.null(drug) && !is.null(feature)) {
+      check <- tryCatch(
+        analyzeDrugEventPair(con, project, feature, drug,
+                             feature_type = feature_type, metric = metric,
+                             tumor_type = tumor_type, min_samples = 3L),
+        error = function(e) NULL
+      )
+      if (!is.null(check)) {
+        only <- check$pairs[[1]]
+        n <- only$n_event + only$n_no_event
+        ready <- only$n_event >= 3L && only$n_no_event >= 3L
+        return(list(
+          status = "ok", drug = drug, feature = feature, n_samples = n,
+          ready = ready, n_event = only$n_event,
+          n_no_event = only$n_no_event, n_excluded = only$n_excluded
+        ))
+      }
+    }
+    return(list(status = "ok", drug = drug, feature = feature,
+                n_samples = n, ready = ready))
+  }
   omics_table <- dromas_matrix_table(con, omic_project, feature_type)
   drug <- .dromas_exact_feature_id(con, drug_table, drug)
   feature <- .dromas_exact_feature_id(con, omics_table, feature)
@@ -433,12 +545,19 @@ dromas_api_pair <- function(con, params) {
   omic_project <- .dromas_param_chr(params, "omic_project", NULL)
   if (!is.null(omic_project) && !nzchar(omic_project)) omic_project <- NULL
 
+  feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
+
+  if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    return(.dromas_api_pair_event(con, params, project, drug, feature,
+                                  feature_type, omic_project))
+  }
+
   res <- analyzeDrugOmicPair(
     con,
     project = as.character(project),
     feature = feature,
     drug = drug,
-    feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
+    feature_type = feature_type,
     metric = .dromas_param_chr(params, "metric", "auc"),
     zscore = .dromas_param_lgl(params, "zscore", TRUE),
     min_samples = .dromas_param_num(params, "min_samples", 3L),
@@ -477,6 +596,66 @@ dromas_api_pair <- function(con, params) {
     scatter = dromas_to_png_base64(scatter_plot),
     forest = if (nrow(res$data) > 1L) {
       dromas_to_png_base64(createForestPlot(res))
+    } else {
+      NULL
+    }
+  )
+  res$status <- "ok"
+  res
+}
+
+#' Event-feature branch of POST /api/pair
+#'
+#' @param params Raw request params (for the remaining options).
+#' @param project,drug,feature,feature_type,omic_project Validated pair args.
+#' @return Same shape as [dromas_api_pair()] with `data`, `meta`, `pairs` and
+#'   `plots` (group comparison PNGs); `plots$scatter` holds the box plot.
+#' @noRd
+.dromas_api_pair_event <- function(con, params, project, drug, feature,
+                                   feature_type, omic_project) {
+  res <- analyzeDrugEventPair(
+    con,
+    project = as.character(project),
+    feature = feature,
+    drug = drug,
+    feature_type = feature_type,
+    metric = .dromas_param_chr(params, "metric", "auc"),
+    min_samples = .dromas_param_num(params, "min_samples", 3L),
+    censor_filter = .dromas_param_chr(params, "censor_filter", "all"),
+    tumor_type = .dromas_param(params, "tumor_type", "all"),
+    event_project = if (length(project) == 1L) omic_project else NULL
+  )
+
+  if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
+    res$meta <- as.list(res$meta[1, ])
+  }
+
+  group_plot <- if (length(res$pairs) > 1L) {
+    plotMultipleEventComparisons(
+      res$pairs,
+      y_label = paste0("Drug response (", res$metric, ")"),
+      title = paste(feature, "vs", drug)
+    )
+  } else {
+    only <- res$pairs[[1]]
+    plotEventComparison(
+      only,
+      group_labels = c(paste0("No ", feature, " event"),
+                       paste0(feature, " event")),
+      y_label = paste0("Drug response (", res$metric, ")"),
+      title = paste(feature, "vs", drug),
+      subtitle = sprintf("n = %d + %d (%d not profiled, excluded)",
+                         only$n_event, only$n_no_event, only$n_excluded)
+    )
+  }
+
+  res$plots <- list(
+    scatter = dromas_to_png_base64(group_plot),
+    forest = if (nrow(res$data) > 1L) {
+      dromas_to_png_base64(createForestPlot(
+        res$data, meta = res$meta, effect_label = "Cliff's delta",
+        title = "Per-dataset effects"
+      ))
     } else {
       NULL
     }
@@ -578,6 +757,12 @@ dromas_api_batch <- function(con, params) {
   max_features <- .dromas_param_int(params, "max_features", NULL)
   censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
 
+  if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    stop("Feature type '", feature_type, "' is stored as a sparse event list. ",
+         "Event features use the pair/event endpoint ",
+         "(analyzeDrugEventPair / POST /api/pair), not the batch screen.",
+         call. = FALSE)
+  }
   if (identical(direction, "features")) {
     # `project` is the legacy name for the drug-response dataset.
     dp <- .dromas_param_chr(params, "drug_project")

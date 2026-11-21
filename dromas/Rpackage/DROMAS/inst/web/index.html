@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=batch-modes">
-  <script src="suggestions.js?v=batch-modes" defer></script>
-  <script src="site.js?v=batch-modes" defer></script>
+  <link rel="stylesheet" href="site.css?v=event-pair">
+  <script src="suggestions.js?v=event-pair" defer></script>
+  <script src="site.js?v=event-pair" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -99,7 +99,7 @@
         </nav>
         <form class="tool-form" id="pair-form" data-pair-mode-panel="single">
           <h2 id="pair-title" tabindex="-1">Drug and feature association</h2>
-          <p class="hint">Measure the Spearman correlation between drug response and a molecular feature.</p>
+          <p class="hint" id="pair-hint">Measure the Spearman correlation between drug response and a molecular feature.</p>
           <div class="form-groups">
             <div class="form-group" role="group" aria-labelledby="pair-group-drug">
               <h3 class="group-title" id="pair-group-drug">Drug response</h3>

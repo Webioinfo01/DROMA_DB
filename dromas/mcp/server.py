@@ -202,19 +202,29 @@ def drug_omic_pair(
 ) -> list[TextContent | ImageContent]:
     """Test one drug against one omics feature (E-group analysis).
 
-    Uses Spearman correlation per dataset and a Fisher-z random-effects
-    meta-analysis across datasets. The response includes per-dataset effects
-    and two figures: an expression-vs-response scatter plot and, when more than
-    one dataset contributes, a forest plot with the pooled estimate.
+    Continuous features (mRNA, cnv, meth, protein) use Spearman correlation
+    per dataset with Fisher-z pooling; figures are a scatter plot and, for
+    multiple datasets, a forest plot.
+
+    Event features (mutation_gene, mutation_site, fusion) are stored as event
+    lists, so the test is a two-group Wilcoxon comparison: samples recorded
+    with the event vs samples in the same event table without it. Samples that
+    never appear in the table are not profiled and are excluded (never treated
+    as negative). The effect size is Cliff's delta (negative = the event group
+    has lower response, i.e. more sensitive since high AUC/IC50 means
+    resistant); the result reports recorded / not-recorded / excluded counts.
+    The figure is a box plot by event status.
 
     Args:
         project: one project name or a list of projects (e.g. ["CCLE","GDSC2"]).
         drug: drug name, e.g. "Paclitaxel".
-        feature: feature id, e.g. "CACNA1H".
+        feature: feature id, e.g. "CACNA1H", "BRAF" or "BCR--ABL1".
         metric: "auc" (default) or "log10_ic50"; both are lower = more sensitive.
-        feature_type: omics layer, default "mRNA".
+        feature_type: omics layer; event types (mutation_gene, mutation_site,
+            fusion) switch to the group comparison described above.
         tumor_type: "all" or a tumor type filter applied through sample_anno.
-        zscore: z-score expression within each dataset (default True).
+        zscore: z-score expression within each dataset (continuous features
+            only; ignored for event features).
         omic_project: optional project that provides the omics matrix; set it
             to a project other than `project` for cross-dataset pairing
             (samples matched through harmonized ids). None = auto.
