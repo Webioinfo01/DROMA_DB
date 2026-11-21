@@ -23,6 +23,15 @@ const datasetLabels = {
   Mixed: "Mixed model types"
 };
 
+const modelLabels = {
+  CellLine: "Cell line",
+  PDO: "Patient-derived organoid",
+  PDC: "Patient-derived culture",
+  PDX: "Patient-derived xenograft",
+  Clinical: "Clinical cohort",
+  Tumor: "Tumor sample"
+};
+
 const numberFormat = new Intl.NumberFormat("en-US");
 const suggestionLimit = 24;
 let projects = [];
@@ -34,6 +43,9 @@ function featureLabel(value) { return featureLabels[value] ?? value; }
 function datasetLabel(value) { return datasetLabels[value] ?? value; }
 function tumorLabel(value) {
   return value === "all" ? "All tumor types" : value.charAt(0).toUpperCase() + value.slice(1);
+}
+function modelLabel(value) {
+  return value === "all" ? "All model types" : (modelLabels[value] ?? value);
 }
 
 function esc(value) {
@@ -172,6 +184,7 @@ async function loadProjects() {
   const data = await api("/api/projects");
   projects = data.projects || [];
   renderDatasets();
+  syncModelOptions();
   const names = projects.filter(p => p.analyzable).map(p => p.project_name);
   if (!names.length) {
     el("batch-project").replaceChildren(new Option("No datasets available", ""));
@@ -181,6 +194,14 @@ async function loadProjects() {
   fillSelect(el("batch-project"), names, "CCLE");
   syncBatchFields();
   refreshBatchDrug();
+}
+
+// Model-type facet: the kinds of model that actually carry drug response.
+function syncModelOptions() {
+  const types = Array.from(new Set(
+    projects.filter(project => project.analyzable).map(project => project.dataset_type)
+  )).sort();
+  fillSelect(el("pair-model"), ["all", ...types], el("pair-model").value, modelLabel);
 }
 
 let compatiblePairs = [];
@@ -196,6 +217,7 @@ const omicSelect = el("pair-omic-project");
 const metricSelect = el("pair-metric");
 const typeSelect = el("pair-ftype");
 const tumorSelect = el("pair-tumor");
+const modelSelect = el("pair-model");
 
 const closePairDrug = wireSuggestions(pairDrug, (query, signal) =>
   searchFeatures(activePair?.drug_project, "drug", activePair?.metric, query, signal));
@@ -206,14 +228,29 @@ function pairChoices(rows, key) {
   return Array.from(new Set(rows.map(row => row[key])));
 }
 
+function datasetTypeOf(name) {
+  return projects.find(project => project.project_name === name)?.dataset_type;
+}
+
+// The model-type facet narrows both dataset pickers to one kind of model
+// (cell line, organoid, xenograft, patient-derived culture).
+function visiblePairs() {
+  const type = modelSelect.value;
+  if (!type || type === "all") return compatiblePairs;
+  return compatiblePairs.filter(pair =>
+    datasetTypeOf(pair.drug_project) === type &&
+    datasetTypeOf(pair.omic_project) === type);
+}
+
 function syncPairFields(featureTypeChanged = false) {
   const previousType = activePair?.feature_type;
   const pinnedOmic = omicSelect.value;
   const matchesPin = pair => !pinnedOmic || pair.omic_project === pinnedOmic;
-  const drugChoices = pairChoices(compatiblePairs.filter(matchesPin), "drug_project");
+  const pairs = visiblePairs();
+  const drugChoices = pairChoices(pairs.filter(matchesPin), "drug_project");
   fillSelect(projectSelect, drugChoices, projectSelect.value || "CCLE");
 
-  const matchesDrug = compatiblePairs.filter(pair => pair.drug_project === projectSelect.value);
+  const matchesDrug = pairs.filter(pair => pair.drug_project === projectSelect.value);
   fillSelect(metricSelect, pairChoices(matchesDrug.filter(matchesPin), "metric"),
     metricSelect.value, metricLabel);
   const matchesMetric = matchesDrug.filter(pair => pair.metric === metricSelect.value);
@@ -224,6 +261,17 @@ function syncPairFields(featureTypeChanged = false) {
   omicChoices.sort((a, b) => (b.omic_project === projectSelect.value) - (a.omic_project === projectSelect.value) ||
     b.n_matched - a.n_matched || a.omic_project.localeCompare(b.omic_project));
   const automatic = omicChoices[0];
+  if (!automatic) {
+    activePair = undefined;
+    omicSelect.replaceChildren(new Option("No compatible dataset", ""));
+    fillSelect(tumorSelect, ["all"], "all", tumorLabel);
+    closePairDrug();
+    closePairFeature();
+    syncCrossChips();
+    setStatus("pair-status", "No drug and omics datasets match this selection.");
+    checkPairSelection({ clearUnavailable: true });
+    return;
+  }
   fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pinnedOmic,
     value => value || `Auto (${automatic.omic_project})`);
   activePair = omicChoices.find(pair => pair.omic_project === omicSelect.value) ?? automatic;
@@ -297,6 +345,10 @@ tumorSelect.addEventListener("change", () => {
   syncCrossChips();
   checkPairSelection();
 });
+modelSelect.addEventListener("change", () => {
+  omicSelect.value = "";
+  syncPairFields();
+});
 for (const [key, input] of [["drug", pairDrug], ["feature", pairFeature]]) {
   input.addEventListener("input", () => checkPairSelection({ delay: 180 }));
   input.addEventListener("change", () => {
@@ -346,7 +398,7 @@ function renderChips(container, values, state) {
 }
 
 function syncCrossChips() {
-  const available = compatiblePairs.filter(pair => pair.metric === metricSelect.value &&
+  const available = visiblePairs().filter(pair => pair.metric === metricSelect.value &&
     pair.feature_type === typeSelect.value && (tumorSelect.value === "all" ||
       pair.tumor_types.includes(tumorSelect.value)));
   for (const side of ["drug", "omic"]) {

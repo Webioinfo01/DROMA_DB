@@ -191,6 +191,32 @@ viability 两边）→ 展示时必须去重或标注。
 
 ---
 
+## 追加：分析表单三栏化 + Model type 筛选 ✅ 已完成（2026-11-21）
+
+用户看图反馈「排版有点乱」，要求分成 drug / omics / 过滤三栏，并再加一个
+model type 筛选。
+
+**Files:**
+- Modify: `dromas/Rpackage/DROMAS/inst/web/index.html`（三个表单改成分组
+  结构；新增 `pair-model`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/site.css`（`.form-groups` /
+  `.form-group` / `.group-title`）
+- Modify: `dromas/Rpackage/DROMAS/inst/web/site.js`（model type 分面）
+- Modify: `dromas/README.md`（表单结构说明）
+
+**设计决策：** model type 取**数据集级**语义（`projects.dataset_type`），
+作为**分面**收窄两侧数据集下拉框；不取样本级语义。理由：实测每个有药敏的
+数据集内部 model type 恒定（唯一混合的 GSE280749 里 Tumor 样本没有药敏
+数据），样本级过滤器在当前库里永远筛不掉任何东西，等于死控件。分组用
+`div role="group"` + `h3`（不用 `fieldset/legend`，避免 Chrome 里 legend
+参与 flex 布局的渲染差异）。
+
+**验收**：三个表单在 1600px 下各占三栏；model type 选 PDO 时药敏下拉框只剩
+6 个 PDO 数据集、选 PDX 只剩 Xeva；`devtools::test()` 全绿；golden anchors
+不变（pair rho 0.1063 / n 467，batch 18,879 / 8,149，clinical ROC 0.6693）。
+
+---
+
 ## Task 3：尺度口径披露
 
 **Files:**

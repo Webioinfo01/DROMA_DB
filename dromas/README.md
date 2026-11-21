@@ -23,6 +23,7 @@ so nothing is web-only or MCP-only:
 | Inventory: projects, metrics, feature types, CMP subsets | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
 | Search genes / drugs / features | suggestion dropdowns | `dromas_api_features()` | `GET /api/features` (supports `subset=`) | `list_features` |
 | Tumor types per project | Tumor type dropdown | `dromas_api_tumor_types()` | `GET /api/tumor_types` | `list_tumor_types` |
+| Model type facet (cell line / organoid / xenograft / culture) | Model type dropdown | `projects.dataset_type` | `GET /api/projects` | `list_projects` |
 | Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
 | E: one drug x one feature + scatter/forest figures | Pair analysis tab | `analyzeDrugOmicPair()` + `plotCorrelation()` / `createForestPlot()` | `POST /api/pair` | `drug_omic_pair` |
 | F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
@@ -37,6 +38,24 @@ to populate selectors and dataset counts. For programmers,
 `?DROMAS` on any exported function shows the arguments. For AI clients, each
 MCP tool docstring lists valid values and the discovery tools return them with
 counts.
+
+## Analysis form layout
+
+Every analysis form is a row of three labelled groups, so the reader always
+knows which side of the comparison a field belongs to:
+
+| Group | Pair analysis | Batch screen | Clinical validation |
+|---|---|---|---|
+| **Drug** | response dataset, metric, drug | response dataset, metric, drug | drug |
+| **Omics** | omics dataset, feature type, feature | feature type | gene, normalization |
+| **Filters** | tumor type, model type | screen thresholds | cohort (tumor type) |
+
+The **model type** facet narrows the dataset pickers to one kind of model
+(`projects.dataset_type`: CellLine, PDO, PDC, PDX). It is a dataset-level
+facet, not a sample filter: within a single drug-response dataset the model
+type is constant, so a sample-level filter would never remove anything. The
+**tumor type** filter, in contrast, does filter samples, through
+`sample_anno.TumorType`.
 
 ## Layout
 
