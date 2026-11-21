@@ -775,6 +775,28 @@ td:first-child { font-weight: 600; }
   margin-bottom: 12px;
 }
 
+/* ---- Browse Data annotation views ---- */
+.browse-form { margin: 18px 0 8px; }
+.browse-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2fr);
+  gap: 16px 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.browse-pages {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+@media (max-width: 720px) {
+  .browse-filters { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 720px) {
   .picker { max-height: calc(100vh - 2rem); }
   .picker-option { flex-direction: column; gap: 2px; }

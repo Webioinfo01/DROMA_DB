@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=browse-drugfeature3">
-  <script src="suggestions.js?v=browse-drugfeature3" defer></script>
-  <script src="site.js?v=browse-drugfeature3" defer></script>
+  <link rel="stylesheet" href="site.css?v=browse-data2">
+  <script src="suggestions.js?v=browse-data2" defer></script>
+  <script src="site.js?v=browse-data2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -75,12 +75,51 @@
 
     <section class="wrap page" data-page="datasets" aria-labelledby="datasets-title" hidden>
       <header class="page-heading">
-        <h1 id="datasets-title" tabindex="-1">Datasets</h1>
-        <p class="intro">Browse the models, drug response metrics, and molecular profiles available in DROMAS.</p>
+        <h1 id="datasets-title" tabindex="-1">Browse Data</h1>
+        <p class="intro">Browse datasets, sample annotations, and drug annotations. Search and download any view as CSV.</p>
       </header>
-      <p class="metric-note">Lower dose-response AUC and log10(IC50) values indicate greater drug sensitivity.</p>
-      <p class="status" id="browse-status" role="status">Loading datasets&hellip;</p>
-      <div id="browse-result"></div>
+      <nav class="pair-modes" aria-label="Browse data views">
+        <a href="#datasets" data-browse-link="datasets" aria-current="page">Datasets</a>
+        <a href="#samples" data-browse-link="samples">Samples</a>
+        <a href="#drugs" data-browse-link="drugs">Drugs</a>
+      </nav>
+
+      <div data-browse-panel="datasets">
+        <p class="metric-note">Lower dose-response AUC and log10(IC50) values indicate greater drug sensitivity.</p>
+        <p class="status" id="browse-status" role="status">Loading datasets&hellip;</p>
+        <div id="browse-result"></div>
+      </div>
+
+      <div data-browse-panel="samples" hidden>
+        <form class="browse-form" id="samples-form">
+          <div class="browse-filters">
+            <div><label for="sa-project">Dataset</label><select id="sa-project"><option value="">All datasets</option></select></div>
+            <div><label for="sa-tumor">Tumor type</label><select id="sa-tumor"><option value="all">All tumor types</option></select></div>
+            <div class="browse-search"><label for="sa-q">Search</label><input id="sa-q" type="search" placeholder="Sample or Cellosaurus ID, tumor type, subtype" autocomplete="off"></div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="sa-run" type="submit">Show samples</button>
+            <button class="button secondary" id="sa-download" type="button">Download CSV</button>
+            <p class="status" id="sa-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="samples-result"></div>
+      </div>
+
+      <div data-browse-panel="drugs" hidden>
+        <form class="browse-form" id="drugs-form">
+          <div class="browse-filters">
+            <div><label for="da-project">Dataset</label><select id="da-project"><option value="">All datasets</option></select></div>
+            <div class="browse-search"><label for="da-q">Search</label><input id="da-q" type="search" placeholder="Drug name, MOA, or target" autocomplete="off"></div>
+          </div>
+          <div class="form-actions">
+            <button class="button primary" id="da-run" type="submit">Show drugs</button>
+            <button class="button secondary" id="da-download" type="button">Download CSV</button>
+            <p class="status" id="da-status" role="status"></p>
+          </div>
+        </form>
+        <div class="results" id="drugs-result"></div>
+      </div>
     </section>
 
     <section class="wrap page analysis-page" data-page="analysis" aria-labelledby="analysis-title" hidden>

@@ -142,6 +142,9 @@ function loadClinicalOptions() {
     if (el("df-tumor")) {
       fillSelect(el("df-tumor"), ["all", ...tumorTypes], "all", tumorLabel);
     }
+    if (el("sa-tumor")) {
+      fillSelect(el("sa-tumor"), ["all", ...tumorTypes], "all", tumorLabel);
+    }
     return (data.drugs || []).map(d => d.value);
   }).catch(error => {
     clinicalOptionsRequest = null;
@@ -259,6 +262,7 @@ async function loadProjects() {
   renderDatasets();
   syncModelOptions();
   syncDrugFeatureOptions();
+  syncBrowseProjectOptions();
   syncBatchProjects();
 }
 
@@ -1526,6 +1530,151 @@ el("drugfeature-form").addEventListener("submit", event => {
 });
 dfDrug.addEventListener("input", () => el("df-run").disabled = !dfDrug.value.trim());
 
+// ---- Browse Data: samples / drugs annotation tables ----
+
+const browseForm = {
+  samples: {
+    project: el("sa-project"), tumor: el("sa-tumor"), q: el("sa-q"),
+    status: "sa-status", result: "samples-result", download: "sa-download",
+    columns: [
+      { key: "SampleID", label: "Sample ID" },
+      { key: "HarmonizedIdentifier", label: "Cellosaurus ID" },
+      { key: "ProjectID", label: "Dataset" },
+      { key: "TumorType", label: "Tumor type" },
+      { key: "MolecularSubtype", label: "Subtype" },
+      { key: "DataType", label: "Model type" },
+      { key: "Gender", label: "Gender" },
+      { key: "Age", label: "Age" }
+    ],
+    params: () => {
+      const p = new URLSearchParams({ kind: "samples", limit: 200, offset: browseState.samples.offset });
+      if (el("sa-project").value) p.set("project", el("sa-project").value);
+      if (el("sa-tumor").value && el("sa-tumor").value !== "all") p.set("tumor_type", el("sa-tumor").value);
+      const q = el("sa-q").value.trim();
+      if (q) p.set("q", q);
+      return p;
+    }
+  },
+  drugs: {
+    project: el("da-project"), q: el("da-q"),
+    status: "da-status", result: "drugs-result", download: "da-download",
+    columns: [
+      { key: "DrugName", label: "Drug" },
+      { key: "ProjectID", label: "Dataset" },
+      { key: "MOA", label: "Mechanism" },
+      { key: "Targets", label: "Targets" },
+      { key: "Clinical Phase", label: "Clinical phase" },
+      { key: "Harmonized ID (Pubchem ID)", label: "PubChem ID" }
+    ],
+    params: () => {
+      const p = new URLSearchParams({ kind: "drugs", limit: 200, offset: browseState.drugs.offset });
+      if (el("da-project").value) p.set("project", el("da-project").value);
+      const q = el("da-q").value.trim();
+      if (q) p.set("q", q);
+      return p;
+    }
+  }
+};
+
+const browseState = {
+  samples: { offset: 0, total: 0, rows: [], has_more: false },
+  drugs: { offset: 0, total: 0, rows: [], has_more: false }
+};
+
+function browseColumnValue(row, key) {
+  return row[key] == null || row[key] === "" ? "–" : row[key];
+}
+
+function renderBrowseTable(kind, data) {
+  const state = browseState[kind];
+  const cfg = browseForm[kind];
+  const result = el(cfg.result);
+  state.rows = data.rows || [];
+  state.total = data.total || 0;
+  state.has_more = data.has_more || false;
+  const from = state.total ? state.offset + 1 : 0;
+  const to = state.offset + state.rows.length;
+  let html = `<p class="note">Showing ${fmt(from)}–${fmt(to)} of ${fmt(state.total)} rows.</p>`;
+  html += table(state.rows, cfg.columns, `${kind} annotations`, `No ${kind} matched.`);
+  html += `<div class="browse-pages">`;
+  html += `<button class="button secondary" type="button" data-browse-page="prev" ${state.offset <= 0 ? "disabled" : ""}>Previous</button>`;
+  html += `<button class="button secondary" type="button" data-browse-page="next" ${!state.has_more ? "disabled" : ""}>Next</button>`;
+  html += `</div>`;
+  result.innerHTML = html;
+  result.querySelectorAll("[data-browse-page]").forEach(button => {
+    button.addEventListener("click", () => {
+      const step = 200;
+      state.offset = button.dataset.browsePage === "next"
+        ? state.offset + step : Math.max(0, state.offset - step);
+      loadBrowse(kind);
+    });
+  });
+  setStatus(cfg.status, "");
+}
+
+async function loadBrowse(kind) {
+  const cfg = browseForm[kind];
+  setStatus(cfg.status, `Loading ${kind}…`);
+  try {
+    const data = await api(`/api/annotations?${cfg.params()}`);
+    renderBrowseTable(kind, data);
+  } catch (error) {
+    setStatus(cfg.status, `Could not load ${kind}. ${error.message}`, true);
+  }
+}
+
+// CSV download walks every page so the file holds all matching rows, not just
+// the visible page. The 1000-row page size matches the API's per-request cap.
+async function downloadBrowse(kind) {
+  const cfg = browseForm[kind];
+  const state = browseState[kind];
+  setStatus(cfg.status, "Preparing CSV…");
+  try {
+    const all = [];
+    let offset = 0;
+    const pageSize = 1000;
+    while (true) {
+      const params = cfg.params();
+      params.set("limit", pageSize);
+      params.set("offset", offset);
+      const data = await api(`/api/annotations?${params}`);
+      all.push(...(data.rows || []));
+      if (!data.has_more || !data.rows.length) break;
+      offset += pageSize;
+    }
+    const keys = cfg.columns.map(c => c.key);
+    const lines = [keys.map(k => `"${k.replace(/"/g, '""')}"`).join(",")];
+    for (const row of all) {
+      lines.push(keys.map(k => `"${String(browseColumnValue(row, k)).replace(/"/g, '""')}"`).join(","));
+    }
+    downloadText(`DROMAS_${kind}_annotations.csv`, lines.join("\n"));
+    setStatus(cfg.status, `Downloaded ${fmt(all.length)} rows.`);
+  } catch (error) {
+    setStatus(cfg.status, `Could not download CSV. ${error.message}`, true);
+  }
+}
+
+for (const kind of ["samples", "drugs"]) {
+  const cfg = browseForm[kind];
+  el(`${kind}-form`).addEventListener("submit", event => {
+    event.preventDefault();
+    browseState[kind].offset = 0;
+    loadBrowse(kind);
+  });
+  el(cfg.download).addEventListener("click", () => downloadBrowse(kind));
+  for (const input of [cfg.q]) {
+    input.addEventListener("input", () => { browseState[kind].offset = 0; });
+  }
+}
+
+function syncBrowseProjectOptions() {
+  const names = projects.map(p => p.project_name).sort();
+  for (const select of [el("sa-project"), el("da-project")]) {
+    const chosen = select.value;
+    fillSelect(select, ["", ...names], chosen, value => value || "All datasets");
+  }
+}
+
 function renderNavigation(focus = false) {
   const route = location.hash.slice(1);
   const tools = ["drugfeature", "pair", "batch", "clinical"];
@@ -1534,11 +1683,15 @@ function renderNavigation(focus = false) {
   const pairMode = route === "cross" ? "cross" : "single";
   const batchMode = route === "batch_advanced" ? "advanced" : "single";
   let page = "overview";
-  if (route === "datasets") page = "datasets";
+  if (route === "datasets" || route === "samples" || route === "drugs") page = "datasets";
+  const browseView = ["samples", "drugs"].includes(route) ? route : "datasets";
   if (route === "analysis" || route === "cross" || route === "batch_advanced" || tools.includes(route)) page = "analysis";
 
   for (const panel of document.querySelectorAll("[data-page]")) {
     panel.hidden = panel.dataset.page !== page;
+  }
+  for (const panel of document.querySelectorAll("[data-browse-panel]")) {
+    panel.hidden = panel.dataset.browsePanel !== browseView;
   }
   for (const panel of document.querySelectorAll("[data-tool-panel]")) {
     panel.hidden = panel.dataset.toolPanel !== tool;
@@ -1549,9 +1702,10 @@ function renderNavigation(focus = false) {
   for (const panel of document.querySelectorAll("[data-batch-mode-panel]")) {
     panel.hidden = panel.dataset.batchModePanel !== batchMode;
   }
-  for (const link of document.querySelectorAll("[data-page-link], [data-tool-link], [data-pair-mode-link], [data-batch-mode-link]")) {
+  for (const link of document.querySelectorAll("[data-page-link], [data-tool-link], [data-pair-mode-link], [data-batch-mode-link], [data-browse-link]")) {
     const active = link.dataset.pageLink === page || link.dataset.toolLink === tool ||
-      link.dataset.pairModeLink === pairMode || link.dataset.batchModeLink === batchMode;
+      link.dataset.pairModeLink === pairMode || link.dataset.batchModeLink === batchMode ||
+      link.dataset.browseLink === browseView;
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
@@ -1565,7 +1719,9 @@ function renderNavigation(focus = false) {
   if (focus) {
     let title = page === "analysis" && route !== "analysis" ? route : page;
     if (title === "batch_advanced") title = "batch-advanced";
-    el(`${title}-title`).focus({ preventScroll: true });
+    if (route === "samples" || route === "drugs") title = "datasets";
+    const target = el(`${title}-title`);
+    if (target) target.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
 }
