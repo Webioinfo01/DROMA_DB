@@ -1250,15 +1250,23 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
   const unit = features ? "features" : "drugs";
   return {
     status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`,
-    content: provenance + table(data.data, [
-      { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
-      { key: "effect_size", label: "Spearman rho", digits: 4 },
-      { key: "p_value", label: "p-value" },
-      { key: "q_value", label: "q-value" },
-      { key: "n_samples", label: "Samples" },
-      { key: "direction", label: "Direction" }
-    ], "Batch screen results", `No ${unit} could be tested.`) +
-    figures(data.plots, { volcano: "Volcano plot of effect size and −log10(p)" })
+    content: provenance +
+      (data.data.length ? "" : `<p class="note">No ${unit} could be tested.</p>`),
+    // plots first, then the collapsible hit table, matching the Cross panel
+    mount(result) {
+      showCrossPlots(result, data.plots,
+        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]]);
+      if (data.data.length) {
+        result.append(pagedDetails(data.data, [
+          { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
+          { key: "effect_size", label: "Spearman rho", digits: 4 },
+          { key: "p_value", label: "p-value" },
+          { key: "q_value", label: "q-value" },
+          { key: "n_samples", label: "Samples" },
+          { key: "direction", label: "Direction" }
+        ], "Batch screen results"));
+      }
+    }
   };
 }, () => Boolean(el("batch-project").value &&
   el("batch-omic-project").value && el("batch-ftype").value &&
@@ -1510,17 +1518,24 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
   const skipped = data.skipped || [];
   return {
     status: `${fmt(data.n_significant)} significant hits across ${fmt(data.n_combinations)} dataset combinations.${displayNote}`,
-    content: figures(data.plots, { volcano: "Volcano plot of effect size and −log10(p)" }) +
-      table(data.data, [
-        { key: "drug_project", label: "Drug dataset" },
-        { key: "omics_project", label: "Omics dataset" },
-        { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
-        { key: "effect_size", label: "Spearman rho", digits: 4 },
-        { key: "p_value", label: "p-value" },
-        { key: "q_value", label: "q-value" },
-        { key: "n_samples", label: "Samples" }
-      ], "Advanced batch results", `No ${unit} could be tested.`),
+    content: (data.data.length
+      ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown.</span></p>`
+      : `<p class="note">No ${unit} could be tested.</p>`),
+    // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
+      showCrossPlots(result, data.plots,
+        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]]);
+      if (data.data.length) {
+        result.append(pagedDetails(data.data, [
+          { key: "drug_project", label: "Drug dataset" },
+          { key: "omics_project", label: "Omics dataset" },
+          { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
+          { key: "effect_size", label: "Spearman rho", digits: 4 },
+          { key: "p_value", label: "p-value" },
+          { key: "q_value", label: "q-value" },
+          { key: "n_samples", label: "Samples" }
+        ], "Advanced batch results"));
+      }
       if (data.summary?.length) result.append(pagedDetails(data.summary, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omics_project", label: "Omics dataset" },
