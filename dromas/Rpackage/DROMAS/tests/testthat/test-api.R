@@ -130,6 +130,38 @@ test_that("dromas_api_pair() validates required parameters", {
                "required")
 })
 
+test_that("dromas_api_pair_selection() resolves event features in the omics project", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # CTRP1 carries no fusion table of its own: the event list lives in CCLE,
+  # so the omics project must drive the resolution or every event pairing
+  # across projects fails validation. The drawn combination is the one the
+  # hero Surprise me button produced (8 recorded vs 226 not, 28 not profiled).
+  res <- dromas_api_pair_selection(con, "CTRP1", "CCLE", "fusion",
+                                   drug = "AC55649", feature = "CCDC88C--E2F2")
+  expect_identical(res$status, "ok")
+  expect_identical(res$drug, "AC55649")
+  expect_identical(res$feature, "CCDC88C--E2F2")
+  expect_identical(res$n_event, 8L)
+  expect_identical(res$n_no_event, 226L)
+  expect_identical(res$n_excluded, 7L)
+  expect_true(res$ready)
+
+  # A feature that exists only in another event table still misses.
+  absent <- dromas_api_pair_selection(con, "CTRP1", "CCLE", "fusion",
+                                      drug = "AC55649", feature = "NOT-A-FUSION")
+  expect_null(absent$feature)
+  expect_false(absent$ready)
+
+  # Same family (GDSC2 drug side, GDSC event table) keeps working.
+  same <- dromas_api_pair_selection(con, "GDSC2", "GDSC", "mutation_gene",
+                                    drug = "Dabrafenib", feature = "BRAF")
+  expect_identical(same$feature, "BRAF")
+  expect_true(same$ready)
+})
+
 test_that("dromas_api_batch() caps rows and returns a volcano plot", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

@@ -463,8 +463,19 @@ dromas_api_pair_selection <- function(con, project, omic_project,
                                       drug = NULL, feature = NULL, tumor_type = "all") {
   drug_table <- dromas_resolve_table(con, project, metric = metric)
   if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+    # Event tables can live in a different project than the drug response
+    # (CTRP1 pairs with CCLE's fusion list, GDSC2 with GDSC's mutations).
+    # Resolve through the omics project when the caller names one, exactly
+    # like /api/pair's event_project, so the check validates the table the
+    # analysis will actually read.
+    event_project <- if (!is.null(omic_project) && nzchar(omic_project)) {
+      omic_project
+    } else {
+      NULL
+    }
     event_table <- tryCatch(
-      dromas_event_table(con, project, feature_type),
+      dromas_event_table(con, if (!is.null(event_project)) event_project else project,
+                         feature_type),
       error = function(e) NULL
     )
     drug <- .dromas_exact_feature_id(con, drug_table, drug)
@@ -479,7 +490,8 @@ dromas_api_pair_selection <- function(con, project, omic_project,
       check <- tryCatch(
         analyzeDrugEventPair(con, project, feature, drug,
                              feature_type = feature_type, metric = metric,
-                             tumor_type = tumor_type, min_samples = 3L),
+                             tumor_type = tumor_type, min_samples = 3L,
+                             event_project = event_project),
         error = function(e) NULL
       )
       if (!is.null(check)) {
