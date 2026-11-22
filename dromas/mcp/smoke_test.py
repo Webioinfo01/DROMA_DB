@@ -88,6 +88,14 @@ async def main() -> None:
         assert catalog["total"] >= 1
         assert any("aclitaxel" in d["drug"].lower() for d in catalog["drugs"])
 
+        profile = await client.call_tool(
+            "drug_response_profile", {"drug": "Paclitaxel"},
+        )
+        profile_data = _json_block(profile)
+        assert profile_data["n_datasets"] >= 1
+        assert all("n_measured" in d for d in profile_data["datasets"])
+        assert _count_images(profile) == 1
+
         pair = await client.call_tool(
             "drug_omic_pair",
             {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H"},

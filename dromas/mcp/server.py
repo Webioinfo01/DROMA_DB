@@ -229,6 +229,61 @@ def drug_catalog(
 
 
 @mcp.tool
+def drug_response_profile(
+    drug: str,
+    metric: str = "auc",
+    project: str | None = None,
+    tumor_type: str = "all",
+    data_type: str = "all",
+) -> list[TextContent | ImageContent]:
+    """Show how one drug's response is distributed across datasets.
+
+    Returns per-dataset sample counts (n_samples / n_measured) and the
+    R-rendered distribution figure the web Drug Feature page shows. Raw
+    per-sample values are not included (use the R package or the web table
+    for those).
+
+    Args:
+        drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
+        metric: "auc" (default) or "log10_ic50".
+        project: restrict to one project; None = every measuring dataset.
+        tumor_type: "all" or a tumor type filter.
+        data_type: "all" or a model type filter (cell line / organoid ...).
+    """
+    params: dict[str, Any] = {
+        "drug": drug,
+        "metric": metric,
+        "tumor_type": tumor_type,
+        "data_type": data_type,
+    }
+    if project is not None:
+        params["project"] = project
+    data = _get("/api/drug_feature", params)
+    summary = {
+        "drug": data["drug"],
+        "metric": data["metric"],
+        "metric_note": _metric_blurb(metric),
+        "n_datasets": data["n_datasets"],
+        "datasets": [
+            {
+                "project": d["project"],
+                "dataset_type": d["dataset_type"],
+                "n_samples": d["n_samples"],
+                "n_measured": d["n_measured"],
+            }
+            for d in data["datasets"]
+        ],
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    png = _get("/api/drug_feature_plot", {
+        "drug": drug, "metric": metric, "view": "datasets",
+    }).get("plot")
+    if png:
+        blocks.append(_image(png))
+    return blocks
+
+
+@mcp.tool
 def drug_omic_pair(
     project: str,
     drug: str,
