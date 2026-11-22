@@ -93,6 +93,45 @@ origin 必推，服务器按需（服务器不跑就不推，免得白白制造 
     混训前必须 per-drug 归一化，否则模型学的是"数据集指纹"而不是药效。
 - 数据走 rsync，永不进 git。
 
+## DROMAS 三方对齐（web / MCP / R）
+
+`dromas/` 子仓是单引擎架构：**所有统计与图形只在 DROMAS R 包算一次**，
+plumber API、浏览器页、MCP 适配器都是同一引擎的壳。设计文档见
+`dromas/docs/2026-11-23-three-parity-design.md`。
+
+### 1. 新增能力的完整链路
+
+一项新能力 = 同一提交里走完四件事：
+
+1. **R 函数**：分析函数（返回 data/meta 结构）+ plot 函数（`plot*(x)`
+   直接吃分析返回值）；
+2. **API 端点**：`dromas_api_*` 包装 + `inst/api/plumber.R` 注册；
+3. **壳暴露**：web（`inst/web/site.js`）或 MCP（`dromas/mcp/server.py`
+   工具 + docstring 列合法值）——**任一侧新增，另一侧必须同步评估**，
+   不做就写进 README 说明为什么；
+4. **README 矩阵行**：`dromas/README.md` 的能力矩阵是三方对齐的唯一
+   权威表，新能力必须当天补行，三列（web/R/MCP）填齐。
+
+**判据**：能力对齐看"用户会问的问题"，不看端点镜像。web 的下拉级联
+端点（pair_sides / pair_selection / feature_catalog / clinical_features）
+不进 MCP——MCP 侧等价体验 = docstring 合法值 + `list_*` 发现工具 +
+服务端校验。`table_preview` 是测试/调试端点，不对外。
+
+### 2. MCP 双模式（`dromas/mcp/server.py`）
+
+- **本地模式（默认）**：不设 `DROMAS_API_URL` 时，MCP 进程自动拉起
+  plumber 子进程（本地已装 DROMAS R 包，随机端口），用完随 MCP 退出。
+  用户只需装 R 包 + 有 sqlite。
+- **远程模式**：设了 `DROMAS_API_URL` 直连远端 API。公网部署必须配
+  `DROMAS_API_KEY`（API 与 MCP 同值，Bearer 校验，本地环回豁免）。
+- 部署拓扑与鉴权见 `dromas/deploy/README.md`。
+
+### 3. 改壳不改引擎
+
+对齐、部署、鉴权类改动只动壳层（server.py / plumber.R 的路由与
+filter / site.js / 部署文件 / 文档），不动 `R/` 里的统计与图形实现。
+引擎的行为改动走独立提交，先过 testthat。
+
 ## 脏测试
 
 - 脏尝试放 `scratch/`（已 gitignore），三边同名。
