@@ -1178,6 +1178,161 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
   };
 }, () => pairSelection?.ready === true, true);
 
+// Surprise me ---------------------------------------------------------------
+// The hero shows one worked example. Rolling replaces it with a random real
+// pair analysis: a compatible (drug dataset, metric, omics dataset, feature
+// type) combination, a drug and a feature that are actually measured there,
+// run through the same /api/pair the Pair panel uses. Nothing is
+// pre-generated, so every roll is a live query against the loaded database.
+
+const SURPRISE_MIN_MATCHED = 30; // below this the panel is mostly empty
+const SURPRISE_CANDIDATES = 50;  // catalog page drawn from per roll
+const SURPRISE_ATTEMPTS = 3;     // re-rolls when a random draw cannot run
+const surpriseCatalogs = new Map();
+let surprisePair = null;   // last drawn combination, never repeated
+let surpriseDrug = "";
+let surpriseFeature = "";
+let surpriseRolling = false;
+
+function surprisePool() {
+  // NCI60 is a compound library rather than a curated panel: a random draw
+  // from it produces names like "NSC 12345", which reads as a bug, not as
+  // variety. Same reason the coverage counts footnote calls it out.
+  const rich = compatiblePairs.filter(pair =>
+    pair.drug_project !== "NCI60" && (pair.n_matched ?? 0) >= SURPRISE_MIN_MATCHED);
+  return rich.length ? rich : compatiblePairs.filter(pair => (pair.n_matched ?? 0) >= 3);
+}
+
+function surpriseKey(pair) {
+  return [pair.drug_project, pair.metric, pair.omic_project, pair.feature_type].join("|");
+}
+
+function pickSurprisePair() {
+  const pool = surprisePool().filter(pair => surpriseKey(pair) !== (surprisePair && surpriseKey(surprisePair)));
+  return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+}
+
+async function surpriseCatalog(path, params) {
+  // Rolls repeat datasets often; the catalogs are the same pages every time.
+  const key = `${path}?${params}`;
+  if (!surpriseCatalogs.has(key)) {
+    surpriseCatalogs.set(key, api(`${path}?${params}`));
+  }
+  return surpriseCatalogs.get(key);
+}
+
+function pickOne(values) {
+  return values.length ? values[Math.floor(Math.random() * values.length)] : null;
+}
+
+async function rollSurprise() {
+  if (surpriseRolling) return;
+  surpriseRolling = true;
+  el("hero-surprise").disabled = true;
+  setStatus("hero-status", "Rolling…");
+
+  // The page loads the pair pool for the analysis forms at start-up; a click
+  // that lands first fetches it here rather than failing.
+  if (!compatiblePairs.length) {
+    try {
+      compatiblePairs = (await api("/api/pair_sides")).compatible_pairs || [];
+    } catch (error) {
+      setStatus("hero-status", `Could not load compatible datasets. ${error.message}`, true);
+      surpriseRolling = false;
+      el("hero-surprise").disabled = false;
+      return;
+    }
+  }
+
+  for (let attempt = 1; attempt <= SURPRISE_ATTEMPTS; attempt += 1) {
+    const pair = pickSurprisePair();
+    if (!pair) {
+      setStatus("hero-status", "No compatible datasets are loaded yet.", true);
+      break;
+    }
+    const { drug_project, omic_project, metric, feature_type } = pair;
+    try {
+      // Prevalence-sorted catalogs: the most-measured drugs and the most
+      // frequent events, so a random draw almost always has enough samples.
+      const [drugs, features] = await Promise.all([
+        surpriseCatalog("/api/drugs", new URLSearchParams({
+          project: drug_project, metric, sort: "prevalence", limit: SURPRISE_CANDIDATES
+        })),
+        surpriseCatalog("/api/features", new URLSearchParams({
+          project: omic_project, type: feature_type, metric, limit: SURPRISE_CANDIDATES,
+          ...(isEventType(feature_type) ? { sort: "prevalence" } : {})
+        }))
+      ]);
+      const drug = pickOne((drugs.drugs || []).map(item => item.drug));
+      const feature = pickOne(features.features || []);
+      if (!drug || !feature) throw new Error("the drawn datasets list no candidates");
+      const data = await post("/api/pair", {
+        project: drug_project, omic_project, drug, feature,
+        feature_type, metric, tumor_type: "all"
+      });
+      showSurprise(pair, drug, feature, data);
+      setStatus("hero-status", "");
+      return;
+    } catch (error) {
+      if (attempt === SURPRISE_ATTEMPTS) {
+        setStatus("hero-status", `Could not draw a random pair. ${error.message}`, true);
+      }
+    }
+  }
+  surpriseRolling = false;
+  el("hero-surprise").disabled = false;
+}
+
+function showSurprise(pair, drug, feature, data) {
+  const row = (data.data || [])[0] || {};
+  const event = isEventType(pair.feature_type);
+  const stat = event
+    ? `${fmt(row.n_event)} recorded vs ${fmt(row.n_no_event)} not · Wilcoxon p = ${fmt(row.p)}`
+    : `${fmt(row.n)} matched samples · Spearman rho = ${fmt(row.effect, 4)} (p = ${fmt(row.p)})`;
+  el("hero-kicker").textContent =
+    `${projectLabel(pair.drug_project)} · ${metricLabel(pair.metric)} × ${projectLabel(pair.omic_project)} · ${featureLabel(pair.feature_type)}`;
+  el("hero-title").textContent = `${drug} and ${feature}`;
+  el("hero-note").textContent = stat;
+  const image = el("hero-image");
+  image.src = `data:image/png;base64,${data.plots.scatter}`;
+  image.alt = `${drug} versus ${feature} in ${projectLabel(pair.drug_project)}: ${stat}`;
+  el("hero-open").hidden = false;
+  surprisePair = pair;
+  surpriseDrug = drug;
+  surpriseFeature = feature;
+  surpriseRolling = false;
+  el("hero-surprise").disabled = false;
+}
+
+// Prefill the Single dataset form with the drawn combination and run the
+// check, so the user lands on a ready-to-run form, not an empty one. The
+// selects cascade (project → metric → type → omics), so each is set after
+// the sync that fills its options.
+function openSurpriseInPair() {
+  if (!surprisePair) return;
+  const { drug_project, omic_project, metric, feature_type } = surprisePair;
+  modelSelect.value = "all";
+  projectSelect.value = drug_project;
+  omicSelect.value = "";
+  typeSelect.value = "";
+  metricSelect.value = "";
+  syncPairFields();
+  metricSelect.value = metric;
+  syncPairFields();
+  typeSelect.value = feature_type;
+  syncPairFields();
+  omicSelect.value = omic_project;
+  syncPairFields();
+  pairDrug.value = surpriseDrug;
+  pairFeature.value = surpriseFeature;
+  checkPairSelection();
+  location.hash = "pair";
+  renderNavigation(true);
+}
+
+el("hero-surprise").addEventListener("click", rollSurprise);
+el("hero-open").addEventListener("click", openSurpriseInPair);
+
 // Single dataset screen ---------------------------------------------------
 const batchDrug = el("batch-drug");
 const batchFeature = el("batch-feature");

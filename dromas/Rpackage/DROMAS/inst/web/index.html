@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=clinical-tabs1">
+  <link rel="stylesheet" href="site.css?v=hero-surprise1">
   <script src="suggestions.js?v=suggest-browse3" defer></script>
-  <script src="site.js?v=suggest-browse3" defer></script>
+  <script src="site.js?v=hero-surprise1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -42,11 +42,16 @@
           <!-- Binned sample density from the CCLE pair in droma_v1.0.0.sqlite. -->
           <figure class="hero-figure">
             <figcaption>
-              <span class="figure-kicker">CCLE example</span>
-              <strong>Paclitaxel and CACNA1H</strong>
+              <span class="figure-kicker" id="hero-kicker">CCLE example</span>
+              <strong id="hero-title">Paclitaxel and CACNA1H</strong>
             </figcaption>
-            <img src="ccle-density.webp" width="1080" height="546" alt="Smoothed sample density by standardized CACNA1H expression and paclitaxel AUC. The highest density is among cell lines with low expression.">
-            <p class="figure-note">467 matched cell lines from the DROMAS reference snapshot</p>
+            <img id="hero-image" src="ccle-density.webp" width="1080" height="546" alt="Smoothed sample density by standardized CACNA1H expression and paclitaxel AUC. The highest density is among cell lines with low expression.">
+            <p class="figure-note" id="hero-note">467 matched cell lines from the DROMAS reference snapshot</p>
+            <div class="hero-actions">
+              <button class="button secondary" id="hero-surprise" type="button"><span aria-hidden="true">🎲</span> Surprise me</button>
+              <a class="text-button hero-open" id="hero-open" href="#pair" hidden>Open in Pair analysis <span aria-hidden="true">&rarr;</span></a>
+            </div>
+            <p class="hero-status" id="hero-status" role="status"></p>
           </figure>
         </div>
       </section>

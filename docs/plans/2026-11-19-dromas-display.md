@@ -749,27 +749,61 @@ Pair / Pair Advanced / Batch / Batch Advanced 的 drug 与 feature 框空白时�
 
 ---
 
-## 追加：首页 Surprise me 分类图卡模板（2026-11-22）
+## 追加：首页 Surprise me（2026-11-22）
 
-**方向已定**（待实现）：首页 hero 加 🎲 Surprise me，点击在 8–10 张预生成
-案例卡间轮换（每轮洗牌、一轮不重复、相邻尽量换组学/模型类型；图下 Open in
-analysis 带参数跳对应分析页）。首卡维持 CCLE Paclitaxel×CACNA1H 散点密度。
+**方向已定并落地**：首页 hero 加 🎲 Surprise me。**不预生成卡池**——每次点击
+从真实组合里随机抽一组，调 `/api/pair` 现算现画（用户原话："直接就是随机各种
+组合，类似用户的 pair analysis，只是这次是我们替用户随机选择"）。首卡维持
+CCLE Paclitaxel×CACNA1H 散点密度（论文锚点，零额外请求）。
 
-本段落盘的是**分类（事件）特征的图卡模板**：散点/密度表达连续×连续，事件
-特征（mutation_gene / mutation_site / fusion）是二分组，需要等质感的对应画法。
+**实现（纯前端，`index.html` / `site.css` / `site.js`，无新端点）**：
 
-**设计（用户已看过效果图拍板）**：
+- 组合池：`/api/pair_sides` 已返回全类型全 metric 的 `compatible_pairs`
+  （258 个），页面加载时就载入。骰子复用这份内存数据，不再发请求。
+- 抽组规则：`n_matched ≥ 30`（排除 3 样本的空面板）、排除上一次抽中的组合、
+  **排除 NCI60 药敏侧**（化合物库，随机抽出的名字像 bug 不像多样性，与
+  coverage 脚注同一口径）。实测 300 次抽样出 158 个不同组合、30 个组学侧
+  每个约 10%，分布均匀。
+- 抽值与现算：药/特征从 prevalence 排序的目录页各抽一个（前 50，按请求缓存，
+  重复 roll 不重取；事件类型按出现频率排，min_samples 失败率极低），
+  `POST /api/pair` 渲染返回的 base64 散点/分组图；眉行显示
+  「药敏数据集 · metric × 组学数据集 · 特征类型」，脚注给统计量
+  （rho+p 或 记录/未记录+Wilcoxon p）。失败自动换组重抽，最多 3 次。
+- 跳转：「Open in Pair analysis」落 **Single dataset（simple comparison）**
+  面板（`#pair` 路由默认 `pairMode: "single"`），按 project → metric →
+  type → omics 的级联顺序预填（每级在其选项就绪后设值），再触发
+  `checkPairSelection()`，用户落到的是已校验、Run 可用的表单。
+
+**顺带修掉的既有 bug**：`/api/pair_selection` 的事件分支用 `project` 解析
+事件表、忽略 `omic_project`，而 `/api/pair` 走 `event_project`——「药敏项目 ≠
+事件表所属项目」的组合（CTRP1×CCLE fusion 等，`compatible_pairs` 里本来就有）
+在 Single 表单里永远校验失败。改为按 omics 项目解析，内部校验的
+`analyzeDrugEventPair()` 同样传 `event_project`，与 `/api/pair` 读同一张表。
+回归测试锚定 CTRP1×CCLE fusion（8 记录 / 226 未记录 / 7 未 profiling）。
+
+**验收**：无头 Chrome CDP 实测（5 次 roll）——卡片全不同（覆盖 AUC/IC50、
+mRNA/蛋白组/甲基化/融合/突变）、图与统计量正确、跳转后表单预填且 Run
+可用、无 console error；`devtools::test()` 0 失败。
+
+**未做**：lucky today（按日期定种子的「今日一卡」）——用户选择纯骰子随机；
+相邻卡强制换组学类型（均匀抽样下已自然多样，未加约束）。
+
+## 追加：首页分类（事件）图卡视觉模板（2026-11-22）
+
+Surprise me 的事件组合直接复用 `/api/pair` 的 `plotEventComparison()`
+（灰底箱线 + jitter）。为了让事件卡和首页深绿散点卡等质感，另做了**视觉
+模板**：深绿卡片底上画蜂群 + 半边小提琴 + 迷你箱线。
 
 - 蜂群 + 半边小提琴 + 迷你箱线（IQR + 白色中位线）三件套：点即样本，形状即
   分布，箱即分位数；两组共用一条 AUC 轴，组名下标 `n =`。
 - 深绿卡片底（#17372D）+ 浅绿标记（组色调 #9BC9B8 / #BDEDBC）+ Source
-  Sans 3，与现有 hero 视觉一致。
+  Sans 3，与 hero 视觉一致。
 - 案例取 GDSC2 Dabrafenib AUC × GDSC `mutation_gene` BRAF：63 记录 /
   642 无记录 / 48 无匹配突变谱——与 `analyzeDrugEventPair()` 金标准锚点
   逐数一致，绘制前校验，不符拒画。
 - 落盘 `dromas/scripts/hero_category_card.py`（快照取数 + matplotlib 渲染
   一体，`-o` 重定向输出，站点 woff2 可选参数实例成字重）；`groups.csv`
-  随产物落盘作数据溯源。webp 压缩与卡片 JSON 清单留给 Surprise me 实现段。
+  随产物落盘作数据溯源。
 - 密度核带宽 0.045 AUC、0/1 镜像反射；蜂群 jitter 仅在分组轴、AUC 值不动。
 - QA：validate_figure 17 pass（4 WARN 均为网页卡 vs 投稿图口径差：无
   TIFF、300 dpi、269 mm 宽、DEMO-DATA 实为 jitter 随机数）；PDF 碰撞

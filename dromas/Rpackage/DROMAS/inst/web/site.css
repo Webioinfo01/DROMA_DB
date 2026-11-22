@@ -198,6 +198,18 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .hero-figure img, .figures img { display: block; width: 100%; height: auto; }
 .figure-note { margin-top: 10px; }
 
+/* Surprise me lives on the dark card, so the light-surface button and link
+   colours need dark-card counterparts. */
+.hero-figure .hero-actions { margin-top: 16px; }
+.hero-figure .button.secondary { border-color: #6f9384; color: var(--plot-text); }
+.hero-figure .button.secondary:hover { background: #ffffff14; }
+.hero-figure .button:disabled { background: #ffffff1f; border-color: #ffffff2e; color: #9db8ab; }
+.hero-figure .hero-open { color: var(--plot-muted); }
+.hero-figure .hero-open:hover { color: var(--plot-text); }
+.hero-status { margin-top: 10px; font-size: 0.86rem; color: var(--plot-muted); }
+.hero-status:empty { display: none; }
+.hero-status.error { color: #f3b8bd; }
+
 .coverage {
   display: grid;
   grid-template-columns: minmax(150px, 0.95fr) minmax(0, 3fr);
