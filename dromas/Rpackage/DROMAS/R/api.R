@@ -871,7 +871,7 @@ dromas_api_batch_advanced <- function(con, params) {
 #' @return A list with `data` (per-cohort stats including `auc`), `meta`
 #'   (pooled Cliff's delta), `auc_meta` (pooled AUC), `roc_auc`, `sample_ledger`
 #'   (labelled cohorts excluded or only partially represented, and why) and
-#'   `plots` (ROC + boxplot).
+#'   `plots` (`forest` = pooled evidence, `cohorts` = per-cohort panels).
 #' @export
 dromas_api_clinical <- function(con, ctrdb, params) {
   drug <- .dromas_param_chr(params, "drug")
@@ -897,11 +897,14 @@ dromas_api_clinical <- function(con, ctrdb, params) {
   }
 
   res$plots <- list(
-    roc = dromas_to_png_base64(plotClinicalDrugResponseRoc(res)),
-    box = dromas_to_png_base64(plotGroupComparison(
-      res, title = paste(feature, "vs", drug)
-    ))
+    # Tab 1: the pooled evidence (per-cohort AUCs + meta estimate).
+    # Tab 2: the same cohorts side by side, one panel each.
+    forest = dromas_to_png_base64(plotClinicalAucForest(res)),
+    cohorts = dromas_to_png_base64(plotClinicalCohorts(res))
   )
+  # sample-level rows back the per-cohort panel; they are not worth shipping
+  # over JSON once the figure exists.
+  res$cohort_values <- NULL
   res$status <- "ok"
   res
 }

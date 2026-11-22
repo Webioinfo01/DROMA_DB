@@ -818,20 +818,24 @@ function pagedDetails(rows, columns, label) {
   return details;
 }
 
-function showCrossPlots(result, plots) {
-  const charts = [
-    ["forest", "Effect sizes", "Combination effects and pooled estimate"],
-    ["grid", "Scatterplots", "Drug response and omics measurements by dataset combination"]
-  ].filter(([key]) => plots?.[key]);
-  if (!charts.length) return;
+const CROSS_CHARTS = [
+  ["forest", "Effect sizes", "Combination effects and pooled estimate"],
+  ["grid", "Scatterplots", "Drug response and omics measurements by dataset combination"]
+];
+let plotViewerCount = 0;
+
+function showCrossPlots(result, plots, charts = CROSS_CHARTS, options = {}) {
+  const available = charts.filter(([key]) => plots?.[key]);
+  if (!available.length) return;
 
   const viewer = document.createElement("div");
   viewer.className = "cross-plots";
-  const controls = charts.length > 1 ? `<div class="plot-switch" role="group" aria-label="Result plots">
-    ${charts.map(([key, label], index) => `<button type="button" aria-controls="cross-plot-${key}" aria-pressed="${index === 0}">${label}</button>`).join("")}
+  const prefix = `plot-viewer-${++plotViewerCount}`;
+  const controls = available.length > 1 ? `<div class="plot-switch" role="group" aria-label="Result plots">
+    ${available.map(([key, label], index) => `<button type="button" aria-controls="${prefix}-${key}" aria-pressed="${index === 0}">${label}</button>`).join("")}
   </div>` : "";
-  viewer.innerHTML = controls + charts.map(([key, , caption], index) => `
-    <div id="cross-plot-${key}" class="cross-chart"${index ? " hidden" : ""}>
+  viewer.innerHTML = controls + available.map(([key, , caption], index) => `
+    <div id="${prefix}-${key}" class="cross-chart"${index ? " hidden" : ""}>
       ${figures({ [key]: plots[key] }, { [key]: caption })}
     </div>`).join("");
   const buttons = viewer.querySelectorAll("button");
@@ -843,7 +847,8 @@ function showCrossPlots(result, plots) {
       panels.forEach((panel, i) => { panel.hidden = i !== index; });
     });
   });
-  result.append(viewer);
+  if (options.before instanceof Node) options.before.after(viewer);
+  else result.append(viewer);
 }
 
 const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signal => {
@@ -1554,6 +1559,10 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
         { key: "n_matched", label: "Matched" }
       ], "Sample accounting (partial cohorts are still pooled)", "")
     : "";
+  const clinicalCharts = [
+    ["forest", "Effect sizes", "Per-cohort AUROC with the meta-pooled estimate"],
+    ["cohorts", "Cohorts", "Expression by response in each cohort"]
+  ];
   const pooledAuc = aucMeta && isFinite(aucMeta.effect_size) ? aucMeta.effect_size : data.roc_auc;
   const aucNote = aucMeta && isFinite(aucMeta.ci_lower)
     ? ` (95% CI ${fmt(aucMeta.ci_lower)}–${fmt(aucMeta.ci_upper)}${isFinite(aucMeta.i2) ? `, I² ${fmt(aucMeta.i2)}%` : ""})`
@@ -1571,8 +1580,12 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
     ], "Clinical validation results", "No matching cohorts were found.") +
     `<p class="note"><strong>Pooled AUROC</strong> ${esc(fmt(pooledAuc, 4))}${aucNote} — meta-analysis of per-cohort AUCs, not the raw pooled values.</p>` +
     `<p class="note"><strong>Pooled Cliff's delta</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}).</p>` +
-    ledgerTable +
-    figures(data.plots, { roc: "ROC curve across cohorts", box: "Gene expression by response group" })
+    ledgerTable,
+    // plots first, matching the Cross panel: figures above the tables
+    mount(result) {
+      showCrossPlots(result, data.plots, clinicalCharts,
+        { before: result.querySelector("h3") });
+    }
   };
 });
 

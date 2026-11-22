@@ -378,7 +378,8 @@ dromas_roc <- function(no_values, yes_values,
 #'   `roc_auc` (the pooled AUC), `merged_roc_auc` (AUC of the raw pooled
 #'   values; confounded by cohort), `roc` (merged ROC coordinates),
 #'   `sample_ledger` (labelled cohorts that are excluded or only partially
-#'   represented, and why), `merged`
+#'   represented, and why), `cohort_values` (sample-level rows used by the
+#'   per-cohort panels), `merged`
 #'   (pooled values used for the ROC) and `plots` (filled by the plotting
 #'   layer).
 #' @export
@@ -441,6 +442,17 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
     stringsAsFactors = FALSE
   ))
 
+  cohort_values <- do.call(rbind, lapply(names(groups), function(pid) {
+    g <- groups[[pid]]
+    data.frame(
+      cohort = pid,
+      sample = g$samples,
+      response = g$response,
+      value = as.numeric(g$values[1, ]),
+      stringsAsFactors = FALSE
+    )
+  }))
+
   yes <- unlist(lapply(groups, function(g) {
     as.numeric(g$values[1, g$response == "Response"])
   }), use.names = FALSE)
@@ -460,6 +472,7 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
     merged_roc_auc = roc$auc,
     roc = roc,
     sample_ledger = .dromas_clinical_ledger(groups),
+    cohort_values = cohort_values,
     merged = list(response = yes, non_response = no),
     plots = NULL
   )

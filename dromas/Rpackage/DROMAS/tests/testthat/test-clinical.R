@@ -226,6 +226,29 @@ test_that("the sample ledger reports cohorts that lost labelled samples", {
   expect_identical(res2$roc_auc, res2$data$auc[[1]])
 })
 
+test_that("clinical plots split into pooled and per-cohort views", {
+  skip_if_no_db()
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  res <- analyzeClinicalDrugResponse(con, ctrdb, "Imatinib", "ESR1")
+  expect_s3_class(plotClinicalAucForest(res), "ggplot")
+  expect_s3_class(plotClinicalCohorts(res), "ggplot")
+  # per-cohort panel data: one row per analysed sample, cohort-tagged
+  expect_identical(nrow(res$cohort_values), sum(res$data$n_samples))
+  expect_setequal(unique(res$cohort_values$cohort), res$data$cohort)
+
+  # a single-cohort result still renders both views
+  one <- analyzeClinicalDrugResponse(con, ctrdb, "Letrozole", "ESR1")
+  expect_s3_class(plotClinicalAucForest(one), "ggplot")
+  expect_s3_class(plotClinicalCohorts(one), "ggplot")
+})
+
 test_that("dromas_meta_auc() pools on the logit scale", {
   stats <- data.frame(
     study = c("A", "B", "C"),

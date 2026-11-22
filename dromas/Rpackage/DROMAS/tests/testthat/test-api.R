@@ -147,7 +147,7 @@ test_that("dromas_api_batch() caps rows and returns a volcano plot", {
   expect_gt(nchar(res$plots$volcano), 1000)
 })
 
-test_that("dromas_api_clinical() returns ROC and box plots", {
+test_that("dromas_api_clinical() returns the pooled and per-cohort figures", {
   skip_if_no_db()
   skip_if_no_ctrdb()
   con <- dromas_connect(dromas_test_db())
@@ -169,8 +169,13 @@ test_that("dromas_api_clinical() returns ROC and box plots", {
   expect_identical(res$roc_auc, res$auc_meta$effect_size)
   # Paclitaxel breast cohorts lose no labelled samples: the ledger is empty
   expect_identical(length(res$sample_ledger), 0L)
-  expect_gt(nchar(res$plots$roc), 1000)
-  expect_gt(nchar(res$plots$box), 1000)
+  # tab 1: forest of per-cohort AUROC + pooled estimate
+  # tab 2: one expression panel per cohort
+  expect_setequal(names(res$plots), c("forest", "cohorts"))
+  expect_gt(nchar(res$plots$forest), 1000)
+  expect_gt(nchar(res$plots$cohorts), 1000)
+  # sample-level rows are consumed by the figure and not shipped as JSON
+  expect_null(res$cohort_values)
 })
 
 test_that("dromas_api_health() reports database facts", {

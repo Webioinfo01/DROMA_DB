@@ -36,7 +36,8 @@ A list with \code{feature}, \code{drug}, \code{data} (one row per cohort, includ
 \code{roc_auc} (the pooled AUC), \code{merged_roc_auc} (AUC of the raw pooled
 values; confounded by cohort), \code{roc} (merged ROC coordinates),
 \code{sample_ledger} (labelled cohorts that are excluded or only partially
-represented, and why), \code{merged}
+represented, and why), \code{cohort_values} (sample-level rows used by the
+per-cohort panels), \code{merged}
 (pooled values used for the ROC) and \code{plots} (filled by the plotting
 layer).
 }

@@ -287,6 +287,132 @@ plotClinicalDrugResponseRoc <- function(x, title = "Clinical response ROC") {
     .dromas_theme()
 }
 
+#' Forest plot of per-cohort discrimination with the pooled estimate
+#'
+#' One row per cohort: its AUC with a 95% CI (Hanley-McNeil standard error,
+#' logit scale) sized by inverse-variance weight, plus the meta-pooled AUC as an
+#' open diamond. The dashed line at 0.5 is "no discrimination".
+#'
+#' @param x A result of [analyzeClinicalDrugResponse()].
+#' @param title Plot title.
+#' @return A ggplot object.
+#' @export
+plotClinicalAucForest <- function(x, title = "Discrimination by cohort") {
+  stats <- x$data
+  if (is.null(stats) || nrow(stats) == 0L) {
+    stop("plotClinicalAucForest() needs per-cohort results", call. = FALSE)
+  }
+  a <- pmin(pmax(stats$auc, 0.02), 0.98)
+  se <- .dromas_auc_se(stats$auc, stats$n_response, stats$n_non_response)
+  se_logit <- se / (a * (1 - a))
+  z <- qlogis(a)
+  df <- data.frame(
+    study = stats$cohort,
+    auc = stats$auc,
+    ci_lower = plogis(z - 1.96 * se_logit),
+    ci_upper = plogis(z + 1.96 * se_logit),
+    n = stats$n_samples,
+    stringsAsFactors = FALSE
+  )
+  w <- 1 / pmax(se_logit^2, .Machine$double.eps)
+  df$weight <- 100 * w / sum(w)
+  df$size <- 1.6 + 2.6 * df$weight / max(df$weight)
+  df$study <- factor(df$study, levels = rev(df$study))
+
+  meta <- x$auc_meta
+  p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
+    ggplot2::geom_vline(xintercept = 0.5, linetype = "dashed",
+                        colour = "grey50") +
+    ggplot2::geom_errorbar(
+      ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
+      orientation = "y", width = 0.15, colour = "grey35"
+    ) +
+    ggplot2::geom_point(ggplot2::aes(x = .data$auc, size = .data$size),
+                        colour = "#2C6E9B") +
+    ggplot2::scale_size_identity() +
+    ggplot2::scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25))
+
+  if (!is.null(meta) && is.finite(meta$effect_size)) {
+    pooled <- data.frame(
+      study = "Pooled",
+      auc = meta$effect_size,
+      ci_lower = if (is.finite(meta$ci_lower)) meta$ci_lower else meta$effect_size,
+      ci_upper = if (is.finite(meta$ci_upper)) meta$ci_upper else meta$effect_size
+    )
+    p <- p +
+      ggplot2::geom_point(data = pooled, ggplot2::aes(x = .data$auc),
+                          shape = 23, size = 3.4, fill = "#B23A48") +
+      ggplot2::geom_errorbar(
+        data = pooled,
+        ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
+        orientation = "y", width = 0.12, colour = "#B23A48", linewidth = 0.9
+      )
+  }
+
+  subtitle <- if (!is.null(meta)) {
+    sprintf("pooled AUROC = %.3f%s (%d cohort%s)",
+            meta$effect_size,
+            if (is.finite(meta$ci_lower)) {
+              sprintf(", 95%% CI %.3f-%.3f", meta$ci_lower, meta$ci_upper)
+            } else "",
+            meta$n_datasets,
+            if (identical(meta$n_datasets, 1L)) "" else "s")
+  } else {
+    ""
+  }
+
+  p + ggplot2::labs(x = "AUROC (expression vs response)", y = NULL,
+                    title = title, subtitle = subtitle) +
+    .dromas_theme()
+}
+
+#' Per-cohort panels of expression by response
+#'
+#' One small box plot per cohort on a shared response axis, so several datasets
+#' can be read side by side. Each panel carries its own AUROC, Cliff's delta,
+#' p-value and group sizes.
+#'
+#' @param x A result of [analyzeClinicalDrugResponse()].
+#' @param title Plot title.
+#' @return A ggplot object, or `NULL` when the result carries no sample-level
+#'   values.
+#' @export
+plotClinicalCohorts <- function(x, title = "Expression by response, per cohort") {
+  values <- x$cohort_values
+  if (is.null(values) || nrow(values) == 0L) {
+    return(NULL)
+  }
+  values$response <- factor(values$response,
+                            levels = c("Non_response", "Response"),
+                            labels = c("Non response", "Response"))
+  stats <- x$data
+  labels <- data.frame(
+    cohort = stats$cohort,
+    label = sprintf("AUROC %.2f\n\u03b4 %.2f (p %.2g)\nR %d / NR %d",
+                    stats$auc, stats$effect_size, stats$p_value,
+                    stats$n_response, stats$n_non_response),
+    stringsAsFactors = FALSE
+  )
+
+  ggplot2::ggplot(values, ggplot2::aes(x = .data$response, y = .data$value,
+                                       fill = .data$response)) +
+    ggplot2::geom_boxplot(width = 0.55, outlier.shape = NA, alpha = 0.5,
+                          colour = "grey30") +
+    ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.45,
+                         colour = "grey25") +
+    ggplot2::facet_wrap(~cohort, scales = "free_y") +
+    ggplot2::geom_text(
+      data = labels, inherit.aes = FALSE,
+      ggplot2::aes(x = 1.5, y = Inf, label = .data$label),
+      vjust = 1.2, size = 2.5, lineheight = 0.95, colour = "grey25"
+    ) +
+    ggplot2::scale_fill_manual(values = c("Non response" = "#6C8EBF",
+                                          "Response" = "#B23A48"),
+                               guide = "none") +
+    ggplot2::labs(x = NULL, y = "Expression (log2)", title = title) +
+    .dromas_theme()
+}
+
 #' Box plot comparing responders and non-responders
 #'
 #' @param x A result of [analyzeClinicalDrugResponse()] or a numeric vector of
@@ -539,6 +665,9 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
 #' @return A single base64-encoded PNG string (no `data:` prefix).
 #' @export
 dromas_to_png_base64 <- function(plot, width = 7, height = 5, dpi = 150) {
+  if (is.null(plot)) {
+    return(NULL)
+  }
   file <- tempfile(fileext = ".png")
   on.exit(unlink(file), add = TRUE)
   ggplot2::ggsave(file, plot = plot, width = width, height = height,
