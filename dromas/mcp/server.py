@@ -190,6 +190,45 @@ def list_features(
 
 
 @mcp.tool
+def drug_catalog(
+    query: str | None = None,
+    project: str | None = None,
+    metric: str = "auc",
+    limit: int = 50,
+    offset: int = 0,
+    sort: str = "name",
+) -> list[TextContent]:
+    """Search the drug catalogue across every dataset.
+
+    This is the discovery path for the `drug` argument of the analysis
+    tools (drug_omic_pair, batch_screen, clinical_validate): use it before
+    guessing a drug name.
+
+    Args:
+        query: optional case-insensitive substring, e.g. "paclitaxel".
+        project: restrict to one project; None = every project with the
+            requested metric (counts per project are returned).
+        metric: "auc" (default) or "log10_ic50".
+        limit: maximum number of drugs (max 500).
+        offset: paging offset.
+        sort: "name" (default) or "prevalence" (most measured first,
+            single project with empty query only).
+    """
+    params: dict[str, Any] = {
+        "metric": metric,
+        "limit": limit,
+        "offset": offset,
+        "sort": sort,
+    }
+    if query is not None:
+        params["q"] = query
+    if project is not None:
+        params["project"] = project
+    data = _get("/api/drugs", params)
+    return [_text(data)]
+
+
+@mcp.tool
 def drug_omic_pair(
     project: str,
     drug: str,

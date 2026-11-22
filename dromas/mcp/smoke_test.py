@@ -82,6 +82,12 @@ async def main() -> None:
         ))
         assert cmp_features["table"] == "cmp_mrna_sanger_pdo"
 
+        catalog = _json_block(await client.call_tool(
+            "drug_catalog", {"query": "paclitaxel", "limit": 5},
+        ))
+        assert catalog["total"] >= 1
+        assert any("aclitaxel" in d["drug"].lower() for d in catalog["drugs"])
+
         pair = await client.call_tool(
             "drug_omic_pair",
             {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H"},
