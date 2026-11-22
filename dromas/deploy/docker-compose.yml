@@ -8,6 +8,7 @@ services:
       DROMAS_DB: /data/droma.sqlite
       DROMAS_CTRDB: /data/ctrdb.sqlite
       DROMAS_PORT: "8000"
+      DROMAS_API_KEY: "${DROMAS_API_KEY:-}"
     volumes:
       # read-only: the service must never write to the databases
       - ../../Input:/data:ro
@@ -30,6 +31,7 @@ services:
     environment:
       DROMAS_API_URL: http://api:8000
       DROMAS_MCP_PORT: "8001"
+      DROMAS_API_KEY: "${DROMAS_API_KEY:-}"
     ports:
       - "8001:8001"
     depends_on:

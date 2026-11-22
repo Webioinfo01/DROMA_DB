@@ -69,3 +69,74 @@ cd dromas/mcp
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
 ```
+
+## Public deployment (one server, web + MCP)
+
+The same host serves both interfaces; the only difference is which port the
+client talks to.
+
+```
+                    ┌──────────────────────── host ────────────────────────┐
+ client browser ──▶ │ 8000  plumber: web UI + /api/*  (one R process)      │
+ agent (MCP)    ──▶ │ 8001  fastmcp: /mcp  ──▶ api:8000 (loopback)        │
+                    └──────────────────────────────────────────────────────┘
+```
+
+- **One entry**: the web page and the API share port 8000 (the plumber
+  process serves the static page and the routes). A reverse proxy can put
+  `/mcp` on the same domain by forwarding that path to 8001.
+- **TLS**: terminate it at a reverse proxy (caddy/nginx) in front of both
+  ports. Do not expose 8000/8001 directly to the internet.
+- **Auth**: set `DROMAS_API_KEY` (same value for both containers) and
+  export it before `docker compose up`:
+
+  ```bash
+  export DROMAS_API_KEY=$(openssl rand -hex 24)
+  docker compose up -d --build
+  ```
+
+  With the key set, the API requires `Authorization: Bearer <key>` on
+  non-loopback requests and the MCP server rejects inbound calls without
+  it. Loopback requests (the MCP → API hop, health checks, the web page
+  served from the same host) are exempt, so the deployment keeps working
+  without extra plumbing. An empty key leaves both interfaces open, which
+  is the right setting for a private host and the wrong one for the
+  public internet.
+
+### Client configuration (public MCP)
+
+```json
+{
+  "mcpServers": {
+    "dromas": {
+      "url": "https://your-host/mcp",
+      "headers": { "Authorization": "Bearer <DROMAS_API_KEY>" }
+    }
+  }
+}
+```
+
+## Local mode (user's own machine)
+
+A user with the DROMAS R package and their own sqlite does not need any
+service: the MCP server starts the plumber API itself on a loopback port
+and stops it on exit. Configure one stdio entry:
+
+```json
+{
+  "mcpServers": {
+    "dromas": {
+      "command": "/abs/path/dromas/mcp/.venv/bin/python",
+      "args": ["server.py"],
+      "env": {
+        "DROMAS_MCP_TRANSPORT": "stdio",
+        "DROMAS_DB": "/abs/path/Input/droma.sqlite",
+        "DROMAS_CTRDB": "/abs/path/Input/ctrdb.sqlite"
+      }
+    }
+  }
+}
+```
+
+Setting `DROMAS_API_URL` switches the same server to the remote mode
+(connect to an existing API instead of spawning one).
