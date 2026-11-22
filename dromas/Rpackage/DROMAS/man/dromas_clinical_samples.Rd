@@ -9,7 +9,8 @@ dromas_clinical_samples(con, drug, tumor_type = "all", data_type = "all")
 \arguments{
 \item{con}{A read-only DROMAS connection.}
 
-\item{drug}{Drug name, matched case-insensitively against \code{CliUsedDrug}.}
+\item{drug}{Drug name, matched exactly (case-insensitively) against
+\code{CliUsedDrug}. A partial name is not a match.}
 
 \item{tumor_type}{\code{"all"} or a character vector of tumor types.}
 

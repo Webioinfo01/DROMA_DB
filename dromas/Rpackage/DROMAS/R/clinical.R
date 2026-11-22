@@ -9,7 +9,8 @@
 #' CTRDB cohorts profiled for a drug
 #'
 #' @param con A read-only DROMAS connection.
-#' @param drug Drug name, matched case-insensitively against `CliUsedDrug`.
+#' @param drug Drug name, matched exactly (case-insensitively) against
+#'   `CliUsedDrug`. A partial name is not a match.
 #' @param tumor_type `"all"` or a character vector of tumor types.
 #' @param data_type `"all"` or a character vector of data types.
 #' @return A data.frame of `sample_anno` rows restricted to `ProjectID =
@@ -17,15 +18,20 @@
 #' @export
 dromas_clinical_samples <- function(con, drug, tumor_type = "all",
                                     data_type = "all") {
+  drug <- as.character(drug)
+  if (!length(drug) || !nzchar(trimws(drug[[1]]))) {
+    stop("'drug' must be a non-empty string", call. = FALSE)
+  }
+  drug <- trimws(drug[[1]])
   anno <- DBI::dbGetQuery(
     con,
     paste0(
       "SELECT SampleID, PatientID, Response, TumorType, DataType, CliUsedDrug ",
       "FROM sample_anno WHERE ProjectID = 'CTRDB' ",
       "AND CliUsedDrug IS NOT NULL ",
-      "AND lower(CliUsedDrug) LIKE ?"
+      "AND lower(CliUsedDrug) = lower(?)"
     ),
-    params = list(paste0("%", tolower(drug), "%"))
+    params = list(drug)
   )
   if (nrow(anno) == 0L) {
     stop("No CTRDB samples found for drug: ", drug, call. = FALSE)

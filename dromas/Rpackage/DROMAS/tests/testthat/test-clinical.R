@@ -25,6 +25,19 @@ test_that("dromas_clinical_samples() finds Paclitaxel breast cohorts", {
   expect_true(all(breast$Response %in% c("Response", "Non_response")))
 })
 
+test_that("dromas_clinical_samples() matches the whole drug name only", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # "nib" is a substring of seven CTRDB drugs (Imatinib, Tipifarnib,
+  # ibrutinib, ...); pooling them as one drug is not a match.
+  expect_error(dromas_clinical_samples(con, "nib"), "No CTRDB samples")
+  lower <- dromas_clinical_samples(con, "paclitaxel")
+  stored <- dromas_clinical_samples(con, "Paclitaxel")
+  expect_equal(lower, stored)
+})
+
 test_that("analyzeClinicalDrugResponse() reproduces the manuscript gold standard", {
   skip_if_no_db()
   skip_if_no_ctrdb()
