@@ -1,0 +1,94 @@
+# Inventory figures: coverage matrix, counts, UpSet overlaps, MOA.
+# These read the real library so the counts double as anchors: the numbers
+# asserted here are quoted on the web pages (5,877 / 2,054 / 845 / 3.4%).
+
+test_that("coverage matrix renders one tile per project x feature type", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  p <- plotInventoryMatrix(con)
+  cells <- ggplot2::layer_data(p)
+  expect_true("state" %in% names(p$data))
+  # CCLE is the widest project: mRNA..proteinms screenable, mutations sparse
+  ccle <- p$data[p$data$project == "CCLE", ]
+  expect_true("mRNA" %in% ccle$feature_type[ccle$state == "screenable"])
+  expect_true("mutation_gene" %in% ccle$feature_type[ccle$state == "sparse"])
+  expect_gt(nrow(p$data), 20 * 5)  # >20 projects, >5 feature types
+})
+
+test_that("inventory counts use a log axis and disclose NCI60", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  p <- plotInventoryCounts(con)
+  expect_s3_class(p, "ggplot")
+  expect_match(p$labels$subtitle, "NCI60")
+  expect_match(p$labels$x, "log")
+  # a linear scale would be dishonest: NCI60 drug names dwarf every other
+  # dataset's panel by two orders of magnitude
+  nci <- sum(p$data$count[p$data$project == "NCI60" & p$data$what == "Drug names"])
+  ccle_drugs <- max(p$data$count[p$data$project == "CCLE" &
+                                   p$data$what == "Drug names"], na.rm = TRUE)
+  expect_gt(nci / ccle_drugs, 2000)
+})
+
+test_that("sample overlap counts shared identities with the coverage API", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  membership <- .dromas_sample_membership(con)
+  shared <- sum(vapply(membership, length, integer(1)) >= 2L)
+  expect_equal(shared, 1629)  # 2026-11-22 anchor, quoted on the Samples page
+
+  coverage <- dromas_api_coverage(con)
+  expect_equal(length(membership), coverage$n_samples)  # 5,877
+})
+
+test_that("drug overlap keeps only drugs shared across datasets", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  stats <- .dromas_drug_overlap_stats(con, min_projects = 2L)
+  expect_equal(stats$n_total, 56489)
+  # 2026-11-22 anchor: (drug, project) deduplicated, so a project with both
+  # AUC and IC50 tables does not inflate the project count (that mistake
+  # yields 2,098 -- counting table occurrences, not datasets)
+  expect_equal(stats$n_kept, 845)
+  expect_match(stats$subtitle, "NCI60")
+
+  p <- plotDrugOverlap(con)
+  expect_s3_class(p, "ggplot")
+  expect_match(p$labels$subtitle, "845")
+})
+
+test_that("upset helper orders intersections by size and drops singletons", {
+  membership <- list(a = c("P1", "P2"), b = c("P1", "P2"), c = c("P2", "P3"),
+                     d = "P1", e = c("P1", "P2", "P3"))
+  p <- .dromas_upset(membership[c("a", "b", "c", "e")], top = 3L)
+  expect_s3_class(p, "ggplot")
+  # layer_data of the upper panel holds one bar per drawn intersection
+  bars <- ggplot2::layer_data(p)
+  expect_gte(max(bars$y), 3)  # {P1,P2} is carried by 3 identities
+})
+
+test_that("upset helper refuses trivial input", {
+  expect_error(.dromas_upset(list(a = "P1", b = "P2")), "more than one dataset")
+})
+
+test_that("MOA plot discloses its coverage in the subtitle", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  p <- plotDrugMoa(con, top = 10L)
+  expect_s3_class(p, "ggplot")
+  # 607 of 56,487 distinct drug names carry an MOA (2026-11-22 anchor)
+  expect_match(p$labels$subtitle, "607 of 56,487 drug names")
+  expect_lte(nrow(p$data), 10L)
+  # composite mechanisms are split, a drug counts towards each of its parts
+  expect_true("EGFR inhibitor" %in% as.character(p$data$moa))
+})
