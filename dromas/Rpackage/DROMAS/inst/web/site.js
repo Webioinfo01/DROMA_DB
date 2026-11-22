@@ -1401,7 +1401,8 @@ const dfModel = el("df-model");
 const dfTumor = el("df-tumor");
 
 const closeDfDrug = wireSuggestions(dfDrug, (query, signal) =>
-  searchFeatures(null, "drug", dfMetric.value || "auc", query, signal), {
+  api(`/api/drugs?q=${encodeURIComponent(query)}&limit=${suggestionLimit}`, { signal })
+    .then(data => (data.drugs || []).map(drug => drug.drug)), {
   limit: suggestionLimit,
   empty: "Type a drug name to search across all datasets."
 });
