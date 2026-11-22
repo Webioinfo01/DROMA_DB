@@ -90,6 +90,17 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
 - **2026-11-18 已入库为 `CMP_mRNA`**（40,897 基因 × 1,898 模型，列名=droma SampleID），
   `sample_anno` 增 1,898 行 `ProjectID='CMP'`，`projects` 增 CMP 行；构建脚本
   `scripts/build_cmp_mrna.py`，变更日志 `others/CMP/cmp_mrna_change_log.csv`。
+- **2026-11-22 拆分为三个普通项目**（`Input/scripts/split_cmp_projects.py`）：
+  `cmp_mrna_broad_cellline` → **`cmp_broad`**（CellLine，1,203）、
+  `cmp_mrna_sanger_cellline` → **`cmp_sanger`**（CellLine，440）、
+  `cmp_mrna_sanger_pdo` → **`cmp_pdo`**（PDO，255）；表名相应改为
+  `cmp_broad_mRNA` / `cmp_sanger_mRNA` / `cmp_pdo_mRNA`，`projects` 的 CMP 行
+  删除，`sample_anno` 的 ProjectID 逐模型改派。旧名 `CMP` 不再存在。
+- **`cmp_pdo` 附带已发表药敏**：Herranz-Ors et al. 2026（Nature，类器官生物库）
+  补充表 9——21 个结直肠类器官 × 8 个单药 IC50（µM，log10 入库），存为
+  `cmp_pdo_drug_ic50_log10`；策展表 `others/CMP_PDO_panel/cmp_pdo_ic50_um.csv`。
+  注意：**无删失标记**（论文未发表 censoring），高于测试上限的 IC50 是外推值；
+  面板只覆盖 EGFR–RAS–MAPK 靶向药，不是全库筛选。
 - ⚠️ Broad/Sanger 内部差异小（逐基因中位差 -0.004，r=0.99）可整体 pool；
   但 **CMP 与 `GDSC_mRNA` 有系统偏移（r≈0.81，中位差 ~0.8）**，禁止混入同一预训练矩阵。
 - 定位：现行主线用 Broad×PRISM 训练，Sanger×GDSC2 作主留出面板；

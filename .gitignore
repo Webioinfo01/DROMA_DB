@@ -35,6 +35,7 @@ Input/*.sqlite-wal
 /Input/others/*
 !/Input/others/drug/
 !/Input/others/CMP/
+!/Input/others/CMP_PDO_panel/
 !/Input/others/Gao2015_PDXE/
 !/Input/others/PDTXBreast_pharmaco/
 !/Input/others/logs/
