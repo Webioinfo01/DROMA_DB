@@ -18,7 +18,9 @@ dromas_api_drug_catalog(
 
 \item{project}{Optional project name. \code{NULL} searches all projects.}
 
-\item{metric}{Metric for the project scope.}
+\item{metric}{Metric that scopes the catalog (\code{"auc"} or \code{"log10_ic50"}),
+in both the project and the global scope. A drug measured only under the
+other metric is not listed.}
 
 \item{query}{Case-insensitive substring filter on the drug name.}
 

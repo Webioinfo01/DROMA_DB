@@ -49,7 +49,9 @@
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param project Optional project name. `NULL` searches all projects.
-#' @param metric Metric for the project scope.
+#' @param metric Metric that scopes the catalog (`"auc"` or `"log10_ic50"`),
+#'   in both the project and the global scope. A drug measured only under the
+#'   other metric is not listed.
 #' @param query Case-insensitive substring filter on the drug name.
 #' @param limit Maximum number of drugs to return.
 #' @param offset Number of matches to skip (for paging).
@@ -94,11 +96,11 @@ dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
                 drugs = drugs, has_more = (offset + limit) < total))
   }
 
-  # Global scope: count distinct tables per drug name directly. DISTINCT over
-  # the UNION of feature_id is not enough: the same name can appear in an AUC
-  # and an IC50 table of the same project.
-  tables <- unique(c(.dromas_drug_tables(con, "auc"),
-                     .dromas_drug_tables(con, "log10_ic50")))
+  # Global scope: count distinct tables per drug name directly.  The metric
+  # decides which tables count -- a drug measured only as log10 IC50 is not a
+  # valid choice while the selected metric is AUC, so the global scope must
+  # follow the metric exactly like the project scope does.
+  tables <- .dromas_drug_tables(con, metric)
   parts <- lapply(unname(tables), function(table) {
     DBI::dbGetQuery(
       con,

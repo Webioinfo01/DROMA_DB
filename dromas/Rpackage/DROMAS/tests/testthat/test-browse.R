@@ -35,6 +35,16 @@ test_that("drug catalog respects project and metric scope", {
 
   expect_error(dromas_api_drug_catalog(con, project = "CCLE", metric = "nope"),
                "Unsupported metric")
+
+  # The global scope follows the metric too: Sotorasib is measured only in
+  # IC50 tables, so it must not surface while the metric is AUC.
+  auc_only <- dromas_api_drug_catalog(con, metric = "auc", query = "sotorasib")
+  ic50_only <- dromas_api_drug_catalog(con, metric = "log10_ic50",
+                                       query = "sotorasib")
+  expect_identical(auc_only$total, 0L)
+  expect_gt(ic50_only$total, 0L)
+  expect_true("Sotorasib" %in%
+                vapply(ic50_only$drugs, function(d) d$drug, character(1)))
 })
 
 test_that("drug feature returns per-dataset response values and annotations", {

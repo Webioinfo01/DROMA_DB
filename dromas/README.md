@@ -20,8 +20,9 @@ so nothing is web-only or MCP-only:
 
 | Capability | Web (interactive) | R (programmers) | HTTP | MCP (AI clients) |
 |---|---|---|---|---|
-| Inventory: projects, metrics, feature types, CMP subsets | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
-| Search genes / drugs / features | suggestion dropdowns | `dromas_api_features()` | `GET /api/features` (supports `subset=`) | `list_features` |
+| Inventory: projects, metrics, feature types | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
+| Search genes / drugs / features | suggestion dropdowns | `dromas_api_features()` | `GET /api/features` | `list_features` |
+| Drug catalogue (search, browse all, metric-scoped) | Drug pickers | `dromas_api_drug_catalog()` | `GET /api/drugs` (`metric=` scopes it) | — |
 | Tumor types per project | Tumor type dropdown | `dromas_api_tumor_types()` | `GET /api/tumor_types` | `list_tumor_types` |
 | Model type facet (cell line / organoid / xenograft / culture) | Model type dropdown | `projects.dataset_type` | `GET /api/projects` | `list_projects` |
 | Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
