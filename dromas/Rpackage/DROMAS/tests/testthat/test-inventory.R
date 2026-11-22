@@ -92,3 +92,54 @@ test_that("MOA plot discloses its coverage in the subtitle", {
   # composite mechanisms are split, a drug counts towards each of its parts
   expect_true("EGFR inhibitor" %in% as.character(p$data$moa))
 })
+
+test_that("inventory plot endpoint returns base64 PNGs per view", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  for (view in c("matrix", "counts", "sample_overlap", "drug_overlap",
+                 "moa")) {
+    out <- dromas_api_inventory_plot(con, view = view)
+    expect_equal(out$status, "ok")
+    expect_match(out$plot, "^[A-Za-z0-9+/=]+$")
+  }
+  expect_error(dromas_api_inventory_plot(con, view = "nope"), "arg")
+})
+
+test_that("drug feature plot endpoint shares query params with the table", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  out <- dromas_api_drug_feature_plot(con, "Paclitaxel", metric = "auc",
+                                      view = "datasets")
+  expect_equal(out$status, "ok")
+  expect_equal(out$n_datasets, 14L)  # 2026-11-22 anchor
+  expect_match(out$plot, "^[A-Za-z0-9+/=]+$")
+
+  grouped <- dromas_api_drug_feature_plot(con, "Paclitaxel", metric = "auc",
+                                          project = "CCLE", view = "gender")
+  expect_equal(grouped$project, "CCLE")
+  expect_error(dromas_api_drug_feature_plot(con, "Paclitaxel",
+                                            view = "gender"),
+               "one project")
+})
+
+test_that("projects response carries per-project response model counts", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  projects <- dromas_api_projects(con)$projects
+  ccle <- projects[[which(vapply(projects,
+                                 function(p) p$project_name == "CCLE",
+                                 logical(1)))]]
+  expect_gt(ccle$n_response_samples, 0L)
+  expect_lte(ccle$n_response_samples, ccle$sample_count)
+  # a response-only dataset keeps its full model count
+  pdtx <- projects[[which(vapply(projects,
+                                 function(p) p$project_name == "PDTXBreast",
+                                 logical(1)))]]
+  expect_equal(pdtx$n_response_samples, pdtx$sample_count)
+})

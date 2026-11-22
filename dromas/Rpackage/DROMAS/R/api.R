@@ -49,16 +49,38 @@
 #' @export
 dromas_api_projects <- function(con) {
   projects <- dromas_project_info(con)
+  tables <- .dromas_table_names(con)
   rows <- lapply(seq_len(nrow(projects)), function(i) {
     p <- projects$project_name[[i]]
     metrics <- tryCatch(dromas_available_metrics(con, p),
                         error = function(e) character(0))
+    # models that actually carry a response measurement = sample columns of
+    # the project's response tables that sample_anno knows (the Table 1
+    # "# Models" vs "w/ response" distinction, per project)
+    response_tables <- grep(
+      sprintf("^%s_(drug_auc|drug_ic50_log10)$", p), tables, value = TRUE
+    )
+    n_response <- 0L
+    if (length(response_tables)) {
+      seen <- character(0)
+      anno <- DBI::dbGetQuery(
+        con, "SELECT SampleID FROM sample_anno WHERE ProjectID = ?",
+        params = list(p)
+      )$SampleID
+      for (table in response_tables) {
+        columns <- setdiff(DBI::dbListFields(con, table),
+                           dromas_meta_columns())
+        seen <- union(seen, intersect(columns, anno))
+      }
+      n_response <- length(seen)
+    }
     list(
       project_name = p,
       dataset_type = projects$dataset_type[[i]],
       data_types = projects$data_types[[i]],
       sample_count = projects$sample_count[[i]],
       drug_count = projects$drug_count[[i]],
+      n_response_samples = n_response,
       analyzable = length(metrics) > 0L,
       metrics = as.list(metrics),
       feature_types = as.list(.dromas_screenable_feature_types(con, p)),

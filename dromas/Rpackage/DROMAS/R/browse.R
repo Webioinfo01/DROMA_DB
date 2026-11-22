@@ -459,3 +459,78 @@ dromas_api_table_preview <- function(con, project, data_type,
   list(status = "ok", project = project, table = table, layout = layout,
        columns = names(rows), rows = .dromas_rows(rows), note = note)
 }
+
+#' Inventory figures for the Browse Data views
+#'
+#' One endpoint per whole-library figure. Every figure is a global fact
+#' (it does not change with the browse filters), so the front end fetches
+#' each once and caches it for the session.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param view Which figure: `"matrix"`, `"counts"`, `"sample_overlap"`,
+#'   `"drug_overlap"`, or `"moa"`.
+#' @param top Intersections or categories to show, where applicable.
+#' @return A list with `status`, `view` and `plot` (base64 PNG).
+#' @export
+dromas_api_inventory_plot <- function(con, view,
+                                      top = 15L) {
+  view <- match.arg(view, c("matrix", "counts", "sample_overlap",
+                            "drug_overlap", "moa"))
+  sizes <- list(matrix = c(9, 7.5), counts = c(9, 6),
+                sample_overlap = c(9, 5.5), drug_overlap = c(9, 5.5),
+                moa = c(9, 5.5))
+  plot <- switch(view,
+    matrix = plotInventoryMatrix(con),
+    counts = plotInventoryCounts(con),
+    sample_overlap = plotSampleOverlap(con, top = top),
+    drug_overlap = plotDrugOverlap(con, top = top),
+    moa = plotDrugMoa(con, top = top)
+  )
+  size <- sizes[[view]]
+  list(status = "ok", view = view,
+       plot = dromas_to_png_base64(plot, width = size[[1]],
+                                   height = size[[2]]))
+}
+
+#' Response distribution figure for the Drug Feature page
+#'
+#' `view = "datasets"` draws every measuring dataset in one panel. The
+#' grouped views (`tumor_type`, `subtype`, `gender`, `age`) require a single
+#' `project` and share the query parameters with [dromas_api_drug_feature()],
+#' so the figure and the table show identical values.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param drug,metric,project,tumor_type,data_type Same meaning as in
+#'   [dromas_api_drug_feature()].
+#' @param view `"datasets"`, `tumor_type`, `subtype`, `gender` or `age`.
+#' @param bins Quantile bins for `view = "age"`.
+#' @return A list with `status`, `view` and `plot` (base64 PNG).
+#' @export
+dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
+                                         project = NULL,
+                                         tumor_type = "all",
+                                         data_type = "all",
+                                         view = "datasets",
+                                         bins = 4L) {
+  view <- match.arg(view, c("datasets", "tumor_type", "subtype",
+                            "gender", "age"))
+  feature <- dromas_api_drug_feature(
+    con, drug, metric = metric,
+    projects = if (is.null(project) || identical(view, "datasets")) NULL
+               else project,
+    tumor_type = tumor_type, data_type = data_type
+  )
+  plot <- if (identical(view, "datasets")) {
+    plotDrugFeatureDatasets(feature)
+  } else {
+    if (is.null(project) || length(project) != 1L) {
+      stop("view '", view, "' needs exactly one project", call. = FALSE)
+    }
+    plotDrugFeatureGroups(feature, project, group_by = view, bins = bins)
+  }
+  height <- if (identical(view, "datasets")) max(5, 0.55 * feature$n_datasets + 2)
+            else 5.5
+  list(status = "ok", view = view, project = project,
+       n_datasets = feature$n_datasets,
+       plot = dromas_to_png_base64(plot, width = 9, height = height))
+}

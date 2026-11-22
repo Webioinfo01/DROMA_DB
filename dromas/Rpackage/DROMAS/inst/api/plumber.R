@@ -119,6 +119,28 @@ pr <- plumber::pr_get(pr, "/api/drug_feature",
   ))
 })
 
+pr <- plumber::pr_get(pr, "/api/inventory_plot",
+                      function(res, view = c("matrix", "counts",
+                                             "sample_overlap", "drug_overlap",
+                                             "moa"),
+                                top = 15L) {
+  .handle(res, dromas_api_inventory_plot(con, view = view,
+                                         top = as.integer(top)))
+})
+
+pr <- plumber::pr_get(pr, "/api/drug_feature_plot",
+                      function(res, drug, metric = "auc", project = NULL,
+                                tumor_type = "all", data_type = "all",
+                                view = c("datasets", "tumor_type", "subtype",
+                                         "gender", "age"),
+                                bins = 4L) {
+  .handle(res, dromas_api_drug_feature_plot(
+    con, drug, metric = metric, project = project,
+    tumor_type = tumor_type, data_type = data_type, view = view,
+    bins = as.integer(bins)
+  ))
+})
+
 pr <- plumber::pr_get(pr, "/api/annotations",
                       function(res, kind = "samples", project = NULL,
                                 tumor_type = NULL, q = NULL,
