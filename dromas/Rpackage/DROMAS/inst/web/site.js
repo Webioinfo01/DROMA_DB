@@ -55,6 +55,39 @@ function el(id) { return document.getElementById(id); }
 function metricLabel(value) { return metricLabels[value] ?? value; }
 function featureLabel(value) { return featureLabels[value] ?? value; }
 function datasetLabel(value) { return datasetLabels[value] ?? value; }
+
+// One canonical order for every feature-type select. Sorting the same list
+// alphabetically in one panel put "Copy number" first there and "mRNA
+// expression" first everywhere else.
+const featureTypeOrder = Object.keys(featureLabels);
+function sortFeatureTypes(types) {
+  const rank = value => {
+    const index = featureTypeOrder.indexOf(value);
+    return index < 0 ? featureTypeOrder.length : index;
+  };
+  return [...types].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+// Switching the metric changes which datasets can be screened, so the label
+// carries that consequence and the dataset list never changes silently.
+// Advanced panels gate both sides; single panels fix the response dataset
+// with a dropdown and only the omics count moves.
+function advancedMetricLabel(pairs, currentType, metric) {
+  const scoped = pairs.filter(pair => pair.metric === metric);
+  const types = [...new Set(scoped.map(pair => pair.feature_type))];
+  const type = types.includes(currentType) ? currentType : types[0];
+  const rows = scoped.filter(pair => pair.feature_type === type);
+  const drugs = new Set(rows.map(pair => pair.drug_project)).size;
+  const omics = new Set(rows.map(pair => pair.omic_project)).size;
+  return `${metricLabel(metric)} (${fmt(drugs)} drug · ${fmt(omics)} omics)`;
+}
+
+function singleMetricLabel(pairs, metric) {
+  const omics = new Set(pairs
+    .filter(pair => pair.metric === metric)
+    .map(pair => pair.omic_project)).size;
+  return `${metricLabel(metric)} (${fmt(omics)} omics)`;
+}
 function tumorLabel(value) {
   return value === "all" ? "All tumor types" : value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -200,7 +233,7 @@ function renderDatasets() {
 // GDSC_mRNA, NCI60 can use CCLE_cnv). The pair inventory already records
 // exactly those resolvable combinations, so reuse it.
 function batchFeatureTypes(rows) {
-  const types = pairChoices(rows, "feature_type").sort();
+  const types = sortFeatureTypes(pairChoices(rows, "feature_type"));
   if (types.length || pairsLoaded) return types;
   return ["mRNA"];
 }
@@ -220,7 +253,8 @@ function syncBatchFields() {
   if (!dp) return;
   const pairs = compatiblePairs.filter(pair => pair.drug_project === dp);
   const metric = syncSelect(el("batch-metric"), pairChoices(pairs, "metric"),
-    el("batch-metric").value, "auc", metricLabel);
+    el("batch-metric").value, "auc",
+    value => singleMetricLabel(pairs, value));
   const withMetric = pairs.filter(pair => pair.metric === metric);
   // The dataset with the most matched samples comes first: it is the matrix
   // the old resolver picked by overlap, so the default stays familiar.
@@ -313,43 +347,110 @@ const closePairFeature = wireSuggestions(pairFeature, (query, signal) =>
   blocked: () => activePair ? "" : "Choose compatible datasets first."
 });
 
-// Browse all pickers on the Pair form, scoped to the datasets already chosen
-// so the list contains only drugs/features that can actually be paired.
+// ---- Browse all: one picker entry point per drug/feature search box ----
+//
+// Every panel that asks for a drug or a feature by name carries the same
+// "Browse all …" link. The picker is scoped to what the form will accept, so
+// a picked value can be submitted without a second validation step.
+
+// The cross and batch forms choose datasets as chips, not one dropdown.
+// Drugs are scoped to the metric (all selected datasets); features come from
+// the first selected omics dataset, because the catalogue endpoint answers
+// per dataset and the mRNA matrices share their feature ids.
+function drugPickerScope(projects, metric) {
+  const selected = [...projects];
+  return selected.length === 1
+    ? { project: selected[0],
+        scope: `${projectLabel(selected[0])} · ${metricLabel(metric)}` }
+    : { project: null, scope: `${metricLabel(metric)} · all selected datasets` };
+}
+
+function featurePickerScope(projects, type) {
+  const selected = [...projects];
+  const suffix = selected.length > 1 ? " · first selected dataset" : "";
+  return { project: selected[0],
+           scope: `${projectLabel(selected[0])} · ${featureLabel(type)}${suffix}` };
+}
+
+// Picking a value fires both events: input resets stale results, change
+// re-checks the selection and the anchor coverage note.
+function applyPickedValue(input, close, value) {
+  input.value = value;
+  close();
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 el("pair-browse-drugs").addEventListener("click", () => {
   if (!activePair) {
     setStatus("pair-status", "Choose compatible datasets before browsing drugs.", true);
     return;
   }
   chooseDrug("Choose a drug",
-    `${activePair.drug_project} · ${metricLabel(activePair.metric)}`,
-    activePair.drug_project, activePair.metric, value => {
-      pairDrug.value = value;
-      closePairDrug();
-      pairDrug.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    `${projectLabel(activePair.drug_project)} · ${metricLabel(activePair.metric)}`,
+    activePair.drug_project, activePair.metric, value =>
+      applyPickedValue(pairDrug, closePairDrug, value));
 });
 el("pair-browse-features").addEventListener("click", () => {
   if (!activePair) {
     setStatus("pair-status", "Choose compatible datasets before browsing features.", true);
     return;
   }
-  const project = activePair.omic_project;
-  const type = activePair.feature_type;
-  const config = {
-    fetch: (query, offset, limit, signal) => {
-      const params = new URLSearchParams({ project, feature_type: type,
-                                           q: query, limit, offset });
-      return api(`/api/feature_catalog?${params}`, { signal });
-    },
-    nameOf: item => typeof item === "string" ? item : item.feature_id,
-    detailOf: () => featureLabel(type)
-  };
-  openPicker("Choose a feature", `${project} · ${featureLabel(type)}`, config,
-    value => {
-      pairFeature.value = value;
-      closePairFeature();
-      pairFeature.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+  chooseFeature("Choose a feature",
+    `${projectLabel(activePair.omic_project)} · ${featureLabel(activePair.feature_type)}`,
+    activePair.omic_project, activePair.feature_type, value =>
+      applyPickedValue(pairFeature, closePairFeature, value));
+});
+
+el("cross-browse-drugs").addEventListener("click", () => {
+  const scope = drugPickerScope(crossState.drug, crossMetric.value);
+  chooseDrug("Choose a drug", scope.scope, scope.project, crossMetric.value, value =>
+    applyPickedValue(crossDrug, closeCrossDrug, value));
+});
+el("cross-browse-features").addEventListener("click", () => {
+  if (!crossState.omic.size || !crossType.value) {
+    setStatus("cross-status", "Select an omics dataset and feature type first.", true);
+    return;
+  }
+  const scope = featurePickerScope(crossState.omic, crossType.value);
+  chooseFeature("Choose a feature", scope.scope, scope.project, crossType.value, value =>
+    applyPickedValue(crossFeature, closeCrossFeature, value));
+});
+
+el("batch-browse-drugs").addEventListener("click", () => {
+  const project = el("batch-project").value;
+  const metric = el("batch-metric").value;
+  if (!project || !metric) {
+    setStatus("batch-status", "Choose a drug response dataset first.", true);
+    return;
+  }
+  chooseDrug("Choose a drug", `${projectLabel(project)} · ${metricLabel(metric)}`,
+    project, metric, value => applyPickedValue(batchDrug, closeBatchDrug, value));
+});
+el("batch-browse-features").addEventListener("click", () => {
+  const project = el("batch-omic-project").value;
+  const type = el("batch-ftype").value;
+  if (!project || !type) {
+    setStatus("batch-status", "Choose an omics dataset and feature type first.", true);
+    return;
+  }
+  chooseFeature("Choose a feature", `${projectLabel(project)} · ${featureLabel(type)}`,
+    project, type, value => applyPickedValue(batchFeature, closeBatchFeature, value));
+});
+
+el("batch-adv-browse-drugs").addEventListener("click", () => {
+  const scope = drugPickerScope(batchAdv.drugSet, batchAdv.metric.value);
+  chooseDrug("Choose a drug", scope.scope, scope.project, batchAdv.metric.value, value =>
+    applyPickedValue(batchAdv.drug, closeAdvDrug, value));
+});
+el("batch-adv-browse-features").addEventListener("click", () => {
+  if (!batchAdv.omicSet.size || !batchAdv.ftype.value) {
+    setStatus("batch-adv-status", "Select an omics dataset and feature type first.", true);
+    return;
+  }
+  const scope = featurePickerScope(batchAdv.omicSet, batchAdv.ftype.value);
+  chooseFeature("Choose a feature", scope.scope, scope.project, batchAdv.ftype.value,
+    value => applyPickedValue(batchAdv.feature, closeAdvFeature, value));
 });
 
 const eventFeatureTypes = ["mutation_gene", "mutation_site", "fusion"];
@@ -389,10 +490,11 @@ function syncPairFields(featureTypeChanged = false) {
   fillSelect(projectSelect, drugChoices, projectSelect.value || "CCLE", projectLabel);
 
   const matchesDrug = pairs.filter(pair => pair.drug_project === projectSelect.value);
-  fillSelect(metricSelect, pairChoices(matchesDrug.filter(matchesPin), "metric"),
-    metricSelect.value, metricLabel);
+  const metricPairs = matchesDrug.filter(matchesPin);
+  fillSelect(metricSelect, pairChoices(metricPairs, "metric"),
+    metricSelect.value, value => singleMetricLabel(metricPairs, value));
   const matchesMetric = matchesDrug.filter(pair => pair.metric === metricSelect.value);
-  fillSelect(typeSelect, pairChoices(matchesMetric.filter(matchesPin), "feature_type"),
+  fillSelect(typeSelect, sortFeatureTypes(pairChoices(matchesMetric.filter(matchesPin), "feature_type")),
     typeSelect.value || "mRNA", featureLabel);
   syncPairHint();
 
@@ -500,7 +602,9 @@ async function loadPairFields() {
   syncModelOptions();
   syncBatchProjects();
   if (compatiblePairs.length) {
-    if (!el("pair-form").closest("[hidden]")) syncPairFields();
+    // every panel initialises at load, not on first visit: a form that opens
+    // with empty selects reads as "no data" even when the data is there
+    syncPairFields();
     syncCrossFields();
     syncBatchAdvFields();
   } else {
@@ -581,7 +685,10 @@ function refreshCrossDatasets() {
     toggle.disabled = !count;
     toggle.textContent = crossState[side].size === count ? "Clear all" : "Select all";
   }
-  el("cross-dataset-count").textContent = `${fmt(crossState.drug.size)} drug · ${fmt(crossState.omic.size)} omics`;
+  el("cross-dataset-count").textContent =
+    `${fmt(crossState.drug.size)} drug · ${fmt(crossState.omic.size)} omics` +
+    ` · ${metricLabel(crossMetric.value)}`;
+  refreshCrossAnchor(true);
   refreshCrossSelection();
 }
 
@@ -624,13 +731,19 @@ function syncCrossChips(pairs) {
 function syncCrossFields() {
   const previousType = crossType.value;
   const pairs = pairsForModel(crossModel.value);
-  fillSelect(crossMetric, pairChoices(pairs, "metric"), crossMetric.value || "auc", metricLabel);
-  const withMetric = pairs.filter(pair => pair.metric === crossMetric.value);
-  fillSelect(crossType, pairChoices(withMetric, "feature_type"), previousType || "mRNA", featureLabel);
+  const metric = crossMetric.value || "auc";
+  const withMetric = pairs.filter(pair => pair.metric === metric);
+  const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));
+  const type = types.includes(previousType) ? previousType : (types[0] ?? "mRNA");
+  // feature type first: the metric labels count the datasets of that type
+  fillSelect(crossType, types, type, featureLabel);
+  fillSelect(crossMetric, pairChoices(pairs, "metric"), metric,
+    value => advancedMetricLabel(pairs, crossType.value, value));
   if (previousType && previousType !== crossType.value) crossFeature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === crossType.value);
   const tumors = new Set(eligible.flatMap(pair => pair.tumor_types));
-  fillSelect(crossTumor, ["all", ...Array.from(tumors).sort()], crossTumor.value, tumorLabel);
+  syncSelect(crossTumor, ["all", ...Array.from(tumors).sort()],
+    crossTumor.value, "all", tumorLabel);
   syncCrossChips(eligible);
 }
 
@@ -644,6 +757,13 @@ crossTumor.addEventListener("change", syncCrossFields);
 for (const input of [crossDrug, crossFeature]) {
   input.addEventListener("input", refreshCrossSelection);
   input.addEventListener("change", refreshCrossSelection);
+}
+let crossAnchorTimer;
+for (const input of [crossDrug, crossFeature]) {
+  input.addEventListener("input", () => {
+    clearTimeout(crossAnchorTimer);
+    crossAnchorTimer = setTimeout(() => refreshCrossAnchor(), 250);
+  });
 }
 for (const side of crossSides) {
   el(`cross-${side}-toggle`).addEventListener("click", () => {
@@ -1062,7 +1182,7 @@ function syncBatchAdvAnchor() {
     node.hidden = (node.dataset.batchAdvAnchor === "drug") !== features;
   }
   batchAdvAnalysis.reset();
-  refreshBatchAdvAnchor();
+  refreshBatchAdvAnchor(true);
   refreshBatchAdvStatus();
 }
 
@@ -1145,43 +1265,65 @@ function refreshBatchAdvDatasets() {
   refreshBatchAdvStatus();
 }
 
-// The anchor is applied to every selected dataset, but the datasets do not
-// share their drug panel: Paclitaxel is in most of them, the eight CMP
-// organoid inhibitors are only in CMP (PDO). A dataset without the anchor
-// makes that combination fail, so report the coverage up front.
-async function batchAdvAnchorCoverage(value, type, selected) {
-  const hits = await Promise.all(selected.map(project =>
-    searchFeatures(project, type, batchAdv.metric.value, value, undefined, 1)));
+// The anchor is a single value applied to every selected dataset, but the
+// datasets do not share their drug panel or feature set: Paclitaxel is in 13
+// of the 16 response datasets, while the eight CMP organoid inhibitors only
+// exist in CMP (PDO). A dataset without the anchor makes that combination
+// fail, so report the coverage up front and fall back to a value that exists.
+async function anchorCoverage(value, type, projects, metric) {
+  const hits = await Promise.all(projects.map(project =>
+    searchFeatures(project, type, metric, value, undefined, 1)));
   return hits.filter(list =>
     list.some(item => item.toLowerCase() === value.toLowerCase())).length;
 }
 
-async function refreshBatchAdvAnchor(refill = false) {
-  const features = batchAdvFeatures();
-  const input = features ? batchAdv.drug : batchAdv.feature;
-  const note = el(features ? "batch-adv-drug-note" : "batch-adv-feature-note");
+async function firstAvailableAnchor(type, projects, metric) {
+  const hits = await Promise.all(projects.map(project =>
+    searchFeatures(project, type, metric, "", undefined, 1)));
+  return hits.flat().sort((a, b) => a.localeCompare(b))[0] ?? null;
+}
+
+async function refreshAnchorNote(input, note, type, projects, metric, refill = false) {
   if (!note) return;
   const value = input.value.trim();
-  if (!value) { note.textContent = ""; return; }
-  const type = features ? "drug" : batchAdv.ftype.value;
-  const selected = features ? [...batchAdv.drugSet] : [...batchAdv.omicSet];
-  if (!selected.length) { note.textContent = ""; return; }
+  if (!value || !projects.length) { note.textContent = ""; return; }
   try {
-    let found = await batchAdvAnchorCoverage(value, type, selected);
+    let found = await anchorCoverage(value, type, projects, metric);
     if (!found && refill) {
-      // the anchor is in none of the selected datasets: take one that is
-      const fallback = await searchBatchAdvAnchor("", undefined);
-      if (fallback.length) {
-        input.value = fallback[0];
-        found = await batchAdvAnchorCoverage(fallback[0], type, selected);
+      const fallback = await firstAvailableAnchor(type, projects, metric);
+      if (fallback) {
+        input.value = fallback;
+        found = await anchorCoverage(fallback, type, projects, metric);
       }
     }
-    note.textContent = found === selected.length
-      ? `In all ${fmt(selected.length)} selected datasets.`
-      : `In ${fmt(found)} of ${fmt(selected.length)} selected datasets.`;
+    // the user may have typed while the queries were in flight
+    if (!refill && input.value.trim() !== value) return;
+    note.textContent = found === projects.length
+      ? `In all ${fmt(projects.length)} selected datasets.`
+      : `In ${fmt(found)} of ${fmt(projects.length)} selected datasets.`;
   } catch (error) {
     note.textContent = "";
   }
+}
+
+function refreshBatchAdvAnchor(refill = false) {
+  const features = batchAdvFeatures();
+  return refreshAnchorNote(
+    features ? batchAdv.drug : batchAdv.feature,
+    el(features ? "batch-adv-drug-note" : "batch-adv-feature-note"),
+    features ? "drug" : batchAdv.ftype.value,
+    features ? [...batchAdv.drugSet] : [...batchAdv.omicSet],
+    batchAdv.metric.value, refill);
+}
+
+function refreshCrossAnchor(refill = false) {
+  const metric = crossMetric.value;
+  return Promise.all([
+    refreshAnchorNote(crossDrug, el("cross-drug-note"), "drug",
+      [...crossState.drug], metric, refill),
+    refreshAnchorNote(crossFeature, el("cross-feature-note"), crossType.value,
+      [...crossState.omic], metric, refill)
+  ]);
 }
 
 function syncBatchAdvChips(pairs) {
@@ -1195,31 +1337,17 @@ function syncBatchAdvChips(pairs) {
   refreshBatchAdvDatasets();
 }
 
-// The metric decides which datasets can be screened: a response dataset
-// without that metric has no table to screen against. Spell the consequence
-// out in the option label, otherwise the dataset list silently changes when
-// the metric is switched (CMP (PDO) only carries log10(IC50)).
-function batchAdvMetricLabel(metric) {
-  const scoped = compatiblePairs.filter(pair => pair.metric === metric);
-  const types = [...new Set(scoped.map(pair => pair.feature_type))];
-  const type = types.includes(batchAdv.ftype.value) ? batchAdv.ftype.value : types[0];
-  const rows = scoped.filter(pair => pair.feature_type === type);
-  const drugs = new Set(rows.map(pair => pair.drug_project)).size;
-  const omics = new Set(rows.map(pair => pair.omic_project)).size;
-  return `${metricLabel(metric)} (${drugs} drug · ${omics} omics)`;
-}
-
 function syncBatchAdvFields() {
   const previousType = batchAdv.ftype.value;
   const pairs = compatiblePairs;
   const metric = batchAdv.metric.value || "auc";
   const withMetric = pairs.filter(pair => pair.metric === metric);
-  const types = pairChoices(withMetric, "feature_type");
+  const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));
   const type = types.includes(previousType) ? previousType : (types[0] ?? "mRNA");
   // feature type first: the metric labels count the datasets of that type
   fillSelect(batchAdv.ftype, types, type, featureLabel);
   fillSelect(batchAdv.metric, pairChoices(pairs, "metric"), metric,
-    batchAdvMetricLabel);
+    value => advancedMetricLabel(pairs, batchAdv.ftype.value, value));
   if (previousType && previousType !== batchAdv.ftype.value) batchAdv.feature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === batchAdv.ftype.value);
   syncBatchAdvChips(eligible);
@@ -1467,6 +1595,20 @@ function drugPickerConfig(project, metric) {
 // Open the drug picker and remember its config for paging/search handlers.
 function chooseDrug(title, scopeText, project, metric, onSelect) {
   const config = drugPickerConfig(project, metric);
+  openPicker(title, scopeText, config, onSelect);
+}
+
+// Feature catalogue picker, mirroring chooseDrug().
+function chooseFeature(title, scopeText, project, type, onSelect) {
+  const config = {
+    fetch: (query, offset, limit, signal) => {
+      const params = new URLSearchParams({ project, feature_type: type,
+                                           q: query, limit, offset });
+      return api(`/api/feature_catalog?${params}`, { signal });
+    },
+    nameOf: item => typeof item === "string" ? item : item.feature_id,
+    detailOf: () => featureLabel(type)
+  };
   openPicker(title, scopeText, config, onSelect);
 }
 

@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=cmp-projects1">
-  <script src="suggestions.js?v=cmp-projects1" defer></script>
-  <script src="site.js?v=nav-fix1" defer></script>
+  <link rel="stylesheet" href="site.css?v=panel-uniform1">
+  <script src="suggestions.js?v=panel-uniform1" defer></script>
+  <script src="site.js?v=panel-uniform1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -211,7 +211,7 @@
               </div>
               <div class="group-field full-field">
                 <label for="pair-feature">Feature</label>
-                <div class="suggest-field"><input id="pair-feature" value="CACNA1H" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+                <div class="suggest-field"><input id="pair-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
                 <button class="text-button browse-link" id="pair-browse-features" type="button">Browse all features &rarr;</button>
               </div>
             </div>
@@ -242,20 +242,24 @@
             <div>
               <label for="cross-drug">Drug</label>
               <div class="suggest-field"><input id="cross-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+              <button class="text-button browse-link" id="cross-browse-drugs" type="button">Browse all drugs &rarr;</button>
+              <p class="note" id="cross-drug-note"></p>
             </div>
             <div>
               <label for="cross-feature">Feature</label>
-              <div class="suggest-field"><input id="cross-feature" value="CACNA1H" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+              <div class="suggest-field"><input id="cross-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+              <button class="text-button browse-link" id="cross-browse-features" type="button">Browse all features &rarr;</button>
+              <p class="note" id="cross-feature-note"></p>
             </div>
           </div>
           <div class="cross-filters">
-            <div><label for="cross-metric">Drug sensitivity metric</label><select id="cross-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div class="field-wide"><label for="cross-metric">Drug sensitivity metric</label><select id="cross-metric" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
             <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
             <p class="group-note">Tumor types are listed when at least three samples match between the chosen datasets.</p>
           </div>
-          <details class="disclosure cross-datasets">
+          <details class="disclosure cross-datasets" open>
             <summary><span>Dataset selection</span><span class="disclosure-count" id="cross-dataset-count">Loading&hellip;</span></summary>
             <div class="chip-row">
               <div class="chip-group" role="group" aria-labelledby="cross-drug-label">
@@ -302,10 +306,12 @@
             <div data-batch-anchor="drug">
               <label for="batch-drug">Drug</label>
               <div class="suggest-field"><input id="batch-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+              <button class="text-button browse-link" id="batch-browse-drugs" type="button">Browse all drugs &rarr;</button>
             </div>
             <div data-batch-anchor="feature" hidden>
               <label for="batch-feature">Feature</label>
               <div class="suggest-field"><input id="batch-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+              <button class="text-button browse-link" id="batch-browse-features" type="button">Browse all features &rarr;</button>
             </div>
           </div>
           <div class="form-groups">
@@ -368,16 +374,18 @@
             <div data-batch-adv-anchor="drug">
               <label for="batch-adv-drug">Drug</label>
               <div class="suggest-field"><input id="batch-adv-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+              <button class="text-button browse-link" id="batch-adv-browse-drugs" type="button">Browse all drugs &rarr;</button>
               <p class="note" id="batch-adv-drug-note"></p>
             </div>
             <div data-batch-adv-anchor="feature" hidden>
               <label for="batch-adv-feature">Feature</label>
               <div class="suggest-field"><input id="batch-adv-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+              <button class="text-button browse-link" id="batch-adv-browse-features" type="button">Browse all features &rarr;</button>
               <p class="note" id="batch-adv-feature-note"></p>
             </div>
           </div>
           <div class="cross-filters">
-            <div><label for="batch-adv-metric">Drug sensitivity metric</label><select id="batch-adv-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div class="field-wide"><label for="batch-adv-metric">Drug sensitivity metric</label><select id="batch-adv-metric" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="batch-adv-ftype">Feature type</label><select id="batch-adv-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="batch-adv-max">Feature limit <span class="optional">Optional</span></label><input id="batch-adv-max" type="number" min="1" placeholder="All features"></div>
             <div><label for="batch-adv-p">Maximum p-value</label><input id="batch-adv-p" type="number" value="0.05" step="any" min="0" max="1" required></div>

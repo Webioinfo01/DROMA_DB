@@ -581,3 +581,47 @@ GSE5122 是线性强度、GSE9782 是含负值的 MAS5），而 `sample_anno.Pro
 
 **未做（待定）**：合并 ROC 仍把各队列原始值直接拼接（`clinical.R`），
 Paclitaxel 的 0.6693 在 z-score 下是 0.5914——这是口径问题，不是本次换算能解决的。
+
+---
+
+## 追加：Pair / Batch 四个面板的初始状态统一（2026-11-22）
+
+用户要求 Pair analysis 与 Batch screen 的 Advanced 初始操作对齐，single 部分一并统一。
+实测（无头 Chrome 逐面板 dump）后落地：
+
+**统一项**
+
+| 项 | 统一为 |
+|---|---|
+| Dataset selection 展开状态 | 两个 Advanced 都展开（原本只有 Batch 展开） |
+| 默认 anchor 基因 | 四个面板都用 `TP53`（原本 Pair 两处是 `CACNA1H`） |
+| metric 选项标签 | 带数据集计数。Advanced：`Dose-response AUC (16 drug · 10 omics)`；Single：`Dose-response AUC (6 omics)` |
+| Dataset selection 计数 | 带当前 metric：`16 drug · 10 omics · Dose-response AUC` |
+| anchor 覆盖度提示 | 两个 Advanced 都有：`In 13 of 16 selected datasets.` |
+| anchor 自动补位 | 所选数据集里一个都没有该 anchor 时换成存在的第一个值 |
+| Browse all 入口 | 8 个药物/特征输入框全部配 `Browse all drugs →` / `Browse all features →`（原本只有 Pair/Single 与 Drug feature 有） |
+| Feature type 排序 | 四个下拉都用规范序（mRNA expression 在前），不再有一处按字母序 |
+| 首次进入的初始态 | Pair/Single 也在加载时初始化（原本首次进入前下拉是 `Loading…`、Run 禁用） |
+
+**刻意不统一**（语义不同，不是遗漏）：Pair/Advanced 有 Model type / Tumor type 筛选和
+说明行，Batch 侧没有（`batchScreen()` 不收 `tumor_type`，加筛选属于后端功能扩展）；
+Batch 侧有 Screen direction、Feature limit、p / effect 阈值（它筛特征，cross 只算每个组合
+一个相关系数）；Clinical validation 的默认基因仍是 `CACNA1H`——那是手稿里的
+GSE194040 锚点，不参与这两组面板。
+
+**实现**
+
+- `site.js`：抽出 `sortFeatureTypes()` / `advancedMetricLabel()` / `singleMetricLabel()` /
+  `anchorCoverage()` / `firstAvailableAnchor()` / `refreshAnchorNote()` / `chooseFeature()` /
+  `applyPickedValue()`；`refreshBatchAdvAnchor()` 与新增的 `refreshCrossAnchor()` 共用同一套
+  覆盖度逻辑；`batchFeatureTypes()` 去掉 `.sort()`；`loadPairFields()` 不再按可见性跳过 Pair 表单。
+- `index.html`：cross 的 details 加 `open`，四个面板的默认基因统一 TP53，8 个 Browse 入口，
+  四个 note 容器，静态资源版本升 `panel-uniform1`。
+- `site.css`：`.cross-filters .field-wide { grid-column: span 2 }` 给带计数的 metric 下拉让位；
+  `.cross-query` 补 18px 下边距，避免 Browse 链接贴上下一组标题。
+
+**验收**：无头 Chrome——四个面板的 metric 选项、计数、ftype 顺序、默认值全部一致；
+8 个 picker 各自打开、scope 文案正确、选中值落位，控制台无异常；Pair/Single
+（CCLE×Paclitaxel×TP53，ρ=-0.1236，n=467）、Batch/Single（500 特征 34 显著）、
+Batch/Advanced（53 组合 2,652 显著）、Cross（53 analyzed / 107 skipped，
+pooled ρ=-0.098，p=6.66e-8）全部跑通；`devtools::test()` 120 文件 0 失败。
