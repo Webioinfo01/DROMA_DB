@@ -196,22 +196,26 @@ The clinical numbers reproduce the manuscript exactly. The manuscript's
 preclinical `−0.333 / 29 datasets` came from a different (priority-table)
 pipeline on an older snapshot and is not asserted; see the MANIFEST notes.
 
-## CMP expression subsets
+## CMP expression projects
 
-CMP is not one matrix. It is stored as three source × model-type tables plus a
-full annotation table:
+CMP is not one matrix and not one project. It is three ordinary projects that
+follow the same `<project>_<type>` convention as everything else:
 
-| table | samples | content |
-|---|---:|---|
-| `cmp_mrna_broad_cellline` | 1,203 | Broad cell lines |
-| `cmp_mrna_sanger_cellline` | 440 | Sanger cell lines |
-| `cmp_mrna_sanger_pdo` | 255 | Sanger organoids (PDO) |
-| `cmp_model_anno` | 1,898 rows | 22 annotation columns (`cmp_source`, `model_type`, `dataset_type`, RRID/CVCL, CCLE/COSMIC/Broad ids, DROMAS alignment) |
-| `cmp_subsets` | 3 rows | subset → table, `dataset_type` (CellLine/PDO), sample and feature counts |
+| project | table | samples | model type |
+|---|---|---:|---|
+| `cmp_broad` | `cmp_broad_mRNA` | 1,203 | Broad-sequenced cell lines |
+| `cmp_sanger` | `cmp_sanger_mRNA` | 440 | Sanger-sequenced cell lines |
+| `cmp_pdo` | `cmp_pdo_mRNA` + `cmp_pdo_drug_ic50_log10` | 255 | Sanger HCMI organoids |
 
-`CMP` has no drug sensitivity of its own, so it only appears in browsing
-endpoints. Use `dromas_cmp_subsets(con)` and pass `subset` to
-`dromas_matrix_table()` / `GET /api/features`.
+`cmp_model_anno` (1,898 rows) keeps the full per-model annotation: sequencing
+source, model type, RRID/CVCL, CCLE/COSMIC/Broad ids and the DROMAS alignment
+columns. `dromas_cmp_subsets()` is deprecated; pick the project directly.
+
+`cmp_broad` / `cmp_sanger` carry no drug response of their own — they appear
+as omics sources that pair with any response dataset through harmonized
+sample matching. `cmp_pdo` carries the published 21-organoid x 8-drug IC50
+panel (EGFR-RAS-MAPK inhibitors, no censoring flags), so it is both an omics
+source and a response dataset with `log10_ic50`.
 
 ## v1 scope
 

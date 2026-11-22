@@ -204,39 +204,35 @@ test_that("dromas_resolve_omics_table() falls back to a shared project", {
   expect_gte(res$overlap, 3L)
 })
 
-test_that("CMP is resolved through source x model-type subsets", {
+test_that("CMP projects resolve through the generic table convention", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
-  subsets <- dromas_cmp_subsets(con)
-  expect_identical(subsets$subset,
-                   c("broad_cellline", "sanger_cellline", "sanger_pdo"))
-  expect_identical(subsets$dataset_type, c("CellLine", "CellLine", "PDO"))
-  expect_identical(subsets$n_samples, c(1203L, 440L, 255L))
-  expect_true(all(subsets$n_features == 40897L))
+  expect_identical(dromas_matrix_table(con, "cmp_broad", "mRNA"), "cmp_broad_mRNA")
+  expect_identical(dromas_matrix_table(con, "cmp_sanger", "mRNA"), "cmp_sanger_mRNA")
+  expect_identical(dromas_matrix_table(con, "cmp_pdo", "mRNA"), "cmp_pdo_mRNA")
+  expect_identical(dromas_table_project(con, "cmp_pdo_mRNA"), "cmp_pdo")
+  expect_identical(dromas_table_project(con, "cmp_pdo_drug_ic50_log10"), "cmp_pdo")
 
-  expect_error(dromas_matrix_table(con, "CMP", "mRNA"),
-               "split into subsets")
-  expect_error(dromas_matrix_table(con, "CMP", "mRNA", subset = "nope"),
-               "Unknown CMP subset")
-  expect_identical(
-    dromas_matrix_table(con, "CMP", "mRNA", subset = "sanger_pdo"),
-    "cmp_mrna_sanger_pdo"
-  )
-  expect_identical(dromas_table_project(con, "cmp_mrna_sanger_pdo"), "CMP")
+  # the deprecated helper still reports the three matrices
+  subsets <- dromas_cmp_subsets(con)
+  expect_identical(subsets$subset, c("cmp_broad", "cmp_pdo", "cmp_sanger"))
+  expect_identical(subsets$dataset_type, c("CellLine", "PDO", "CellLine"))
+  expect_identical(subsets$n_samples, c(1203L, 255L, 440L))
+  expect_true(all(subsets$n_features == 40897L))
 })
 
-test_that("CMP subset matrices load and keep their own columns", {
+test_that("CMP matrices load and cmp_pdo carries the published IC50 panel", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
-  pdo <- dromas_load_matrix(con, "cmp_mrna_sanger_pdo", features = "TP53")
+  pdo <- dromas_load_matrix(con, "cmp_pdo_mRNA", features = "TP53")
   expect_identical(nrow(pdo), 1L)
   expect_identical(ncol(pdo), 255L)
 
-  broad <- dromas_load_matrix(con, "cmp_mrna_broad_cellline",
+  broad <- dromas_load_matrix(con, "cmp_broad_mRNA",
                               features = "TP53", samples = "A375")
   expect_identical(dim(broad), c(1L, 1L))
   expect_true(is.finite(broad[1, 1]))
@@ -246,4 +242,13 @@ test_that("CMP subset matrices load and keep their own columns", {
   expect_identical(sum(anno$model_type == "Organoid"), 255L)
   expect_true(all(c("cmp_source", "model_type", "cmp_mrna_column") %in%
                     names(anno)))
+
+  # drug panel: 8 drugs x 21 organoids, log10 uM, NA = not tested
+  ic50 <- dromas_load_drug(con, "cmp_pdo", "Afatinib", metric = "log10_ic50")
+  expect_identical(length(ic50), 21L)
+  expect_identical(sum(is.finite(ic50)), 21L)
+  # error text differs: cmp_pdo only stores log10_ic50
+  expect_error(dromas_load_drug(con, "cmp_pdo", "Paclitaxel",
+                                metric = "log10_ic50"),
+               "Drug not found")
 })

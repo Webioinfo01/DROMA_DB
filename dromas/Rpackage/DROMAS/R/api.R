@@ -49,7 +49,6 @@
 #' @export
 dromas_api_projects <- function(con) {
   projects <- dromas_project_info(con)
-  cmp_subsets <- tryCatch(dromas_cmp_subsets(con), error = function(e) NULL)
   rows <- lapply(seq_len(nrow(projects)), function(i) {
     p <- projects$project_name[[i]]
     metrics <- tryCatch(dromas_available_metrics(con, p),
@@ -63,14 +62,7 @@ dromas_api_projects <- function(con) {
       analyzable = length(metrics) > 0L,
       metrics = as.list(metrics),
       feature_types = as.list(.dromas_screenable_feature_types(con, p)),
-      sparse_feature_types = as.list(.dromas_long_table_feature_types(con, p)),
-      subsets = if (toupper(p) == "CMP" && !is.null(cmp_subsets)) {
-        lapply(seq_len(nrow(cmp_subsets)), function(j) {
-          as.list(cmp_subsets[j, , drop = FALSE])
-        })
-      } else {
-        list()
-      }
+      sparse_feature_types = as.list(.dromas_long_table_feature_types(con, p))
     )
   })
   list(status = "ok", n = length(rows), projects = rows)
@@ -200,33 +192,31 @@ dromas_api_metrics <- function(con, project) {
 #' @param query Optional case-insensitive substring filter. Exact and prefix
 #'   matches appear first.
 #' @param limit Maximum number of ids.
-#' @param subset CMP mRNA subset (`broad_cellline`, `sanger_cellline`,
-#'   `sanger_pdo`) when `project = "CMP"`.
 #' @param match_response Resolve omics tables by the selected drug response
 #'   table's sample overlap when the project has no table of its own.
 #' @return A list with `features` (character vector) and `n`.
 #' @export
 dromas_api_features <- function(con, project, type = "mRNA",
                                 metric = "auc", query = NULL,
-                                limit = 1000L, subset = NULL,
+                                limit = 1000L,
                                 match_response = FALSE) {
   if (type %in% c("mutation_gene", "mutation_site", "fusion")) {
     # sparse event list: search the distinct features of the event table
     table <- dromas_event_table(con, project, type)
     ids <- .dromas_find_event_ids(con, table, query, limit)
     return(list(status = "ok", project = project, type = type, table = table,
-                subset = NULL, n = length(ids), features = as.list(ids)))
+                n = length(ids), features = as.list(ids)))
   }
-  table <- if (isTRUE(match_response) && type != "drug" && is.null(subset)) {
+  table <- if (isTRUE(match_response) && type != "drug") {
     drug_table <- dromas_resolve_table(con, project, metric = metric)
     samples <- .dromas_sample_columns(con, drug_table)
     dromas_resolve_omics_table(con, project, type, samples = samples)$table
   } else {
-    dromas_matrix_table(con, project, type, metric = metric, subset = subset)
+    dromas_matrix_table(con, project, type, metric = metric)
   }
   ids <- .dromas_find_feature_ids(con, table, query, limit)
   list(status = "ok", project = project, type = type, table = table,
-       subset = subset, n = length(ids), features = as.list(ids))
+       n = length(ids), features = as.list(ids))
 }
 
 #' Search the feature column of an event table
@@ -273,7 +263,7 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   }))
   omic_sources <- do.call(rbind, lapply(inventory, function(p) {
     types <- unlist(p$feature_types)
-    if (!length(types) || toupper(p$project_name) == "CMP") return(NULL)
+    if (!length(types)) return(NULL)
     data.frame(project = p$project_name, type = types,
                table = vapply(types, function(type) {
                  dromas_matrix_table(con, p$project_name, type)
@@ -283,7 +273,7 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   # projects whose samples they overlap by direct name
   event_sources <- do.call(rbind, lapply(inventory, function(p) {
     types <- unlist(p$sparse_feature_types)
-    if (!length(types) || toupper(p$project_name) == "CMP") return(NULL)
+    if (!length(types)) return(NULL)
     data.frame(project = p$project_name, type = types,
                table = vapply(types, function(type) {
                  dromas_event_table(con, p$project_name, type)

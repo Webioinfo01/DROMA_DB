@@ -165,7 +165,7 @@ dromas_projects_with_feature_type <- function(con, feature_type) {
   if (is.null(info)) return(character(0))
   info$project_name[
     vapply(info$project_name, function(p) {
-      toupper(p) != "CMP" && feature_type %in% .dromas_available_feature_types(con, p)
+      feature_type %in% .dromas_available_feature_types(con, p)
     }, logical(1))
   ]
 }

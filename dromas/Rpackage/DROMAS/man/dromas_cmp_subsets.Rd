@@ -14,9 +14,9 @@ A data.frame with \code{subset}, \code{table_name}, \code{dataset_type},
 \code{n_samples} and \code{n_features}, sorted by \code{subset}.
 }
 \description{
-CMP is stored as three source x model-type tables rather than one combined
-matrix: \code{cmp_mrna_broad_cellline}, \code{cmp_mrna_sanger_cellline} and
-\code{cmp_mrna_sanger_pdo}. Their type and size are registered in \code{cmp_subsets};
-when that registry is absent (older snapshots) the tables are still
-discovered and the type columns are returned as \code{NA}.
+Deprecated: CMP used to be stored as three subset tables behind one project
+row. Since the split into \code{cmp_broad} / \code{cmp_sanger} / \code{cmp_pdo} every
+subset is an ordinary project and this helper is no longer needed. It now
+derives its answer from the \verb{cmp_*_mRNA} tables for backwards compatibility
+and will be removed in a future release.
 }

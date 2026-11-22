@@ -6,7 +6,7 @@ test_that("pair dataset options use matched samples and the stored metric", {
   expect_true("UMPDO1" %in% dromas_projects_with_metric(con, "log10_ic50"))
   res <- dromas_api_pair_sides(con, metric = "log10_ic50")
   expect_true("UMPDO1" %in% unlist(res$drug_projects))
-  expect_false("CMP" %in% unlist(res$omic_projects))
+  expect_true("cmp_pdo" %in% unlist(res$drug_projects))
 
   pairs <- res$compatible_pairs
   ump <- Filter(function(row) {

@@ -81,9 +81,25 @@ dromas_disconnect <- function(con) {
 #' }
 #' @export
 dromas_table_project <- function(con, table) {
-  # CMP is stored as lowercase source x model-type sub-tables
-  if (grepl("^cmp_", table)) {
-    return("CMP")
+  # the three CMP projects share the cmp_ prefix
+  if (grepl("^cmp_(broad|sanger|pdo)_", table)) {
+    return(sub("^(cmp_(broad|sanger|pdo))_.*$", "\\1", table))
+  }
+
+  projects <- DBI::dbGetQuery(
+    con,
+    "SELECT project_name FROM projects WHERE project_name LIKE 'cmp\\_%' ESCAPE '\\'"
+  )$project_name
+  # generic path needs the full cmp_* names present; the query above already
+  # covers them, so fall through only for non-cmp prefixes
+  if (length(projects) && startsWith(table, "cmp_")) {
+    candidates <- projects[startsWith(table, projects) &
+                             nzchar(substr(table, nchar(projects) + 1L,
+                                           nchar(table)))]
+    if (length(candidates)) {
+      return(candidates[[which.max(nchar(candidates))]])
+    }
+    return(NA_character_)
   }
 
   projects <- DBI::dbGetQuery(

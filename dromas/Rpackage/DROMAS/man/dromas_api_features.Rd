@@ -11,7 +11,6 @@ dromas_api_features(
   metric = "auc",
   query = NULL,
   limit = 1000L,
-  subset = NULL,
   match_response = FALSE
 )
 }
@@ -28,9 +27,6 @@ dromas_api_features(
 matches appear first.}
 
 \item{limit}{Maximum number of ids.}
-
-\item{subset}{CMP mRNA subset (\code{broad_cellline}, \code{sanger_cellline},
-\code{sanger_pdo}) when \code{project = "CMP"}.}
 
 \item{match_response}{Resolve omics tables by the selected drug response
 table's sample overlap when the project has no table of its own.}

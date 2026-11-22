@@ -453,3 +453,44 @@ test_that("尺度元数据覆盖每个项目", {
 
 GSVA / 通路富集、优先级漏斗、模型训练、鉴权、任务队列、ECharts 交互图。
 （稀疏长表已在上面的追加章节完成 Pair 比较，不再属于未做项。）
+
+---
+
+## 追加：CMP 拆为三个普通项目（2026-11-22）✅ 已完成
+
+用户决定（此前排查结论：CMP 被三处显式排除 + 一处静默替换成 CCLE 表，
+omics 下拉全缺 CMP）：
+
+1. **样本配对看实测匹配，不是僵硬剔除**——Broad/Sanger 两批细胞系各与
+   11 个 AUC 项目、6 个 IC50 项目有 ≥3 匹配（CCLE 433/52、GDSC1 557/396、
+   GDSC2 479/304、Prism 432/42 …）。
+2. **CMP 拆成三个并列项目**：`cmp_broad` / `cmp_sanger` / `cmp_pdo`
+   （Broad/Sanger 是 RNA-seq 测序来源，不是 CCLE/GDSC 的别名）。
+3. **PDO 药敏**：Herranz-Ors et al. 2026（Nature 类器官生物库）补充表 9
+   有 21 个结直肠类器官 × 8 药 IC50（µM），21/21 模型可映射到
+   `cmp_pdo_mRNA` 列；入库为 `cmp_pdo_drug_ic50_log10`。
+
+落地：
+
+- `Input/scripts/split_cmp_projects.py`（一次性迁移，VACUUM INTO 备份 +
+  单事务 + 校验）：`cmp_mrna_*` 三表改名 `cmp_{broad,sanger,pdo}_mRNA`，
+  `projects`/`sample_anno` 由单一 CMP 行拆为三行，`cmp_subsets` 删除，
+  药敏表按策展 CSV（`Input/others/CMP_PDO_panel/cmp_pdo_ic50_um.csv`）写入。
+- R 包删除全部 CMP 特殊分支（`load.R` / `api.R` / `cross.R` / `db.R` /
+  `plumber.R` / `site.js`）：`dromas_matrix_table()` 去掉 `subset` 参数，
+  `dromas_api_pair_sides()` 不再排除 CMP，`dromas_projects_with_feature_type()`
+  同理，`/api/features` 去掉 `subset`。`dromas_cmp_subsets()` 保留但标记
+  deprecated（从现存表推导）。
+- 测试改写（`test-api.R` / `test-load.R` / `test-pair-options.R`）：
+  三个项目走通用断言；计数锚点更新（n_datasets 23→25、IC50 项目 9→10）。
+
+**验收**：`devtools::test()` 111 文件 0 失败（15 个既有编码警告不变）；
+API 实测——`/api/projects` 返回 cmp_broad/cmp_sanger/cmp_pdo，
+`pair_sides` 的 omic 侧含三个 cmp 项目、cmp_pdo 进 drug 侧（21 匹配），
+`POST /api/pair`（cmp_pdo EGFR×Afatinib）与 `POST /api/cross`
+（GDSC2×cmp_sanger，n=284）跑通；旧名 `CMP` 报可读错误。
+
+**遗留**：Table 1 的 CMP 行文案与 GDSC/PDTXBreast 来源列修正
+（`article/scripts/sync_table1.py` 的 5 格改动仍在工作区未提交，等拍板）；
+快照 `droma_v1.0.0.sqlite` 仍是拆分前布局（其锚点测试不涉 CMP，不受影响），
+下次升版本号时随库一起更新。

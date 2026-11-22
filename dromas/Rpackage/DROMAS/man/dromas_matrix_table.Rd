@@ -4,7 +4,7 @@
 \alias{dromas_matrix_table}
 \title{Physical table for an omics feature type}
 \usage{
-dromas_matrix_table(con, project, feature_type, metric = "auc", subset = NULL)
+dromas_matrix_table(con, project, feature_type, metric = "auc")
 }
 \arguments{
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
@@ -15,9 +15,6 @@ dromas_matrix_table(con, project, feature_type, metric = "auc", subset = NULL)
 \code{"proteinms"}, \code{"mutation_gene"}, \code{"mutation_site"}, \code{"fusion"}, \code{"drug"}.}
 
 \item{metric}{Drug metric when \code{feature_type = "drug"}.}
-
-\item{subset}{CMP mRNA subset when \code{project = "CMP"} (see
-\code{\link[=dromas_cmp_subsets]{dromas_cmp_subsets()}}); ignored for other projects.}
 }
 \value{
 Table name.

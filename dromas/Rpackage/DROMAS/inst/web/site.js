@@ -170,10 +170,7 @@ function renderDatasets() {
     drugs: p.drug_count,
     metrics: (p.metrics || []).map(metricLabel).join(", ") || null,
     omics: (p.feature_types || []).map(featureLabel).join(", ") || null,
-    sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null,
-    subsets: (p.subsets || []).map(subset =>
-      `${subset.subset} (${datasetLabel(subset.dataset_type)}, ${fmt(subset.n_samples)})`
-    ).join(" · ") || null
+    sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null
   }));
   el("browse-result").innerHTML = table(rows, [
     { key: "project", label: "Dataset" },
@@ -182,8 +179,7 @@ function renderDatasets() {
     { key: "drugs", label: "Drugs" },
     { key: "metrics", label: "Sensitivity metrics" },
     { key: "omics", label: "Screenable omics" },
-    { key: "sparse", label: "Sparse omics" },
-    { key: "subsets", label: "Subsets" }
+    { key: "sparse", label: "Sparse omics" }
   ], "Dataset inventory", "No datasets are available.");
   setStatus("browse-status", "");
 }

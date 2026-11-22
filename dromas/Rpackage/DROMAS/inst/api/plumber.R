@@ -154,10 +154,10 @@ pr <- plumber::pr_get(pr, "/api/feature_catalog",
 pr <- plumber::pr_get(pr, "/api/features",
                       function(res, project, type = "mRNA",
                                 metric = "auc", q = NULL, limit = 1000,
-                                subset = NULL, match_response = FALSE) {
+                                match_response = FALSE) {
   .handle(res, dromas_api_features(
     con, project, type = type, metric = metric, query = q,
-    limit = as.integer(limit), subset = subset,
+    limit = as.integer(limit),
     match_response = as.logical(match_response)
   ))
 })

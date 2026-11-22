@@ -19,7 +19,7 @@ test_that("dromas_api_coverage() counts deduplicated samples, drugs and datasets
 
   res <- dromas_api_coverage(con)
   expect_identical(res$status, "ok")
-  expect_identical(res$n_datasets, 23L)
+  expect_identical(res$n_datasets, 25L)  # 23 + cmp_broad + cmp_sanger (+cmp_pdo replaces CMP)
   expect_gt(res$n_samples, 5000L)
   expect_gt(res$n_drugs, 50000L)
   expect_gt(res$n_response_samples, 1000L)
@@ -168,39 +168,46 @@ test_that("dromas_api_health() reports database facts", {
   expect_gt(res$n_tables, 90L)
   expect_gt(res$n_projects, 20L)
   expect_identical(res$n_projects_auc, 17L)
-  expect_identical(res$n_projects_log10_ic50, 9L)
+  expect_identical(res$n_projects_log10_ic50, 10L)  # + cmp_pdo IC50 panel
 })
 
-test_that("dromas_api_projects() exposes CMP subsets", {
+test_that("dromas_api_projects() exposes the three CMP projects", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
   res <- dromas_api_projects(con)
-  cmp <- Filter(function(p) p$project_name == "CMP", res$projects)[[1]]
-  expect_identical(vapply(cmp$subsets, `[[`, "", "subset"),
-                   c("broad_cellline", "sanger_cellline", "sanger_pdo"))
-  expect_identical(vapply(cmp$subsets, `[[`, "", "dataset_type"),
-                   c("CellLine", "CellLine", "PDO"))
-  expect_identical(vapply(cmp$subsets, `[[`, 0L, "n_samples"),
-                   c(1203L, 440L, 255L))
-  expect_true("mRNA" %in% unlist(cmp$feature_types))
-  expect_length(cmp$metrics, 0L)
-  expect_false(cmp$analyzable)
+  by_name <- function(name) {
+    Filter(function(p) p$project_name == name, res$projects)[[1]]
+  }
+  expect_identical(vapply(res$projects, `[[`, "", "project_name") |>
+                     (\(x) x[grepl("^cmp_", x)])(), c("cmp_broad", "cmp_pdo", "cmp_sanger"))
 
-  cc <- Filter(function(p) p$project_name == "CCLE", res$projects)[[1]]
+  broad <- by_name("cmp_broad")
+  expect_identical(broad$dataset_type, "CellLine")
+  expect_identical(broad$sample_count, 1203L)
+  expect_true("mRNA" %in% unlist(broad$feature_types))
+  expect_length(broad$metrics, 0L)
+  expect_false(broad$analyzable)
+
+  pdo <- by_name("cmp_pdo")
+  expect_identical(pdo$dataset_type, "PDO")
+  expect_identical(pdo$sample_count, 255L)
+  expect_identical(unlist(pdo$metrics), "log10_ic50")
+  expect_true(pdo$analyzable)
+
+  cc <- by_name("CCLE")
   expect_true(cc$analyzable)
 })
 
-test_that("dromas_api_features() searches a CMP subset", {
+test_that("dromas_api_features() searches a CMP project matrix", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
-  res <- dromas_api_features(con, "CMP", "mRNA",
-                             subset = "sanger_cellline",
+  res <- dromas_api_features(con, "cmp_sanger", "mRNA",
                              query = "TP53", limit = 5)
-  expect_identical(res$table, "cmp_mrna_sanger_cellline")
+  expect_identical(res$table, "cmp_sanger_mRNA")
   expect_true("TP53" %in% unlist(res$features))
 })
 
