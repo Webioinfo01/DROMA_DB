@@ -746,3 +746,34 @@ Pair / Pair Advanced / Batch / Batch Advanced 的 drug 与 feature 框空白时�
   `Showing 8 of 36,419 genes measured in these cohorts`；picker 实测可翻页、
   点选后回填并触发分析。
 - 浏览器实测无 console error；`devtools::test()` 0 失败。
+
+---
+
+## 追加：首页 Surprise me 分类图卡模板（2026-11-22）
+
+**方向已定**（待实现）：首页 hero 加 🎲 Surprise me，点击在 8–10 张预生成
+案例卡间轮换（每轮洗牌、一轮不重复、相邻尽量换组学/模型类型；图下 Open in
+analysis 带参数跳对应分析页）。首卡维持 CCLE Paclitaxel×CACNA1H 散点密度。
+
+本段落盘的是**分类（事件）特征的图卡模板**：散点/密度表达连续×连续，事件
+特征（mutation_gene / mutation_site / fusion）是二分组，需要等质感的对应画法。
+
+**设计（用户已看过效果图拍板）**：
+
+- 蜂群 + 半边小提琴 + 迷你箱线（IQR + 白色中位线）三件套：点即样本，形状即
+  分布，箱即分位数；两组共用一条 AUC 轴，组名下标 `n =`。
+- 深绿卡片底（#17372D）+ 浅绿标记（组色调 #9BC9B8 / #BDEDBC）+ Source
+  Sans 3，与现有 hero 视觉一致。
+- 案例取 GDSC2 Dabrafenib AUC × GDSC `mutation_gene` BRAF：63 记录 /
+  642 无记录 / 48 无匹配突变谱——与 `analyzeDrugEventPair()` 金标准锚点
+  逐数一致，绘制前校验，不符拒画。
+- 落盘 `dromas/scripts/hero_category_card.py`（快照取数 + matplotlib 渲染
+  一体，`-o` 重定向输出，站点 woff2 可选参数实例成字重）；`groups.csv`
+  随产物落盘作数据溯源。webp 压缩与卡片 JSON 清单留给 Surprise me 实现段。
+- 密度核带宽 0.045 AUC、0/1 镜像反射；蜂群 jitter 仅在分组轴、AUC 值不动。
+- QA：validate_figure 17 pass（4 WARN 均为网页卡 vs 投稿图口径差：无
+  TIFF、300 dpi、269 mm 宽、DEMO-DATA 实为 jitter 随机数）；PDF 碰撞
+  审计 0 fail 0 warn；字形下限 10.75 pt。
+
+**正式实现时的落点**：升级 R 包 `plotEventComparison()`（现在是灰底箱线 +
+jitter），不改 API 契约；本模板是视觉规范，不是线上渲染路径。
