@@ -39,6 +39,10 @@ async def main() -> None:
             "list_clinical_options",
             "list_features",
             "database_coverage",
+            "drug_catalog",
+            "drug_response_profile",
+            "library_overview",
+            "search_annotations",
             "drug_omic_pair",
             "batch_screen",
             "batch_screen_advanced",
@@ -174,7 +178,7 @@ async def main() -> None:
         assert abs(clinical_data["roc_auc"] - 0.669) < 0.01
         assert _count_images(clinical) == 2
 
-    print("MCP smoke test passed: 10 tools, discovery + pair/batch/advanced/clinical with images")
+    print("MCP smoke test passed: 15 tools, discovery + browse + pair/batch/advanced/clinical with images")
 
 
 if __name__ == "__main__":
