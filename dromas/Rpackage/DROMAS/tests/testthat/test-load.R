@@ -94,6 +94,18 @@ test_that("dromas_load_drug() returns AUC values with metadata", {
                    "lower_is_more_sensitive")
 })
 
+test_that("dromas_load_drug() resolves drug names case-insensitively", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  stored <- dromas_load_drug(con, "CCLE", "Paclitaxel", metric = "auc")
+  lower <- dromas_load_drug(con, "CCLE", "paclitaxel", metric = "auc")
+  padded <- dromas_load_drug(con, "CCLE", "  Paclitaxel  ", metric = "auc")
+  expect_identical(lower, stored)
+  expect_identical(padded, stored)
+})
+
 test_that("dromas_load_drug() reads stored log10 IC50 without re-transforming", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

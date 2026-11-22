@@ -321,7 +321,8 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param project Project name.
-#' @param drug Drug name (`feature_id` of the drug table).
+#' @param drug Drug name (`feature_id` of the drug table); matched
+#'   case-insensitively with surrounding whitespace trimmed.
 #' @param metric `"auc"` (default) or `"log10_ic50"`.
 #' @param samples Optional sample subset; `NULL` keeps every profiled sample.
 #' @param censor_filter `"all"` keeps every sample; `"measured"` keeps only
@@ -352,14 +353,21 @@ dromas_load_drug <- function(con, project, drug, metric = "auc",
     params = list(drug)
   )
   if (nrow(exists) == 0L) {
-    available <- DBI::dbGetQuery(
-      con,
-      sprintf("SELECT feature_id FROM %s LIMIT 5",
-              as.character(DBI::dbQuoteIdentifier(con, table)))
-    )$feature_id
-    stop("Drug not found in ", table, ": ", drug,
-         " (examples: ", paste(available, collapse = ", "), ")",
-         call. = FALSE)
+    # Callers may type any casing for a stored drug name. Resolve it once
+    # here so the matrix row and the censor lookup below both use the stored
+    # spelling; an unknown name still fails with the examples list.
+    resolved <- .dromas_exact_feature_id(con, table, drug)
+    if (is.null(resolved)) {
+      available <- DBI::dbGetQuery(
+        con,
+        sprintf("SELECT feature_id FROM %s LIMIT 5",
+                as.character(DBI::dbQuoteIdentifier(con, table)))
+      )$feature_id
+      stop("Drug not found in ", table, ": ", drug,
+           " (examples: ", paste(available, collapse = ", "), ")",
+           call. = FALSE)
+    }
+    drug <- resolved
   }
 
   m <- dromas_load_matrix(con, table, features = drug, samples = samples)

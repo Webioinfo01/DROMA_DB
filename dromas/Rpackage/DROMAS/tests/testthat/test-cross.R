@@ -23,6 +23,21 @@ test_that("analyzeDrugOmicCross() pairs every drug x omic combination", {
   expect_identical(nrow(res$skipped), 0L)
 })
 
+test_that("analyzeDrugOmicCross() resolves drug names case-insensitively", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- analyzeDrugOmicCross(
+    con,
+    drug_projects = "CCLE",
+    omic_projects = "CCLE",
+    feature = "CACNA1H", drug = "paclitaxel", metric = "auc"
+  )
+  expect_identical(nrow(res$data), 1L)
+  expect_equal(res$data$effect[[1]], 0.1063, tolerance = 1e-3)
+})
+
 test_that("analyzeDrugOmicCross() records skipped combinations", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

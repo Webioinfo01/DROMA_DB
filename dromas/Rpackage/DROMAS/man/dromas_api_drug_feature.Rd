@@ -17,7 +17,8 @@ dromas_api_drug_feature(
 \arguments{
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
 
-\item{drug}{Drug name (must match \code{feature_id} exactly).}
+\item{drug}{Drug name (\code{feature_id} of the drug table); matched
+case-insensitively and echoed in its stored spelling.}
 
 \item{metric}{\code{"auc"}, \code{"log10_ic50"}, or \code{NULL} for both.}
 

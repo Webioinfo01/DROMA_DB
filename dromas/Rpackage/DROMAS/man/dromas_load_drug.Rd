@@ -18,7 +18,8 @@ dromas_load_drug(
 
 \item{project}{Project name.}
 
-\item{drug}{Drug name (\code{feature_id} of the drug table).}
+\item{drug}{Drug name (\code{feature_id} of the drug table); matched
+case-insensitively with surrounding whitespace trimmed.}
 
 \item{metric}{\code{"auc"} (default) or \code{"log10_ic50"}.}
 

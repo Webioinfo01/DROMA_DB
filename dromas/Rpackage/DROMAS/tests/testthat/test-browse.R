@@ -67,6 +67,18 @@ test_that("drug feature returns per-dataset response values and annotations", {
   expect_true(any(nzchar(vapply(cc$values, function(v) v$tumor_type, character(1)))))
 })
 
+test_that("drug feature accepts a drug name in any casing", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_drug_feature(con, "paclitaxel", metric = "auc",
+                                 projects = "CCLE")
+  expect_identical(res$status, "ok")
+  expect_identical(res$drug, "Paclitaxel")
+  expect_gt(res$n_datasets, 0L)
+})
+
 test_that("drug feature honours tumor type and model type filters", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

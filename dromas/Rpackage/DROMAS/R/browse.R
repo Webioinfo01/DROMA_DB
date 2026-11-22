@@ -141,7 +141,8 @@ dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
 #' their original scale and the caller decides how to compare them.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
-#' @param drug Drug name (must match `feature_id` exactly).
+#' @param drug Drug name (`feature_id` of the drug table); matched
+#'   case-insensitively and echoed in its stored spelling.
 #' @param metric `"auc"`, `"log10_ic50"`, or `NULL` for both.
 #' @param projects Optional project names; `NULL` uses every project with the
 #'   requested metric.
@@ -170,6 +171,7 @@ dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
 
   datasets <- list()
   drug_found <- FALSE
+  resolved_drug <- NULL
   for (m in metrics) {
     tables <- .dromas_drug_tables(con, m)
     candidates <- if (is.null(projects)) names(tables) else {
@@ -183,11 +185,15 @@ dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
                 as.character(DBI::dbQuoteIdentifier(con, table))),
         params = list(drug)
       )
-      if (nrow(exists) == 0L) next
+      canonical <- if (nrow(exists)) drug else {
+        .dromas_exact_feature_id(con, table, drug)
+      }
+      if (is.null(canonical)) next
+      if (is.null(resolved_drug)) resolved_drug <- canonical
       drug_found <- TRUE
 
       x <- tryCatch(
-        dromas_load_drug(con, project, drug, metric = m,
+        dromas_load_drug(con, project, canonical, metric = m,
                          censor_filter = censor_filter),
         error = function(e) NULL
       )
@@ -239,7 +245,7 @@ dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
     stop("No dataset measures drug '", drug, "' with the requested metric",
          call. = FALSE)
   }
-  list(status = "ok", drug = drug,
+  list(status = "ok", drug = if (is.null(resolved_drug)) drug else resolved_drug,
        metric = if (length(metrics) == 1L) metrics[[1]] else "all",
        datasets = datasets, n_datasets = length(datasets))
 }
