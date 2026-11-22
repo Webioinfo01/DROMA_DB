@@ -115,6 +115,151 @@ def _metric_blurb(metric: str) -> str:
     return "log10 IC50 (log10 uM); lower = more sensitive"
 
 
+# --- local mode: own a plumber subprocess ---------------------------------
+#
+# The MCP adapter is a thin forwarder by design, so the local (stdio) mode
+# simply starts the plumber API itself on a random loopback port and points
+# API_URL at it. Users install the DROMAS R package once and configure a
+# single stdio MCP entry; no manual two-process setup.
+
+import atexit
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time as _time
+
+
+def _free_port() -> int:
+    """Pick a free loopback port inside plumber's accepted range.
+
+    The OS ephemeral range can sit entirely below 1024 (macOS hands out
+    ports like 49152+ or, in restricted sandboxes, sub-1024 ones), and
+    plumber rejects anything outside 1024-49151. Probe the valid range
+    directly instead of trusting the OS hint.
+    """
+    for port in range(8900, 8999):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no free port in the 8900-8999 range")
+
+
+def _plumber_script() -> str:
+    result = subprocess.run(
+        ["Rscript", "-e",
+         'cat(normalizePath(system.file("api/plumber.R", package="DROMAS")))'],
+        capture_output=True, text=True, check=True,
+    )
+    script = result.stdout.strip()
+    if not script.endswith("plumber.R"):
+        raise SystemExit(
+            "DROMAS R package not found; install it first or set "
+            "DROMAS_API_URL to use a remote API"
+        )
+    return script
+
+
+class _LocalApi:
+    """Own the plumber subprocess for the local (stdio) MCP mode."""
+
+    def __init__(self) -> None:
+        self.proc: subprocess.Popen | None = None
+        self.base: str | None = None
+        self._log = tempfile.NamedTemporaryFile(
+            prefix="dromas-plumber-", suffix=".log", delete=False
+        )
+
+    def start(self) -> str:
+        global API_URL
+        port = _free_port()
+        env = {**os.environ, "DROMAS_PORT": str(port)}
+        self.proc = subprocess.Popen(
+            ["Rscript", _plumber_script()], env=env,
+            stdout=self._log, stderr=subprocess.STDOUT,
+            # Own process group: Rscript may exec into R or spawn it as a
+            # child, and only the group kill reaches the R process itself.
+            start_new_session=True,
+        )
+        self.base = f"http://127.0.0.1:{port}"
+        for _ in range(120):  # plumber needs a few seconds to load the package
+            if self.proc.poll() is not None:
+                raise RuntimeError(
+                    "plumber subprocess exited during startup:\n"
+                    + self._log_tail()
+                )
+            try:
+                if _client.get(f"{self.base}/api/health",
+                               headers=_headers()).status_code == 200:
+                    API_URL = self.base
+                    return self.base
+            except httpx.HTTPError:
+                pass
+            _time.sleep(0.5)
+        self.stop()
+        raise RuntimeError("plumber did not become healthy within 60 s:\n"
+                           + self._log_tail())
+
+    def _log_tail(self, lines: int = 20) -> str:
+        try:
+            with open(self._log.name, "r", errors="replace") as fh:
+                return "".join(fh.readlines()[-lines:])
+        except OSError:
+            return "(no log)"
+
+    def stop(self) -> None:
+        if not self.proc or self.proc.poll() is not None:
+            return
+        try:
+            group = os.getpgid(self.proc.pid)
+        except ProcessLookupError:
+            group = None
+        if group is not None:
+            try:
+                os.killpg(group, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        else:
+            self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            if group is not None:
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            else:
+                self.proc.kill()
+            self.proc.wait(timeout=5)
+
+
+_local_api: _LocalApi | None = None
+
+
+def _prepare_backend() -> None:
+    """Local mode: spawn plumber unless a remote API is configured."""
+    global _local_api
+    if os.environ.get("DROMAS_API_URL"):
+        return
+    if not shutil.which("Rscript"):
+        raise SystemExit(
+            "DROMAS local mode needs Rscript on PATH (install the DROMAS "
+            "R package, or set DROMAS_API_URL to use a remote API)"
+        )
+    _local_api = _LocalApi()
+    url = _local_api.start()
+    atexit.register(_local_api.stop)
+    signal.signal(signal.SIGTERM, lambda *_: (_local_api.stop(), sys.exit(0)))
+    print(f"DROMAS: local plumber API on {url}", file=sys.stderr)
+
+
 @mcp.tool
 def list_projects() -> list[TextContent]:
     """List every DROMAS project with its dataset type and available drug metrics.
@@ -675,6 +820,7 @@ def clinical_validate(
 
 
 if __name__ == "__main__":
+    _prepare_backend()
     transport = os.environ.get("DROMAS_MCP_TRANSPORT", "http")
     if transport == "stdio":
         mcp.run(transport="stdio")
