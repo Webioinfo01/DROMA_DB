@@ -170,9 +170,12 @@ def main() -> None:
             print(f"[projects] {project}: {dtype}, {n_samples} samples, {n_features} features")
 
         # ---- 3) cmp_pdo drug table ------------------------------------------
+        # feature_id goes LAST, matching every other wide response table
+        # (the response_widths() reader in article/scripts/sync_table1.py
+        # tells wide matrices from long ones by that column position).
         samples = [r["sample"] for r in panel]
-        col_defs = ", ".join([quote("feature_id") + " TEXT"] +
-                             [quote(s) + " REAL" for s in samples])
+        col_defs = ", ".join([quote(s) + " REAL" for s in samples] +
+                             [quote("feature_id") + " TEXT"])
         con.execute(f"CREATE TABLE {quote(DRUG_TABLE)} ({col_defs})")
         for drug in DRUGS:
             values = []
@@ -180,10 +183,10 @@ def main() -> None:
                 v = r[drug]
                 values.append(math.log10(float(v)) if v not in ("", None) else None)
             con.execute(
-                f"INSERT INTO {quote(DRUG_TABLE)} (feature_id, "
-                f"{', '.join(quote(s) for s in samples)}) "
+                f"INSERT INTO {quote(DRUG_TABLE)} ("
+                f"{', '.join(quote(s) for s in samples)}, feature_id) "
                 f"VALUES ({', '.join(['?'] * (1 + len(samples)))})",
-                [drug, *values])
+                [*values, drug])
         n_cells = sum(1 for r in panel for d in DRUGS if r[d] not in ("", None))
         con.execute(
             f"CREATE INDEX {quote('idx_' + DRUG_TABLE + '_feature_id')} "
