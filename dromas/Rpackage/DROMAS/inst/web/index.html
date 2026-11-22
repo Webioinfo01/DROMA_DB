@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=browse-data2">
-  <script src="suggestions.js?v=browse-data2" defer></script>
-  <script src="site.js?v=browse-data2" defer></script>
+  <link rel="stylesheet" href="site.css?v=cmp-projects1">
+  <script src="suggestions.js?v=cmp-projects1" defer></script>
+  <script src="site.js?v=cmp-projects1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -85,7 +85,10 @@
       </nav>
 
       <div data-browse-panel="datasets">
-        <p class="metric-note">Lower dose-response AUC and log10(IC50) values indicate greater drug sensitivity.</p>
+        <p class="metric-note">Lower dose-response AUC and log10(IC50) values indicate greater drug sensitivity.
+          CMP (Broad) / CMP (Sanger) / CMP (PDO) are one merged Cell Model Passports RNA-seq release split by
+          sequencing centre and model type — Broad is the DepMap batch, Sanger is the in-house batch (cell lines
+          and HCMI organoids); when a cell line was sequenced by both, the Sanger version is kept.</p>
         <p class="status" id="browse-status" role="status">Loading datasets&hellip;</p>
         <div id="browse-result"></div>
       </div>

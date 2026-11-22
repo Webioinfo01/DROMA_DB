@@ -23,6 +23,18 @@ const datasetLabels = {
   Mixed: "Mixed model types"
 };
 
+// The three CMP projects share one merged RNA-seq release; the suffix is the
+// sequencing centre (Broad = DepMap batch, Sanger = in-house RSEM batch, PDO =
+// HCMI organoids), not a CCLE/GDSC alias. Shown as labels; project ids stay
+// the raw names everywhere else.
+const projectLabels = {
+  cmp_broad: "CMP (Broad)",
+  cmp_sanger: "CMP (Sanger)",
+  cmp_pdo: "CMP (PDO)"
+};
+
+function projectLabel(value) { return projectLabels[value] ?? value; }
+
 const modelLabels = {
   CellLine: "Cell line",
   PDO: "Patient-derived organoid",
@@ -164,7 +176,7 @@ function renderCoverage(coverage) {
 
 function renderDatasets() {
   const rows = projects.map(p => ({
-    project: p.project_name,
+    project: projectLabel(p.project_name),
     type: datasetLabel(p.dataset_type),
     samples: p.sample_count,
     drugs: p.drug_count,
@@ -374,7 +386,7 @@ function syncPairFields(featureTypeChanged = false) {
   const matchesPin = pair => !pinnedOmic || pair.omic_project === pinnedOmic;
   const pairs = pairsForModel(modelSelect.value);
   const drugChoices = pairChoices(pairs.filter(matchesPin), "drug_project");
-  fillSelect(projectSelect, drugChoices, projectSelect.value || "CCLE");
+  fillSelect(projectSelect, drugChoices, projectSelect.value || "CCLE", projectLabel);
 
   const matchesDrug = pairs.filter(pair => pair.drug_project === projectSelect.value);
   fillSelect(metricSelect, pairChoices(matchesDrug.filter(matchesPin), "metric"),
@@ -399,7 +411,7 @@ function syncPairFields(featureTypeChanged = false) {
     return;
   }
   fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pinnedOmic,
-    value => value || `Auto (${automatic.omic_project})`);
+    value => value ? projectLabel(value) : `Auto (${projectLabel(automatic.omic_project)})`);
   activePair = omicChoices.find(pair => pair.omic_project === omicSelect.value) ?? automatic;
   fillSelect(tumorSelect, ["all", ...activePair.tumor_types], tumorSelect.value, tumorLabel);
 
@@ -581,7 +593,7 @@ function renderCrossChips(side) {
     chip.className = "chip";
     chip.setAttribute("aria-label", name);
     chip.setAttribute("aria-pressed", String(state.has(name)));
-    chip.textContent = name;
+    chip.textContent = projectLabel(name);
     chip.addEventListener("click", () => {
       if (state.has(name)) state.delete(name);
       else state.add(name);
@@ -733,7 +745,10 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
   const pooled = meta?.n_datasets > 1
     ? ` <span>Pooled ρ ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))})</span>`
     : "";
-  const rows = data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) }));
+  const rows = data.data.map(row => ({ ...row,
+    study: projectLabel(row.study),
+    omics_project: projectLabel(row.omics_project),
+    dataset_type: datasetLabel(row.dataset_type) }));
   const skipped = data.skipped || [];
   return {
     status: "",
@@ -1089,7 +1104,7 @@ function renderBatchAdvChips(side) {
     chip.className = "chip";
     chip.setAttribute("aria-label", name);
     chip.setAttribute("aria-pressed", String(set.has(name)));
-    chip.textContent = name;
+    chip.textContent = projectLabel(name);
     chip.addEventListener("click", () => {
       if (set.has(name)) set.delete(name); else set.add(name);
       chip.setAttribute("aria-pressed", String(set.has(name)));
@@ -1464,7 +1479,7 @@ function renderDrugFeature(data, drug) {
     return;
   }
   const summary = data.datasets.map(d => ({
-    project: d.project,
+    project: projectLabel(d.project),
     metric: d.metric,
     dataset_type: datasetLabel(d.dataset_type),
     n_samples: d.n_samples,
@@ -1663,11 +1678,14 @@ for (const kind of ["samples", "drugs"]) {
   }
 }
 
+// "All datasets" placeholder is not a project id, so it bypasses the label map
+const projectLabelSafe = value => value === "" ? "All datasets" : projectLabel(value);
+
 function syncBrowseProjectOptions() {
   const names = projects.map(p => p.project_name).sort();
   for (const select of [el("sa-project"), el("da-project")]) {
     const chosen = select.value;
-    fillSelect(select, ["", ...names], chosen, value => value || "All datasets");
+    fillSelect(select, ["", ...names], chosen, projectLabelSafe);
   }
 }
 
