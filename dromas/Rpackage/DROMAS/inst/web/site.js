@@ -413,7 +413,8 @@ function syncPairFields(featureTypeChanged = false) {
   fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pinnedOmic,
     value => value ? projectLabel(value) : `Auto (${projectLabel(automatic.omic_project)})`);
   activePair = omicChoices.find(pair => pair.omic_project === omicSelect.value) ?? automatic;
-  fillSelect(tumorSelect, ["all", ...activePair.tumor_types], tumorSelect.value, tumorLabel);
+  syncSelect(tumorSelect, ["all", ...activePair.tumor_types],
+    tumorSelect.value, "all", tumorLabel);
 
   if (featureTypeChanged || (previousType && previousType !== activePair.feature_type)) {
     pairFeature.value = "";
@@ -1570,13 +1571,21 @@ function renderDrugFeature(data, drug) {
   result.querySelectorAll("[data-df-pair]").forEach(button => {
     button.addEventListener("click", () => {
       const project = button.dataset.dfPair;
+      const metric = dfMetric.value || "auc";
+      // The Pair form's metric, omic and tumor choices all depend on the drug
+      // project, so point it at this result before re-syncing. Doing it in two
+      // passes lets the metric select be populated for the new project first.
+      modelSelect.value = "all";
       projectSelect.value = project;
+      syncPairFields();
+      if ([...metricSelect.options].some(option => option.value === metric)) {
+        metricSelect.value = metric;
+      }
       pairDrug.value = drug;
-      metricSelect.value = dfMetric.value || "auc";
+      syncPairFields();
       closePairDrug();
-      location.hash = "analysis";
+      location.hash = "pair";
       renderNavigation(true);
-      checkPairSelection();
     });
   });
 }
@@ -1801,17 +1810,31 @@ function syncBrowseProjectOptions() {
   }
 }
 
+// One row per hash: visible page, tool, mode and the heading to focus.
+// Keeping them in one place is what stops a new mode (like #cross) from
+// silently falling back to Drug feature.
+const routes = {
+  overview: { page: "overview", title: "overview" },
+  datasets: { page: "datasets", browse: "datasets", title: "datasets" },
+  samples: { page: "datasets", browse: "samples", title: "datasets" },
+  drugs: { page: "datasets", browse: "drugs", title: "datasets" },
+  analysis: { page: "analysis", tool: "drugfeature", title: "analysis" },
+  drugfeature: { page: "analysis", tool: "drugfeature", title: "drugfeature" },
+  pair: { page: "analysis", tool: "pair", pairMode: "single", title: "pair" },
+  cross: { page: "analysis", tool: "pair", pairMode: "cross", title: "cross" },
+  batch: { page: "analysis", tool: "batch", batchMode: "single", title: "batch" },
+  batch_advanced: { page: "analysis", tool: "batch", batchMode: "advanced", title: "batch-advanced" },
+  clinical: { page: "analysis", tool: "clinical", title: "clinical" }
+};
+
 function renderNavigation(focus = false) {
   const route = location.hash.slice(1);
-  const tools = ["drugfeature", "pair", "batch", "clinical"];
-  const tool = route === "batch_advanced" ? "batch"
-    : (tools.includes(route) ? route : "drugfeature");
-  const pairMode = route === "cross" ? "cross" : "single";
-  const batchMode = route === "batch_advanced" ? "advanced" : "single";
-  let page = "overview";
-  if (route === "datasets" || route === "samples" || route === "drugs") page = "datasets";
-  const browseView = ["samples", "drugs"].includes(route) ? route : "datasets";
-  if (route === "analysis" || route === "cross" || route === "batch_advanced" || tools.includes(route)) page = "analysis";
+  const view = routes[route] || routes.overview;
+  const page = view.page;
+  const tool = view.tool || "drugfeature";
+  const pairMode = view.pairMode || "single";
+  const batchMode = view.batchMode || "single";
+  const browseView = view.browse || "datasets";
 
   for (const panel of document.querySelectorAll("[data-page]")) {
     panel.hidden = panel.dataset.page !== page;
@@ -1843,10 +1866,7 @@ function renderNavigation(focus = false) {
     syncBatchAdvFields();
   }
   if (focus) {
-    let title = page === "analysis" && route !== "analysis" ? route : page;
-    if (title === "batch_advanced") title = "batch-advanced";
-    if (route === "samples" || route === "drugs") title = "datasets";
-    const target = el(`${title}-title`);
+    const target = el(`${view.title}-title`);
     if (target) target.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }
