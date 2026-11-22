@@ -494,3 +494,34 @@ API 实测——`/api/projects` 返回 cmp_broad/cmp_sanger/cmp_pdo，
 （`article/scripts/sync_table1.py` 的 5 格改动仍在工作区未提交，等拍板）；
 快照 `droma_v1.0.0.sqlite` 仍是拆分前布局（其锚点测试不涉 CMP，不受影响），
 下次升版本号时随库一起更新。
+
+---
+
+## 追加：Batch screen 的 CMP 可见性修正（2026-11-22）
+
+排查结论：**CMP 数据一直在 batch screen 里**（`batch-project` 有 cmp_pdo、
+`batch-omic-project` 有 cmp_broad/cmp_sanger；`/api/pair_sides` 的
+compatible_pairs 含 cmp_pdo × cmp_pdo 21 匹配；`POST /api/batch` 与
+`/api/batch_advanced` 实跑通过）。看起来"没有"有三个原因，其中两个是显示缺陷：
+
+1. **Single dataset 模式的项目下拉用原始名**（`cmp_pdo`），而 Pair 分析页、
+   Datasets 页、Advanced 模式的 chips 都用友好名（`CMP (PDO)`）。且 cmp_pdo
+   按库表顺序落在下拉末尾（Xeva 与 gCSI 之间），肉眼容易漏看。
+   → 修：batch 的两个下拉改用 `projectLabel`，与其余入口一致。
+2. **换数据集后 anchor 被清空**：默认 drug 是 Paclitaxel，不在 cmp_pdo 的
+   8 药面板里，于是 Drug 框被清空并提示"Choose a drug from the selected
+   dataset"，那 8 个药不手打就看不见。
+   → 修：anchor 在新数据集里不存在时，自动落到该数据集的第一个真实
+   drug/feature（`firstBatchAnchor()`），表单保持可跑。
+3. cmp_pdo 不出现在别的药敏数据集的 omics 下拉里——不是 bug：它的 21 个类器官
+   样本 ID（WTSI-COLIVM_*）与其它数据集零样本名重叠，只有它自己的 IC50 面板
+   能配对（21 匹配）。Advanced 模式下 cmp_pdo 只在 metric=log10(IC50) 时出现，
+   因为它没有 AUC 数据。
+
+**验收**：Chrome 实测——下拉显示 `CMP (PDO)` / `CMP (Broad)` / `CMP (Sanger)`；
+选中 CMP (PDO) 后 metric=log10(IC50)、omics=CMP (PDO)、drug 自动填 ACBI3；
+跑出 "64 of 1,742 features met both thresholds"（n=21）。
+`devtools::test()` 111 文件 0 失败。
+
+**注意**：静态资源用 `Last-Modified` 启发式缓存，浏览器可能拿旧 site.js——
+改前端后需硬刷新（Cmd+Shift+R）。

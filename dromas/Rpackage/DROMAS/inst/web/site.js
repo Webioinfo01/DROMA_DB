@@ -227,7 +227,7 @@ function syncBatchFields() {
   const ranked = [...new Set(withMetric.map(pair => pair.omic_project))].sort(
     (a, b) => batchMatchedCount(withMetric, b) - batchMatchedCount(withMetric, a));
   syncSelect(el("batch-omic-project"), ranked,
-    el("batch-omic-project").value, ranked[0]);
+    el("batch-omic-project").value, ranked[0], projectLabel);
   const withOmic = withMetric.filter(pair =>
     pair.omic_project === el("batch-omic-project").value);
   syncSelect(el("batch-ftype"), batchFeatureTypes(withOmic),
@@ -259,7 +259,7 @@ function syncBatchProjects() {
   }
   const chosen = names.includes(select.value) ? select.value
     : (names.includes("CCLE") ? "CCLE" : names[0]);
-  fillSelect(select, names, chosen);
+  fillSelect(select, names, chosen, projectLabel);
   syncBatchFields();
   refreshBatchAnchor();
 }
@@ -932,6 +932,17 @@ async function availableBatchAnchor(signal) {
   return results[0]?.toLowerCase() === value.toLowerCase() ? results[0] : null;
 }
 
+// First drug or feature of the selected dataset. Used when the anchor does
+// not exist in the newly selected dataset (e.g. Paclitaxel is not in the
+// eight-drug CMP organoid panel): the screen stays usable instead of showing
+// an empty box.
+async function firstBatchAnchor(signal) {
+  const features = batchDirectionValue() === "features";
+  const results = await (features ? searchBatchDrugs("", signal, 1)
+    : searchBatchFeatures("", signal, 1));
+  return results[0] ?? null;
+}
+
 async function refreshBatchAnchor() {
   closeBatchDrug();
   closeBatchFeature();
@@ -951,8 +962,9 @@ async function refreshBatchAnchor() {
   try {
     const available = await availableBatchAnchor(controller.signal);
     if (!controller.signal.aborted && input.value.trim() === value) {
-      input.value = available ?? "";
-      if (!available) setStatus("batch-status", features
+      const next = available ?? await firstBatchAnchor(controller.signal);
+      input.value = next ?? "";
+      if (!next) setStatus("batch-status", features
         ? "Choose a drug from the selected dataset."
         : "Choose a feature from the selected omics dataset.");
     }
