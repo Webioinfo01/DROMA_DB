@@ -2,24 +2,33 @@
 % Please edit documentation in R/clinical.R
 \name{dromas_load_patient_expression}
 \alias{dromas_load_patient_expression}
-\title{Load one feature for one CTRDB cohort}
+\title{Load one feature for one CTRDB cohort, on the log2 scale}
 \usage{
-dromas_load_patient_expression(ctrdb, patient_id, features, auto_log = TRUE)
+dromas_load_patient_expression(
+  ctrdb,
+  patient_id,
+  features,
+  log_transform = TRUE
+)
 }
 \arguments{
 \item{ctrdb}{A read-only connection to \code{ctrdb.sqlite}.}
 
 \item{patient_id}{Cohort id (uses the table name with \code{-} replaced by \verb{_}).}
 
-\item{features}{Feature ids to read.}
+\item{features}{Feature ids to read; \code{NULL} reads every row.}
 
-\item{auto_log}{Apply \code{log2(x + 1)} when values look non-log-transformed
-(max > 50 or median > 20 and no negative values), matching the reference
-behavior.}
+\item{log_transform}{Apply the cohort's log2 rule (the default). \code{FALSE}
+returns the stored values, which are not comparable across cohorts.}
 }
 \value{
 Numeric matrix (features x samples).
 }
 \description{
-Load one feature for one CTRDB cohort
+Reads the rows for \code{features} and returns a feature-by-sample matrix. The
+values are brought to log2 with the cohort's \code{log2_rule} from
+\code{\link[=dromas_ctrdb_cohorts]{dromas_ctrdb_cohorts()}}, which is what makes the 46 cohorts comparable:
+15 of them store raw counts, two store linear intensities and the rest are
+already log2. The rule is fixed per cohort; it does not depend on the
+feature being read.
 }

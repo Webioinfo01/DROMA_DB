@@ -358,8 +358,11 @@ TCGA 9 个肿瘤全都没有未治疗臂，这个判别在 TCGA 上**做不了**
 | prostate | 21 | ❌ 无 | — |
 | bladder | 17 | ✅ GSE280749 | ❌ 无（只有 vinflunine） |
 
-362 条记录在 `ctrdb.sqlite` 里找不到表达矩阵（血液瘤 269、神经系统 62、皮肤 17、卵巢 14），
-全部落在无微调端的癌种。
+362 条记录在 `ctrdb.sqlite` 里找不到表达矩阵（血液瘤 269、神经系统 62、皮肤 17、卵巢 14）。
+根因不是随机丢样：同一个 GEO/TCGA 号下挂了 2–3 个 CTR 原始研究批次
+（`sample_anno.ProjectRawName`，如 `CTR_Microarray_216`），入库时**每个号只导入了一个批次**。
+GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺失，TCGA_LGG 的
+117 条只剩 55，其余 8 个队列同理。补齐需要按批次重导，不是改标注能解决的。
 
 **46 张表的构成**：42 个 GEO/ArrayExpress + **4 个 TCGA**（`TCGA_PAAD` 46、`TCGA_CESC` 47、
 `TCGA_LGG` 55、`TCGA_PRAD` 21）。后三者不在 `processed/tcga/` 的 9 个瘤种里，无法使用。
@@ -382,7 +385,23 @@ TCGA 9 个肿瘤全都没有未治疗臂，这个判别在 TCGA 上**做不了**
 5. ⚠️ **`2-Fluoropyrimidine`（colon 24 条，R 12/NR 12）疑似误标**：化学上是嘧啶片段
    而非临床药名，可能是 5-FU 或卡培他滨的类名。用前必须回原文核对。
 
-**数值尺度**：log2（GSE163882 中位 6.0、无负值），与 GEO 微阵列同类，需与 RNA-seq 做分布对齐。
+**数值尺度不统一**（2026-11-22 逐表实测，不是估计）：46 张表分三类——
+28 张已是 log2；15 张 RNA-seq 是**原始整数计数**（中位 0–32，max 10⁵–10⁷）；
+`GSE5122` 是线性强度（中位 286）；`GSE9782` 是含负值的 MAS5 signal（0.96% 为负，
+min −4,697）。`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，**不可用**。
+
+各表口径与换算规则登记在包内清单
+`dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`（`dromas_ctrdb_cohorts()` 读取），
+`log2_rule` 三选一：`identity`（已 log2）/ `log2p1`（计数与线性强度）/ `log2clamp1`
+（MAS5，负数夹到 1）。读数一律走 `dromas_load_patient_expression()`，返回值都是 log2，
+46 个队列可并置比较；`dromas_ctrdb_matrix()` 给出同样的 features × samples 矩阵。
+换算规则按表固定，不再逐基因猜（旧实现用 `max > 50` 判断，计数表里 32–74% 的基因
+会被漏掉，同一张表内一半 log2 一半原始计数）。
+
+**换算后仍有平台偏移**：RNA-seq 的 `log2(count+1)` 与微阵列的 log2 强度同量纲，
+但整体偏高约 1–3 个单位（GAPDH 微阵列中位 ~13、RNA-seq ~16.5）。逐队列统计
+（Cliff's delta / Wilcoxon / 逐队列 AUROC）不受单调变换影响；**跨队列合并前仍要
+按队列 z-score**，否则合并 ROC 混的是队列身份。
 
 ---
 

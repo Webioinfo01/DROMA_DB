@@ -544,3 +544,40 @@ compatible_pairs 含 cmp_pdo × cmp_pdo 21 匹配；`POST /api/batch` 与
 **验收**：Chrome 实测 Advanced——metric 切 log10(IC50) 后两侧都出现 CMP (PDO)；
 只留 CMP (PDO) 时 anchor 自动变 ACBI3、提示"In all 1 selected datasets."；
 跑出"84 significant hits across 1 dataset combinations"（n=21）。
+
+## 追加：CTRDB 表达口径统一（2026-11-22）
+
+**问题**：46 张队列表的数值尺度不统一，旧的 `dromas_load_patient_expression()`
+用逐基因启发式（`max > 50 || median > 20` 才 log2）猜，结果同一张表里一部分基因
+是 log2、一部分是原始计数；`GSE59515` 是常数表却照常参与统计。
+
+**根因**：尺度由平台决定（15 张 RNA-seq 是原始 counts、28 张微阵列是 log2、
+GSE5122 是线性强度、GSE9782 是含负值的 MAS5），而 `sample_anno.ProjectRawName`
+本来记了平台（`CTR_Microarray_*` / `CTR_RNAseq_*`），代码却没用。
+
+**改动**：
+- 新增 `inst/extdata/ctrdb-cohorts.csv`：46 行，每行记录
+  `platform` / `value_scale` / `log2_rule` / `usable` / `note`。
+  放在包里而不是库里——这是对数据的判断，不是数据本身，且要在 diff 里可审。
+- 新增 `dromas_ctrdb_cohorts(ctrdb = NULL)`：读清单；给连接时补 `present` /
+  `n_expression`。
+- `dromas_load_patient_expression()` 改为按清单换算，参数 `auto_log` → `log_transform`；
+  未知队列报错而不是回落，不可用队列报错并给出原因。
+- 新增 `dromas_ctrdb_matrix(ctrdb, cohort, features = NULL)`：与
+  `dromas_load_matrix()` 同形的 features × samples 矩阵，46 个队列同一尺度。
+
+**换算规则**：`identity` / `log2p1` = `log2(x+1)` / `log2clamp1` = `log2(pmax(x,1))`。
+
+**验收**：
+- 45 张可用表逐表读取，返回的 log2 值域 0–21.5，无负值。
+- `ERBB2` 跨队列中位：GSE194040 8.96、GSE163882 8.53、GSE5122 6.28、GSE9782 7.08
+  （换算前分别为 8.96 / 499 / 285.8 / 112.75）。
+- `A1CF` 在 GSE163882 里原始 counts 上限 10，旧启发式不触发（停在 0–10），
+  现在稳定得到 `log2(11) = 3.46`。
+- 金标准不变：CACNA1H × Paclitaxel 合并 δ −0.2418 / p 0.02733 / ROC 0.6693
+  （该基因本来就被旧启发式 log 了）。
+- `GSE59515` 被拒，Letrozole 只剩 GSE20181 一个队列（原来两个队列里有半数是纯噪声）。
+- `devtools::test()` 0 失败（仅剩 15 条已知的 macOS 编码 warning）。
+
+**未做（待定）**：合并 ROC 仍把各队列原始值直接拼接（`clinical.R`），
+Paclitaxel 的 0.6693 在 z-score 下是 0.5914——这是口径问题，不是本次换算能解决的。

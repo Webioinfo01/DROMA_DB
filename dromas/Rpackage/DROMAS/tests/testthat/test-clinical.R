@@ -112,3 +112,74 @@ test_that("clinical functions fail clearly without a drug match", {
   expect_error(dromas_clinical_samples(con, "NOT_A_DRUG"),
                "No CTRDB samples")
 })
+
+test_that("the CTRDB manifest covers every expression table", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  manifest <- dromas_ctrdb_cohorts(ctrdb)
+  expect_setequal(manifest$table_name, DBI::dbListTables(ctrdb))
+  expect_true(all(manifest$present))
+  expect_true(all(manifest$n_expression > 0L))
+  # an unusable cohort has to say why
+  expect_true(all(manifest$usable | nzchar(manifest$note)))
+  expect_identical(sum(!manifest$usable), 1L)
+})
+
+test_that("every usable cohort comes back on the log2 scale", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  manifest <- dromas_ctrdb_cohorts(ctrdb)
+  for (i in which(manifest$usable)) {
+    feature <- DBI::dbGetQuery(
+      ctrdb,
+      sprintf("SELECT feature_id FROM %s LIMIT 1",
+              as.character(DBI::dbQuoteIdentifier(ctrdb, manifest$table_name[[i]])))
+    )$feature_id[[1]]
+    values <- dromas_load_patient_expression(ctrdb, manifest$cohort[[i]], feature)
+    expect_gt(ncol(values), 0L)
+    expect_gte(min(values, na.rm = TRUE), 0)
+    expect_lt(max(values, na.rm = TRUE), 30)
+  }
+})
+
+test_that("the log2 rule is fixed per cohort, not guessed per feature", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  # A1CF in GSE163882 tops out at 10 raw counts, so the old `max > 50`
+  # heuristic left it on the count scale while other genes in the same table
+  # were logged. The manifest rule applies to the table.
+  low <- dromas_load_patient_expression(ctrdb, "GSE163882", "A1CF")
+  expect_lt(max(low), 4)  # log2(10 + 1) = 3.46
+  expect_gt(max(low), 0)
+
+  # the escape hatch still returns the stored values
+  raw <- dromas_load_patient_expression(ctrdb, "GSE163882", "A1CF",
+                                        log_transform = FALSE)
+  expect_identical(max(raw), 10)
+})
+
+test_that("a degenerated cohort is refused instead of returning noise", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  expect_error(dromas_load_patient_expression(ctrdb, "GSE59515", "ESR1"),
+               "holds no usable signal")
+})
+
+test_that("dromas_ctrdb_matrix() mirrors dromas_load_matrix()", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  mat <- dromas_ctrdb_matrix(ctrdb, "GSE194040", c("ESR1", "ERBB2"))
+  expect_identical(dim(mat), c(2L, 179L))
+  expect_setequal(rownames(mat), c("ESR1", "ERBB2"))
+  expect_true(all(is.finite(mat)))
+})

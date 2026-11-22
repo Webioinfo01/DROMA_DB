@@ -52,19 +52,104 @@ dromas_clinical_samples <- function(con, drug, tumor_type = "all",
   anno
 }
 
-#' Load one feature for one CTRDB cohort
+#' CTRDB cohort manifest
+#'
+#' One row per expression table in `ctrdb.sqlite`: the platform, the scale its
+#' values are stored on, and the rule that brings them to log2.
+#'
+#' The manifest ships with the package (`inst/extdata/ctrdb-cohorts.csv`)
+#' instead of living in the database: it records a decision about the data,
+#' taken after inspecting every table's value range, and it should be
+#' reviewable in a diff when a cohort is added. `log2_rule` is one of
+#'
+#' - `identity`: already log2, leave alone;
+#' - `log2p1`: `log2(x + 1)`, for raw counts and linear intensities;
+#' - `log2clamp1`: `log2(pmax(x, 1))`, for MAS5 signal that carries negatives.
+#'
+#' @param ctrdb Optional connection to `ctrdb.sqlite`. When supplied the
+#'   manifest is annotated with `present` (the table exists) and
+#'   `n_expression` (its number of sample columns).
+#' @return A data.frame with `cohort`, `table_name`, `platform`,
+#'   `value_scale`, `log2_rule`, `usable` and `note`, plus `present` and
+#'   `n_expression` when `ctrdb` is given.
+#' @export
+dromas_ctrdb_cohorts <- function(ctrdb = NULL) {
+  path <- system.file("extdata", "ctrdb-cohorts.csv", package = "DROMAS")
+  if (!nzchar(path)) {
+    stop("CTRDB cohort manifest not found: inst/extdata/ctrdb-cohorts.csv",
+         call. = FALSE)
+  }
+  manifest <- utils::read.csv(path, stringsAsFactors = FALSE)
+  manifest$usable <- as.logical(manifest$usable)
+  if (is.null(ctrdb)) {
+    return(manifest)
+  }
+  tables <- DBI::dbListTables(ctrdb)
+  manifest$present <- manifest$table_name %in% tables
+  manifest$n_expression <- vapply(
+    manifest$table_name,
+    function(table) {
+      if (!table %in% tables) return(NA_integer_)
+      length(DBI::dbGetQuery(
+        ctrdb,
+        sprintf("SELECT * FROM %s LIMIT 0",
+                as.character(DBI::dbQuoteIdentifier(ctrdb, table)))
+      ))
+    },
+    integer(1)
+  )
+  manifest
+}
+
+#' Look up one cohort in the manifest
+#' @noRd
+.dromas_ctrdb_cohort <- function(patient_id) {
+  manifest <- dromas_ctrdb_cohorts()
+  key <- gsub("-", "_", as.character(patient_id)[[1]], fixed = TRUE)
+  row <- match(key, manifest$table_name)
+  if (is.na(row)) {
+    stop("Cohort is not in the CTRDB manifest: ", patient_id,
+         " (add it to inst/extdata/ctrdb-cohorts.csv)", call. = FALSE)
+  }
+  if (!manifest$usable[[row]]) {
+    stop("Cohort ", patient_id, " holds no usable signal: ",
+         manifest$note[[row]], call. = FALSE)
+  }
+  manifest[row, , drop = FALSE]
+}
+
+#' Apply one manifest log2 rule
+#' @noRd
+.dromas_apply_log2 <- function(values, rule) {
+  switch(
+    rule,
+    identity = values,
+    log2p1 = log2(pmax(values, 0) + 1),
+    log2clamp1 = log2(pmax(values, 1)),
+    stop("Unknown log2 rule in the CTRDB manifest: ", rule, call. = FALSE)
+  )
+}
+
+#' Load one feature for one CTRDB cohort, on the log2 scale
+#'
+#' Reads the rows for `features` and returns a feature-by-sample matrix. The
+#' values are brought to log2 with the cohort's `log2_rule` from
+#' [dromas_ctrdb_cohorts()], which is what makes the 46 cohorts comparable:
+#' 15 of them store raw counts, two store linear intensities and the rest are
+#' already log2. The rule is fixed per cohort; it does not depend on the
+#' feature being read.
 #'
 #' @param ctrdb A read-only connection to `ctrdb.sqlite`.
 #' @param patient_id Cohort id (uses the table name with `-` replaced by `_`).
-#' @param features Feature ids to read.
-#' @param auto_log Apply `log2(x + 1)` when values look non-log-transformed
-#'   (max > 50 or median > 20 and no negative values), matching the reference
-#'   behavior.
+#' @param features Feature ids to read; `NULL` reads every row.
+#' @param log_transform Apply the cohort's log2 rule (the default). `FALSE`
+#'   returns the stored values, which are not comparable across cohorts.
 #' @return Numeric matrix (features x samples).
 #' @export
 dromas_load_patient_expression <- function(ctrdb, patient_id, features,
-                                           auto_log = TRUE) {
-  table <- gsub("-", "_", patient_id, fixed = TRUE)
+                                           log_transform = TRUE) {
+  cohort <- .dromas_ctrdb_cohort(patient_id)
+  table <- cohort$table_name[[1]]
   exists <- DBI::dbGetQuery(
     ctrdb,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
@@ -73,26 +158,45 @@ dromas_load_patient_expression <- function(ctrdb, patient_id, features,
   if (nrow(exists) == 0L) {
     stop("CTRDB table not found for cohort: ", patient_id, call. = FALSE)
   }
-  placeholders <- paste(rep("?", length(features)), collapse = ", ")
-  df <- DBI::dbGetQuery(
-    ctrdb,
-    sprintf("SELECT * FROM %s WHERE feature_id IN (%s)",
-            as.character(DBI::dbQuoteIdentifier(ctrdb, table)), placeholders),
-    params = as.list(features)
-  )
+  if (is.null(features)) {
+    df <- DBI::dbGetQuery(
+      ctrdb,
+      sprintf("SELECT * FROM %s",
+              as.character(DBI::dbQuoteIdentifier(ctrdb, table)))
+    )
+  } else {
+    placeholders <- paste(rep("?", length(features)), collapse = ", ")
+    df <- DBI::dbGetQuery(
+      ctrdb,
+      sprintf("SELECT * FROM %s WHERE feature_id IN (%s)",
+              as.character(DBI::dbQuoteIdentifier(ctrdb, table)), placeholders),
+      params = as.list(features)
+    )
+  }
   if (nrow(df) == 0L) {
     return(matrix(numeric(0), nrow = 0L, ncol = 0L))
   }
   mat <- .dromas_matrix_from_df(df, "feature_id")
-
-  if (isTRUE(auto_log) && length(mat) > 0L) {
-    finite <- mat[is.finite(mat)]
-    if (length(finite) > 0L && min(finite) >= 0 &&
-        (max(finite) > 50 || stats::median(finite) > 20)) {
-      mat <- log2(mat + 1)
-    }
+  if (isTRUE(log_transform)) {
+    mat <- .dromas_apply_log2(mat, cohort$log2_rule[[1]])
   }
   mat
+}
+
+#' Read one CTRDB cohort as a log2 matrix
+#'
+#' The clinical counterpart of [dromas_load_matrix()]: every cohort comes back
+#' on the same log2 scale, so the 46 cohorts can be previewed and compared side
+#' by side the way the cell-line mRNA tables are.
+#'
+#' @param ctrdb A read-only connection to `ctrdb.sqlite`.
+#' @param cohort Cohort id as in `dromas_ctrdb_cohorts()$cohort`, e.g.
+#'   `"GSE194040"` or `"E-MEXP-433"`.
+#' @param features Feature ids to read; `NULL` reads every row.
+#' @return Numeric matrix (features x samples).
+#' @export
+dromas_ctrdb_matrix <- function(ctrdb, cohort, features = NULL) {
+  dromas_load_patient_expression(ctrdb, cohort, features)
 }
 
 #' Empirical ROC for a continuous score against a binary response

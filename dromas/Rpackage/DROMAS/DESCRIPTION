@@ -22,7 +22,8 @@ Imports:
     stats,
     grDevices,
     base64enc,
-    rlang
+    rlang,
+    utils
 Suggests:
     testthat (>= 3.0.0),
     plumber,
