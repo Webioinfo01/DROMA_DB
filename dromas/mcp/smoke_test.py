@@ -63,13 +63,10 @@ async def main() -> None:
 
         projects = _json_block(await client.call_tool("list_projects", {}))
         assert projects["n"] >= 20
-        cmp_row = next(p for p in projects["projects"] if p["project"] == "CMP")
+        names = {p["project"] for p in projects["projects"]}
+        assert {"cmp_broad", "cmp_sanger", "cmp_pdo"} <= names
+        cmp_row = next(p for p in projects["projects"] if p["project"] == "cmp_sanger")
         assert not cmp_row["analyzable"]
-        assert {s["subset"] for s in cmp_row["subsets"]} == {
-            "broad_cellline",
-            "sanger_cellline",
-            "sanger_pdo",
-        }
 
         tumors = _json_block(await client.call_tool("list_tumor_types",
                                                     {"project": "CCLE"}))
@@ -81,10 +78,9 @@ async def main() -> None:
 
         cmp_features = _json_block(await client.call_tool(
             "list_features",
-            {"project": "CMP", "query": "TP53", "limit": 5,
-             "subset": "sanger_pdo"},
+            {"project": "cmp_sanger", "query": "TP53", "limit": 5},
         ))
-        assert cmp_features["table"] == "cmp_mrna_sanger_pdo"
+        assert cmp_features["table"] == "cmp_sanger_mRNA"
 
         catalog = _json_block(await client.call_tool(
             "drug_catalog", {"query": "paclitaxel", "limit": 5},
@@ -175,9 +171,11 @@ async def main() -> None:
             },
         )
         clinical_data = _json_block(clinical)
-        assert abs(clinical_data["roc_auc"] - 0.669) < 0.01
+        # Headline number is the meta-pooled per-cohort AUC; the raw pooled
+        # AUC is reported next to it (both are in the engine's own tests).
+        assert abs(clinical_data["roc_auc"] - 0.612) < 0.02
+        assert abs(clinical_data["merged_roc_auc"] - 0.669) < 0.01
         assert _count_images(clinical) == 2
-
     print("MCP smoke test passed: 15 tools, discovery + browse + pair/batch/advanced/clinical with images")
 
 

@@ -109,6 +109,21 @@ def _image(base64_png: str) -> ImageContent:
     return ImageContent(type="image", data=base64_png, mimeType="image/png")
 
 
+def _plot_blocks(plots: dict[str, Any] | None,
+                 preferred: tuple[str, ...]) -> list[ImageContent]:
+    """Emit every figure the API returned, preferred order first.
+
+    Listing the keys explicitly would silently drop a figure whenever the
+    R package renames one, which is how the clinical tool ended up returning
+    no image at all after the plot split.
+    """
+    if not plots:
+        return []
+    ordered = [name for name in preferred if plots.get(name)]
+    ordered += [name for name in sorted(plots) if name not in ordered]
+    return [_image(plots[name]) for name in ordered if plots.get(name)]
+
+
 def _metric_blurb(metric: str) -> str:
     if metric == "auc":
         return "AUC (0-1); lower = more sensitive"
@@ -278,7 +293,6 @@ def list_projects() -> list[TextContent]:
             "analyzable": item["analyzable"],
             "metrics": item["metrics"],
             "feature_types": item["feature_types"],
-            "subsets": item["subsets"],
         }
         for item in data["projects"]
     ]
@@ -339,18 +353,15 @@ def list_features(
     feature_type: str = "mRNA",
     query: str | None = None,
     limit: int = 50,
-    subset: str | None = None,
 ) -> list[TextContent]:
-    """Search feature ids (genes, proteins, drugs) of one project.
+    """Search feature ids (genes, proteins, events) of one project.
 
     Args:
         project: project name, e.g. "CCLE" (see list_projects).
         feature_type: "mRNA", "cnv", "meth", "proteinms", "proteinrppa",
-            "mutation_gene", "mutation_site", "fusion" or "drug".
+            "mutation_gene", "mutation_site" or "fusion".
         query: optional case-insensitive substring filter, e.g. "TP53".
         limit: maximum number of ids to return.
-        subset: for project "CMP" only, one of "broad_cellline",
-            "sanger_cellline", "sanger_pdo" (see list_projects -> subsets).
     """
     params: dict[str, Any] = {
         "project": project,
@@ -358,8 +369,6 @@ def list_features(
         "q": query or "",
         "limit": limit,
     }
-    if subset is not None:
-        params["subset"] = subset
     data = _get("/api/features", params)
     return [_text(data)]
 
@@ -566,10 +575,7 @@ def drug_omic_pair(
         "merged": data.get("merged"),
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    for name in ("scatter", "forest"):
-        png = (data.get("plots") or {}).get(name)
-        if png:
-            blocks.append(_image(png))
+    blocks += _plot_blocks(data.get("plots"), ("scatter", "forest"))
     return blocks
 
 
@@ -623,10 +629,7 @@ def cross_dataset_pair(
         "skipped": data["skipped"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    for name in ("grid", "forest"):
-        png = (data.get("plots") or {}).get(name)
-        if png:
-            blocks.append(_image(png))
+    blocks += _plot_blocks(data.get("plots"), ("grid", "forest"))
     return blocks
 
 
@@ -698,9 +701,7 @@ def batch_screen(
         "top_hits": data["data"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    png = (data.get("plots") or {}).get("volcano")
-    if png:
-        blocks.append(_image(png))
+    blocks += _plot_blocks(data.get("plots"), ("volcano",))
     return blocks
 
 
@@ -766,9 +767,7 @@ def batch_screen_advanced(
         "top_hits": data["data"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    png = (data.get("plots") or {}).get("volcano")
-    if png:
-        blocks.append(_image(png))
+    blocks += _plot_blocks(data.get("plots"), ("volcano",))
     return blocks
 
 
@@ -783,8 +782,15 @@ def clinical_validate(
 
     Cohorts are compared with Cliff's delta (responders vs non-responders) and
     pooled with an inverse-variance meta-analysis. Returns per-cohort effects,
-    the pooled effect, the ROC AUC of the merged response classification and
-    two figures (ROC curve, response box plot).
+    the pooled effect, and two figures (ROC curve, response box plot).
+
+    Two discrimination numbers are reported and they are not interchangeable:
+    `roc_auc` is the meta-pooled per-cohort AUC (the headline number, 0.61
+    for the Paclitaxel / CACNA1H breast example) and `merged_roc_auc` is the
+    AUC of the raw pooled samples (0.67 for the same example). The raw pool
+    partly ranks by cohort, because the cohorts differ in both response rate
+    and expression scale; the web Clinical tab shows the meta-pooled one as
+    the headline.
 
     Args:
         drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
@@ -810,12 +816,10 @@ def clinical_validate(
         "cohorts": data["data"],
         "meta": data["meta"],
         "roc_auc": data["roc_auc"],
+        "merged_roc_auc": data.get("merged_roc_auc"),
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    for name in ("roc", "box"):
-        png = (data.get("plots") or {}).get(name)
-        if png:
-            blocks.append(_image(png))
+    blocks += _plot_blocks(data.get("plots"), ("cohorts", "forest", "roc", "box"))
     return blocks
 
 
