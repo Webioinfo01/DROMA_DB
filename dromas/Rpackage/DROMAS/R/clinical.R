@@ -239,6 +239,9 @@ dromas_roc <- function(no_values, yes_values,
 }
 
 #' Assemble per-cohort response groups for one or more features
+#'
+#' Also records why a labelled cohort was skipped, so the analysis can report
+#' a sample ledger instead of silently dropping cohorts.
 #' @noRd
 .dromas_clinical_groups <- function(con, ctrdb, drug, features,
                                     tumor_type, data_type, normalization) {
@@ -246,22 +249,49 @@ dromas_roc <- function(no_values, yes_values,
   cohorts <- split(anno, anno$PatientID)
 
   out <- list()
+  skipped <- list()
   for (pid in names(cohorts)) {
     cohort <- cohorts[[pid]]
+    labelled <- nrow(cohort)
     expr <- tryCatch(
       dromas_load_patient_expression(ctrdb, pid, features),
       error = function(e) NULL
     )
-    if (is.null(expr) || nrow(expr) == 0L) next
+    if (is.null(expr)) {
+      skipped[[pid]] <- list(cohort = pid, reason = "no usable expression table",
+                             n_labelled = labelled, n_matched = 0L)
+      next
+    }
+    if (nrow(expr) == 0L) {
+      skipped[[pid]] <- list(cohort = pid,
+                             reason = "feature absent from cohort",
+                             n_labelled = labelled, n_matched = 0L)
+      next
+    }
 
     samples <- intersect(cohort$SampleID, colnames(expr))
-    if (length(samples) < 4L) next
+    if (length(samples) < 4L) {
+      skipped[[pid]] <- list(
+        cohort = pid,
+        reason = sprintf("expression covers %d of %d labelled samples",
+                         length(samples), labelled),
+        n_labelled = labelled, n_matched = length(samples)
+      )
+      next
+    }
     cohort <- cohort[match(samples, cohort$SampleID), , drop = FALSE]
 
     response <- cohort$Response
     ok <- !is.na(response) & response %in% c("Response", "Non_response")
     if (sum(ok & response == "Response") < 2L ||
         sum(ok & response == "Non_response") < 2L) {
+      skipped[[pid]] <- list(
+        cohort = pid,
+        reason = sprintf("response groups too small (R=%d, NR=%d)",
+                         sum(ok & response == "Response"),
+                         sum(ok & response == "Non_response")),
+        n_labelled = labelled, n_matched = length(samples)
+      )
       next
     }
 
@@ -270,6 +300,14 @@ dromas_roc <- function(no_values, yes_values,
       values <- t(scale(t(values)))
       values[is.nan(values)] <- 0
     }
+    if (length(samples) < labelled) {
+      skipped[[pid]] <- list(
+        cohort = pid,
+        reason = sprintf("partial: expression covers %d of %d labelled samples",
+                         length(samples), labelled),
+        n_labelled = labelled, n_matched = length(samples)
+      )
+    }
     out[[pid]] <- list(
       values = values,
       response = response[ok],
@@ -277,10 +315,49 @@ dromas_roc <- function(no_values, yes_values,
       tumor_type = cohort$TumorType[1]
     )
   }
+  attr(out, "skipped") <- skipped
   out
 }
 
+#' Extract the skipped-cohort ledger
+#' @noRd
+.dromas_clinical_skipped <- function(groups) {
+  skipped <- attr(groups, "skipped")
+  if (is.null(skipped) || length(skipped) == 0L) {
+    return(NULL)
+  }
+  do.call(rbind, lapply(skipped, function(s) {
+    data.frame(cohort = s$cohort, reason = s$reason,
+               n_labelled = s$n_labelled, n_matched = s$n_matched,
+               stringsAsFactors = FALSE)
+  }))
+}
+
+#' Per-cohort AUC and Hanley-McNeil SE for one feature's response groups
+#' @noRd
+.dromas_clinical_auc <- function(g) {
+  values <- as.numeric(g$values[1, ])
+  yes <- values[g$response == "Response"]
+  no <- values[g$response == "Non_response"]
+  roc <- dromas_roc(no, yes)
+  data.frame(
+    study = NA_character_,
+    auc = roc$auc,
+    n1 = length(yes),
+    n0 = length(no),
+    stringsAsFactors = FALSE
+  )
+}
+
 #' Clinical validation of a drug x feature association in CTRDB
+#'
+#' Each cohort contributes a Cliff's delta (response vs non-response) and a ROC
+#' AUC (expression classifying responders). Cohorts are pooled twice: deltas via
+#' [dromas_meta_condis()] and AUCs via [dromas_meta_auc()]. The pooled AUC is
+#' the headline discrimination number: pooling raw expression values across
+#' cohorts would partly measure which cohort a sample came from (cohort response
+#' rates range from 14% to 87%), which is why the raw-pooling AUC is kept only
+#' as `merged_roc_auc` for continuity checks.
 #'
 #' @param con A read-only DROMAS connection.
 #' @param ctrdb A read-only connection to `ctrdb.sqlite`.
@@ -290,10 +367,13 @@ dromas_roc <- function(no_values, yes_values,
 #' @param data_type `"all"` or data type filter.
 #' @param normalization `"none"` (default) or `"zscore"`; applied per cohort
 #'   before pooling.
-#' @return A list with `feature`, `drug`, `data` (one row per cohort),
-#'   `meta` (pooled Cliff's delta), `roc_auc`, `roc` (merged ROC coordinates),
-#'   `merged` (pooled values used for the ROC) and `plots` (filled by the
-#'   plotting layer).
+#' @return A list with `feature`, `drug`, `data` (one row per cohort, including
+#'   `auc`), `meta` (pooled Cliff's delta), `auc_meta` (pooled AUC),
+#'   `roc_auc` (the pooled AUC), `merged_roc_auc` (AUC of the raw pooled
+#'   values; confounded by cohort), `roc` (merged ROC coordinates), `skipped`
+#'   (labelled cohorts that did not enter the analysis and why), `merged`
+#'   (pooled values used for the ROC) and `plots` (filled by the plotting
+#'   layer).
 #' @export
 analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
                                         tumor_type = "all",
@@ -321,6 +401,7 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
       suppressWarnings(stats::wilcox.test(yes, no)$p.value),
       error = function(e) NA_real_
     )
+    roc <- dromas_roc(no, yes)
     data.frame(
       cohort = pid,
       effect_size = delta,
@@ -328,6 +409,7 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
       n_response = length(yes),
       n_non_response = length(no),
       n_samples = length(yes) + length(no),
+      auc = roc$auc,
       tumor_type = g$tumor_type,
       stringsAsFactors = FALSE
     )
@@ -341,6 +423,14 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
     p = stats$p_value,
     n1 = stats$n_response,
     n2 = stats$n_non_response,
+    stringsAsFactors = FALSE
+  ))
+
+  auc_meta <- dromas_meta_auc(data.frame(
+    study = stats$cohort,
+    auc = stats$auc,
+    n1 = stats$n_response,
+    n0 = stats$n_non_response,
     stringsAsFactors = FALSE
   ))
 
@@ -358,8 +448,11 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
     normalization = normalization,
     data = stats,
     meta = meta,
-    roc_auc = roc$auc,
+    auc_meta = auc_meta,
+    roc_auc = auc_meta$effect_size,
+    merged_roc_auc = roc$auc,
     roc = roc,
+    skipped = .dromas_clinical_skipped(groups),
     merged = list(response = yes, non_response = no),
     plots = NULL
   )
@@ -411,22 +504,33 @@ batchFindClinicalSigResponse <- function(con, ctrdb, features, drug,
         suppressWarnings(stats::wilcox.test(yes, no)$p.value),
         error = function(e) NA_real_
       )
+      roc <- dromas_roc(no, yes)
       data.frame(cohort = pid, effect_size = delta, p_value = p,
+                 auc = roc$auc,
                  n1 = length(yes), n2 = length(no), stringsAsFactors = FALSE)
     })
     per_cohort <- per_cohort[!vapply(per_cohort, is.null, logical(1))]
     if (length(per_cohort) == 0L) {
       return(data.frame(
         feature_id = feature, effect_size = NA_real_, p_value = NA_real_,
+        auc = NA_real_,
         n_cohorts = 0L, direction = NA_character_, stringsAsFactors = FALSE
       ))
     }
     per_cohort <- do.call(rbind, per_cohort)
     meta <- dromas_meta_condis(per_cohort)
+    auc_meta <- dromas_meta_auc(data.frame(
+      study = per_cohort$cohort,
+      auc = per_cohort$auc,
+      n1 = per_cohort$n1,
+      n0 = per_cohort$n2,
+      stringsAsFactors = FALSE
+    ))
     data.frame(
       feature_id = feature,
       effect_size = meta$effect_size,
       p_value = meta$p_value,
+      auc = auc_meta$effect_size,
       n_cohorts = meta$n_datasets,
       direction = meta$direction,
       stringsAsFactors = FALSE
@@ -436,7 +540,7 @@ batchFindClinicalSigResponse <- function(con, ctrdb, features, drug,
   out <- do.call(rbind, rows)
   out$q_value <- stats::p.adjust(out$p_value, method = adjust_method)
   out <- out[order(out$p_value), c("feature_id", "effect_size", "p_value",
-                                   "n_cohorts", "direction", "q_value")]
+                                   "auc", "n_cohorts", "direction", "q_value")]
   rownames(out) <- NULL
   out
 }

@@ -400,8 +400,15 @@ min −4,697）。`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，*
 
 **换算后仍有平台偏移**：RNA-seq 的 `log2(count+1)` 与微阵列的 log2 强度同量纲，
 但整体偏高约 1–3 个单位（GAPDH 微阵列中位 ~13、RNA-seq ~16.5）。逐队列统计
-（Cliff's delta / Wilcoxon / 逐队列 AUROC）不受单调变换影响；**跨队列合并前仍要
-按队列 z-score**，否则合并 ROC 混的是队列身份。
+（Cliff's delta / Wilcoxon / 逐队列 AUROC）不受单调变换影响。
+
+**跨队列合并的口径（2026-11-22 起）**：合并证据一律走逐队列统计量的 meta——
+delta 用 `dromas_meta_condis`，AUROC 用 `dromas_meta_auc`（logit 尺度、REML、
+Hanley-McNeil SE）。**不再把各队列原始表达值拼成一条合并 ROC 当主指标**：
+队列响应率 14%–87%、平台还差 1–3 个单位，拼接值有相当一部分在测"样本来自
+哪个队列"（CACNA1H×Paclitaxel：拼接 0.669，meta 合并 0.612；Imatinib×ESR1：
+拼接 0.549，meta 合并 0.655——两个方向都出现过）。拼接值保留在
+`merged_roc_auc`，仅供口径对照。
 
 ---
 

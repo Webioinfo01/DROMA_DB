@@ -15,7 +15,9 @@ dromas_api_clinical(con, ctrdb, params)
 \code{data_type}, \code{normalization}.}
 }
 \value{
-A list with \code{data}, \code{meta}, \code{roc_auc} and \code{plots} (ROC + boxplot).
+A list with \code{data} (per-cohort stats including \code{auc}), \code{meta}
+(pooled Cliff's delta), \code{auc_meta} (pooled AUC), \code{roc_auc}, \code{skipped}
+(cohorts that lost labelled samples, and why) and \code{plots} (ROC + boxplot).
 }
 \description{
 POST /api/clinical handler

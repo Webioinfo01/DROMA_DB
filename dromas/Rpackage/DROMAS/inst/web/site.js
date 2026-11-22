@@ -203,6 +203,11 @@ function renderCoverage(coverage) {
   el("count-drugs").textContent = fmt(coverage.n_drugs);
   el("count-datasets").textContent = fmt(coverage.n_datasets);
   el("count-omics-types").textContent = fmt(coverage.n_omics_types);
+  // CTRDB is validated separately in Clinical validation, not in the dataset
+  // inventory; its labelled samples still count towards database coverage.
+  el("count-clinical").textContent = coverage.n_clinical_samples != null
+    ? fmt(coverage.n_clinical_samples)
+    : "—";
   el("coverage-status").hidden = true;
   el("coverage-stats").hidden = false;
 }
@@ -300,7 +305,9 @@ function syncBatchProjects() {
 
 async function loadProjects() {
   const data = await api("/api/projects");
-  projects = data.projects || [];
+  // CTRDB lives in its own database and is reachable only through Clinical
+  // validation; hiding it here keeps the inventory to the analysable datasets.
+  projects = (data.projects || []).filter(p => p.project_name !== "CTRDB");
   renderDatasets();
   syncModelOptions();
   syncDrugFeatureOptions();
@@ -1533,18 +1540,37 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
     normalization: el("clin-norm").value
   });
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
+  const aucMeta = Array.isArray(data.auc_meta) ? data.auc_meta[0] : data.auc_meta;
   const count = meta.n_datasets;
+  // Cohorts that lost labelled samples (unusable table, partial import, tiny
+  // groups) — shown so the cohort count cannot overstate the evidence.
+  const skipped = Array.isArray(data.skipped) ? data.skipped : [];
+  const ledger = skipped.length
+    ? table(skipped, [
+        { key: "cohort", label: "Cohort" },
+        { key: "reason", label: "Reason" },
+        { key: "n_labelled", label: "Labelled" },
+        { key: "n_matched", label: "Matched" }
+      ], "Cohorts with lost samples", "")
+    : "";
+  const pooledAuc = aucMeta && isFinite(aucMeta.effect_size) ? aucMeta.effect_size : data.roc_auc;
+  const aucNote = aucMeta && isFinite(aucMeta.ci_lower)
+    ? ` (95% CI ${fmt(aucMeta.ci_lower)}–${fmt(aucMeta.ci_upper)}${isFinite(aucMeta.i2) ? `, I² ${fmt(aucMeta.i2)}%` : ""})`
+    : "";
   return {
-    status: `ROC AUC ${fmt(data.roc_auc)} across ${fmt(count)} ${count === 1 ? "cohort" : "cohorts"}.`,
+    status: `Pooled AUROC ${fmt(pooledAuc)} across ${fmt(count)} ${count === 1 ? "cohort" : "cohorts"}.`,
     content: table(data.data, [
       { key: "cohort", label: "Cohort" },
       { key: "tumor_type", label: "Tumor type" },
       { key: "effect_size", label: "Cliff's delta", digits: 4 },
       { key: "p_value", label: "p-value" },
+      { key: "auc", label: "AUROC", digits: 4 },
       { key: "n_response", label: "Responders" },
       { key: "n_non_response", label: "Non-responders" }
     ], "Clinical validation results", "No matching cohorts were found.") +
+    `<p class="note"><strong>Pooled AUROC</strong> ${esc(fmt(pooledAuc, 4))}${aucNote} — meta-analysis of per-cohort AUCs, not the raw pooled values.</p>` +
     `<p class="note"><strong>Pooled Cliff's delta</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}).</p>` +
+    ledger +
     figures(data.plots, { roc: "ROC curve across cohorts", box: "Gene expression by response group" })
   };
 });

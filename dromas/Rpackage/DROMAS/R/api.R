@@ -138,7 +138,15 @@ dromas_api_coverage <- function(con) {
                       error = function(e) character(0))) > 0L
     }, logical(1))),
     n_omics_types = length(unique(omics_types)),
-    n_metrics = length(unique(metrics))
+    n_metrics = length(unique(metrics)),
+    # CTRDB is excluded from the dataset inventory (it has no drug-response
+    # tables); the clinical samples it represents are reported separately so
+    # the homepage numbers stay comparable with the visible dataset list.
+    n_clinical_samples = as.integer(DBI::dbGetQuery(
+      con,
+      paste0("SELECT COUNT(*) n FROM sample_anno ",
+             "WHERE ProjectID = 'CTRDB' AND CliUsedDrug IS NOT NULL")
+    )$n)
   )
 }
 
@@ -860,7 +868,9 @@ dromas_api_batch_advanced <- function(con, params) {
 #' @param ctrdb A read-only connection to `ctrdb.sqlite`.
 #' @param params Decoded JSON body with `drug`, `feature`, `tumor_type`,
 #'   `data_type`, `normalization`.
-#' @return A list with `data`, `meta`, `roc_auc` and `plots` (ROC + boxplot).
+#' @return A list with `data` (per-cohort stats including `auc`), `meta`
+#'   (pooled Cliff's delta), `auc_meta` (pooled AUC), `roc_auc`, `skipped`
+#'   (cohorts that lost labelled samples, and why) and `plots` (ROC + boxplot).
 #' @export
 dromas_api_clinical <- function(con, ctrdb, params) {
   drug <- .dromas_param_chr(params, "drug")
@@ -880,6 +890,9 @@ dromas_api_clinical <- function(con, ctrdb, params) {
 
   if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
     res$meta <- as.list(res$meta[1, ])
+  }
+  if (is.data.frame(res$auc_meta) && nrow(res$auc_meta) == 1L) {
+    res$auc_meta <- as.list(res$auc_meta[1, ])
   }
 
   res$plots <- list(

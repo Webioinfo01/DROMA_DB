@@ -56,12 +56,21 @@ test_that("analyzeClinicalDrugResponse() reproduces the manuscript gold standard
   gse194040 <- res$data[res$data$cohort == "GSE194040", ]
   expect_lt(abs(gse194040$p_value - 0.002), 0.001)
   expect_lt(gse194040$effect_size, -0.3)
+  # per-cohort AUC: discrimination in each cohort, independent of the other
+  expect_gt(gse194040$auc, 0.6)
+  expect_gt(res$data$auc[res$data$cohort == "GSE163882"], 0.5)
 
-  # manuscript: pooled effect -0.242, p = 0.027, ROC AUC = 0.669
+  # manuscript: pooled effect -0.242, p = 0.027; deltas unchanged
   expect_lt(abs(res$meta$effect_size + 0.242), 0.01)
   expect_lt(abs(res$meta$p_value - 0.027), 0.005)
   expect_identical(res$meta$n_datasets, 2L)
-  expect_lt(abs(res$roc_auc - 0.669), 0.01)
+  # headline discrimination: meta-pooled per-cohort AUC, not the raw pool.
+  # The raw pool (0.6693) partly ranks by cohort: the cohorts differ in both
+  # response rate (36% vs 17%) and expression scale.
+  expect_lt(abs(res$roc_auc - 0.612), 0.02)
+  expect_identical(res$roc_auc, res$auc_meta$effect_size)
+  expect_lt(abs(res$merged_roc_auc - 0.669), 0.01)
+  expect_false(is.null(res$auc_meta$ci_lower))
   expect_null(res$plots)
 })
 
@@ -96,12 +105,14 @@ test_that("batchFindClinicalSigResponse() screens several genes", {
     tumor_type = "breast cancer"
   )
   expect_identical(nrow(res), 3L)
-  expect_true(all(c("feature_id", "effect_size", "p_value", "n_cohorts",
-                    "direction", "q_value") %in% names(res)))
+  expect_true(all(c("feature_id", "effect_size", "p_value", "auc",
+                    "n_cohorts", "direction", "q_value") %in% names(res)))
   cacna1h <- res[res$feature_id == "CACNA1H", ]
   expect_identical(cacna1h$n_cohorts, 2L)
   expect_identical(cacna1h$direction, "negative")
   expect_lt(abs(cacna1h$p_value - 0.027), 0.01)
+  expect_gt(cacna1h$auc, 0.5)
+  expect_lt(cacna1h$auc, 0.7)
 })
 
 test_that("clinical functions fail clearly without a drug match", {
@@ -182,4 +193,61 @@ test_that("dromas_ctrdb_matrix() mirrors dromas_load_matrix()", {
   expect_identical(dim(mat), c(2L, 179L))
   expect_setequal(rownames(mat), c("ESR1", "ERBB2"))
   expect_true(all(is.finite(mat)))
+})
+
+test_that("the sample ledger reports cohorts that lost labelled samples", {
+  skip_if_no_db()
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  # Imatinib: E-MEXP-433 and GSE2535 carry more labels than the imported
+  # expression batches cover; both enter the analysis AND appear in skipped.
+  res <- analyzeClinicalDrugResponse(con, ctrdb, "Imatinib", "ESR1")
+  expect_identical(nrow(res$data), 3L)
+  expect_setequal(res$skipped$cohort, c("E-MEXP-433", "GSE2535"))
+  expect_true(all(grepl("^partial", res$skipped$reason)))
+
+  # Letrozole: the degenerate cohort is refused and recorded.
+  res2 <- analyzeClinicalDrugResponse(con, ctrdb, "Letrozole", "ESR1")
+  expect_identical(nrow(res2$data), 1L)
+  expect_identical(res2$skipped$cohort, "GSE59515")
+  expect_match(res2$skipped$reason, "no usable expression")
+  # single cohort: meta degenerates, AUC is that cohort's own
+  expect_identical(res2$auc_meta$method, "single")
+  expect_identical(res2$roc_auc, res2$data$auc[[1]])
+})
+
+test_that("dromas_meta_auc() pools on the logit scale", {
+  stats <- data.frame(
+    study = c("A", "B", "C"),
+    auc = c(0.60, 0.70, 0.65),
+    n1 = c(20L, 30L, 25L),
+    n0 = c(40L, 50L, 45L),
+    stringsAsFactors = FALSE
+  )
+  m <- dromas_meta_auc(stats)
+  expect_identical(m$n_datasets, 3L)
+  expect_identical(m$method, "logit_auc_reml_hk")
+  # pooled AUC inside the range of the inputs
+  expect_gte(m$effect_size, min(stats$auc) - 0.01)
+  expect_lte(m$effect_size, max(stats$auc) + 0.01)
+  expect_gt(m$ci_lower, 0)
+  expect_lt(m$ci_upper, 1)
+
+  # single cohort: reported as-is with a Wald CI
+  s <- dromas_meta_auc(stats[1, , drop = FALSE])
+  expect_identical(s$method, "single")
+  expect_equal(s$effect_size, 0.60)
+
+  # AUC near 0/1 must not blow up the logit
+  extreme <- dromas_meta_auc(data.frame(
+    study = c("A", "B"), auc = c(1, 0.9), n1 = c(10L, 10L), n0 = c(10L, 10L)
+  ))
+  expect_true(is.finite(extreme$effect_size))
+  expect_gt(extreme$effect_size, 0.8)
 })

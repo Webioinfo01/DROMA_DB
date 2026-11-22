@@ -31,11 +31,20 @@ analyzeClinicalDrugResponse(
 before pooling.}
 }
 \value{
-A list with \code{feature}, \code{drug}, \code{data} (one row per cohort),
-\code{meta} (pooled Cliff's delta), \code{roc_auc}, \code{roc} (merged ROC coordinates),
-\code{merged} (pooled values used for the ROC) and \code{plots} (filled by the
-plotting layer).
+A list with \code{feature}, \code{drug}, \code{data} (one row per cohort, including
+\code{auc}), \code{meta} (pooled Cliff's delta), \code{auc_meta} (pooled AUC),
+\code{roc_auc} (the pooled AUC), \code{merged_roc_auc} (AUC of the raw pooled
+values; confounded by cohort), \code{roc} (merged ROC coordinates), \code{skipped}
+(labelled cohorts that did not enter the analysis and why), \code{merged}
+(pooled values used for the ROC) and \code{plots} (filled by the plotting
+layer).
 }
 \description{
-Clinical validation of a drug x feature association in CTRDB
+Each cohort contributes a Cliff's delta (response vs non-response) and a ROC
+AUC (expression classifying responders). Cohorts are pooled twice: deltas via
+\code{\link[=dromas_meta_condis]{dromas_meta_condis()}} and AUCs via \code{\link[=dromas_meta_auc]{dromas_meta_auc()}}. The pooled AUC is
+the headline discrimination number: pooling raw expression values across
+cohorts would partly measure which cohort a sample came from (cohort response
+rates range from 14\% to 87\%), which is why the raw-pooling AUC is kept only
+as \code{merged_roc_auc} for continuity checks.
 }

@@ -10,6 +10,12 @@ test_that("dromas_api_projects() lists projects with metrics and feature types",
   expect_identical(cc$dataset_type, "CellLine")
   expect_true("mRNA" %in% unlist(cc$feature_types))
   expect_identical(unlist(cc$metrics), c("auc", "log10_ic50"))
+  # CTRDB appears in the API inventory (it is a project row) but is not
+  # analysable: no drug-response tables, its cohorts live in ctrdb.sqlite.
+  ctrdb <- Filter(function(p) p$project_name == "CTRDB", res$projects)[[1]]
+  expect_false(ctrdb$analyzable)
+  expect_identical(length(unlist(ctrdb$metrics)), 0L)
+  expect_identical(length(unlist(ctrdb$feature_types)), 0L)
 })
 
 test_that("dromas_api_coverage() counts deduplicated samples, drugs and datasets", {
@@ -28,6 +34,9 @@ test_that("dromas_api_coverage() counts deduplicated samples, drugs and datasets
   expect_gte(res$n_response_datasets, 15L)
   expect_gte(res$n_omics_types, 5L)
   expect_gte(res$n_metrics, 1L)
+  # CTRDB is excluded from the dataset inventory but its labelled clinical
+  # samples are still reported
+  expect_identical(res$n_clinical_samples, 2745L)
 })
 
 test_that("dromas_api_metrics() describes direction and unit", {
@@ -153,7 +162,13 @@ test_that("dromas_api_clinical() returns ROC and box plots", {
     tumor_type = "breast cancer"
   ))
   expect_identical(res$status, "ok")
-  expect_lt(abs(res$roc_auc - 0.669), 0.01)
+  # headline is the meta-pooled per-cohort AUC; the raw pool stays available
+  # as merged_roc_auc and is cohort-confounded
+  expect_lt(abs(res$roc_auc - 0.612), 0.02)
+  expect_lt(abs(res$merged_roc_auc - 0.669), 0.01)
+  expect_identical(res$roc_auc, res$auc_meta$effect_size)
+  # Paclitaxel breast cohorts lose no labelled samples: skipped is empty
+  expect_identical(length(res$skipped), 0L)
   expect_gt(nchar(res$plots$roc), 1000)
   expect_gt(nchar(res$plots$box), 1000)
 })

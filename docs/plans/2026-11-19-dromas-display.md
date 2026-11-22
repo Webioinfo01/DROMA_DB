@@ -654,3 +654,47 @@ pooled ρ=-0.098，p=6.66e-8）全部跑通；`devtools::test()` 120 文件 0 �
 点 ACBI3 后提示消失、状态 21 matched samples；运行后结果首行回显组合、
 1,049/28,451 显著；切到「Fix a feature」后 scope 变为 `CMP (PDO) · mRNA expression`；
 手机单列堆叠正常。`devtools::test()` 120 文件 0 失败。
+
+## 追加：临床模式合并证据改为逐队列 meta（2026-11-22）
+
+**用户要求**：CTRDB 只出现在 Clinical validation，其他入口一律不显示；
+某个药×基因有多个队列时，像 Pair/Batch 一样用 meta 合并证据。
+
+**与 ref/DROMA_R 的对照**：参考实现的逐队列 Cliff's delta + `metaCalcConDis`
+我们已经逐字等价（同一 SE 公式、同一 metagen）。但参考实现的合并 ROC
+把各队列原始值拼接，其 "zscore" 选项是**拼完再整体 z**（保序变换，AUC 不变），
+真正能改跨队列排序的只有 ComBat——参考实现自己也只敢 `warning()` 一下照用。
+所以这一块不照抄，做得比参考好。
+
+**改动**：
+
+- `meta.R` 新增 `dromas_meta_auc()`：逐队列 AUC 走 logit 尺度随机效应合并
+  （REML + HK），SE 用 Hanley-McNeil；AUC 夹到 [0.02, 0.98] 防 logit 发散；
+  单队列退化为 `method="single"` 带 Wald CI。
+- `analyzeClinicalDrugResponse()`：
+  - 逐队列加 `auc` 列（`dromas_roc`，方向与 delta 一致）；
+  - `roc_auc` 改为 **meta 合并 AUROC**（主指标）；
+  - 旧的拼接值保留为 `merged_roc_auc`，仅供口径对照；
+  - 新增 `skipped` 样本账：队列没进分析（无表达/坏表/每组不足 2 例）或
+    只进了部分标签（批次没导全），都记原因和条数——以前三种情况全是静默 `next`。
+- `batchFindClinicalSigResponse()` 加 `auc` 列（同样 meta 合并）。
+- `plotClinicalDrugResponseRoc()` 副标题同时标注两个口径。
+- API：`dromas_api_clinical` 透传 `auc_meta` / `skipped`；
+  `dromas_api_coverage` 加 `n_clinical_samples`（2745），CTRDB 不进数据集清单。
+- Web：临床面板表格加 AUROC 列；状态行改为
+  `Pooled AUROC x (95% CI a–b, I² c%)`，注明"meta of per-cohort AUCs, not the raw
+  pooled values"；skipped 单列一张表；首页 coverage 加
+  "Clinical samples" 一栏；`loadProjects()` 过滤掉 CTRDB 行。
+
+**验收**：
+- 金标准双口径锚定：CACNA1H×Paclitaxel（乳腺）meta 合并 AUROC **0.6117**，
+  拼接 0.6693，逐队列 delta −0.135/−0.354 与合并 δ −0.2418 / p 0.0273 全部不变。
+- 样本账：Imatinib×ESR1 → E-MEXP-433（26/45）、GSE2535（12/28）记为 partial；
+  Letrozole → GSE59515 记为 no usable expression，单队列退化 single。
+- 方向验证：Imatinib×ESR1 拼接 0.549 < meta 0.655——拼接既会高估也会低估，
+  不是保守偏误，是不能用。
+- `devtools::test()` 0 失败（仅 16 条已知编码 warning）。
+- 8760 端口 API 已用新包重启，`POST /api/clinical` 实测返回新口径 + 图。
+
+**明确不做**：ComBat（sva 依赖重，与逐队列 AUC meta 收益重叠）；
+CTRDB 进 Pair/Batch/跨数据集模式（它没有细胞系药敏）。

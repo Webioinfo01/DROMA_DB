@@ -272,10 +272,18 @@ plotClinicalDrugResponseRoc <- function(x, title = "Clinical response ROC") {
     ggplot2::geom_step(direction = "hv", colour = "#B23A48",
                        linewidth = 1) +
     ggplot2::coord_equal() +
-    ggplot2::labs(x = "False positive rate", y = "True positive rate",
-                  title = title,
-                  subtitle = sprintf("AUC = %.3f, n = %d",
-                                     auc, nrow(df) - 1L)) +
+    ggplot2::labs(
+      x = "False positive rate", y = "True positive rate",
+      title = title,
+      subtitle = if (is.list(x) && !is.null(x$merged_roc_auc)) {
+        # this curve ranks raw pooled values; the pooled AUC headline comes
+        # from the per-cohort meta-analysis instead
+        sprintf("raw-pool AUC = %.3f (cohort-confounded); pooled AUC = %.3f",
+                x$merged_roc_auc, auc)
+      } else {
+        sprintf("AUC = %.3f, n = %d", auc, nrow(df) - 1L)
+      }
+    ) +
     .dromas_theme()
 }
 
