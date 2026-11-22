@@ -357,7 +357,7 @@ def drug_omic_pair(
 
     Args:
         project: one project name or a list of projects (e.g. ["CCLE","GDSC2"]).
-        drug: drug name, e.g. "Paclitaxel".
+        drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
         feature: feature id, e.g. "CACNA1H", "BRAF" or "BCR--ABL1".
         metric: "auc" (default) or "log10_ic50"; both are lower = more sensitive.
         feature_type: omics layer; event types (mutation_gene, mutation_site,
@@ -421,7 +421,7 @@ def cross_dataset_pair(
             requested metric.
         omic_projects: omics datasets; None = every dataset with the requested
             feature type.
-        drug: drug name, e.g. "Paclitaxel".
+        drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
         feature: feature id, e.g. "CACNA1H".
         feature_type: omics layer, default "mRNA".
         metric: "auc" (default) or "log10_ic50".
@@ -481,7 +481,7 @@ def batch_screen(
 
     Args:
         project: drug-response project name.
-        drug: drug name; required when direction is "features".
+        drug: drug name; required when direction is "features" (see drug_catalog).
         feature: feature id; required when direction is "drugs".
         omics_project: omics project; defaults to `project`.
         direction: "features" (default) or "drugs".
@@ -552,7 +552,7 @@ def batch_screen_advanced(
     Args:
         drug_projects: drug-response project names.
         omic_projects: omics project names.
-        drug: drug name; required when direction is "features".
+        drug: drug name; required when direction is "features" (see drug_catalog).
         feature: feature id; required when direction is "drugs".
         direction: "features" (default) or "drugs".
         feature_type: omics layer, default "mRNA".
@@ -612,7 +612,7 @@ def clinical_validate(
     two figures (ROC curve, response box plot).
 
     Args:
-        drug: drug name, e.g. "Paclitaxel".
+        drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
         feature: gene symbol, e.g. "CACNA1H".
         tumor_type: "all" or a tumor type such as "breast cancer".
         normalization: "none" (default) or "zscore" applied per cohort.
