@@ -81,11 +81,16 @@ fix a feature and screen every drug. Single dataset runs one pair; Advanced
 runs every combination of the selected datasets and reports the pairs it had
 to skip.
 
-Single dataset lists every feature type it can resolve for the chosen drug
-dataset, including matrices borrowed from another project. The omics dataset
-with the most matched samples is offered first. The result names the source
-when it differs from the response dataset. Datasets with no screenable omics
-are not offered.
+Single dataset asks for the two datasets first, then the anchor. The drug or
+feature search is scoped to those datasets, so every suggestion can actually be
+screened. When the typed anchor is not measured there, the field keeps the
+value, says so, and offers a few drugs or features the dataset does provide; it
+is never silently replaced. The result line echoes the combination that ran:
+anchor, response dataset and metric, omics dataset and feature type. The screen
+also lists every feature type it can resolve for the chosen drug dataset,
+including matrices borrowed from another project, and offers the omics dataset
+with the most matched samples first. Datasets with no screenable omics are not
+offered.
 
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and

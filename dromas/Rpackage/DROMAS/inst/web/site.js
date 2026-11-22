@@ -1044,6 +1044,61 @@ function syncBatchAnchor() {
 }
 
 let batchCheck;
+// null = not checked yet (typing may still fix it), true/false = last verdict.
+// Only a known miss disables the run button; a pending check does not, so a
+// click is never swallowed between blur and validation.
+let batchAnchorState = { value: null, ok: null, canonical: null };
+
+function batchFrame(features) {
+  return features
+    ? { dataset: projectLabel(el("batch-project").value),
+        qualifier: metricLabel(el("batch-metric").value) }
+    : { dataset: projectLabel(el("batch-omic-project").value),
+        qualifier: featureLabel(el("batch-ftype").value) };
+}
+
+function batchAnchorNodes(features) {
+  const side = features ? "drug" : "feature";
+  return {
+    input: features ? batchDrug : batchFeature,
+    scope: el(`batch-${side}-scope`),
+    warning: el(`batch-${side}-warning`),
+    text: el(`batch-${side}-warning-text`),
+    choices: el(`batch-${side}-choices`)
+  };
+}
+
+function clearAnchorWarning(nodes) {
+  nodes.warning.hidden = true;
+  nodes.text.textContent = "";
+  nodes.choices.replaceChildren();
+}
+
+// A miss is reported next to the field, with a few values the dataset does
+// measure. The input keeps what the user typed: changing the anchor for them
+// silently would make the result provenance a guess.
+function showAnchorProblem(nodes, message, choices) {
+  nodes.text.textContent = message;
+  nodes.choices.replaceChildren(...choices.map(choice => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "anchor-choice";
+    button.textContent = choice;
+    button.setAttribute("aria-label", `Use ${choice}`);
+    button.addEventListener("click", () => {
+      nodes.input.value = choice;
+      nodes.input.dispatchEvent(new Event("change", { bubbles: true }));
+      nodes.input.focus();
+    });
+    return button;
+  }));
+  nodes.warning.hidden = false;
+}
+
+const listBatchAnchors = (features, signal) => features
+  ? searchBatchDrugs("", signal, 6)
+  : searchBatchFeatures("", signal, 6);
+
 async function availableBatchAnchor(signal) {
   const features = batchDirectionValue() === "features";
   const value = (features ? batchDrug : batchFeature).value.trim();
@@ -1053,15 +1108,31 @@ async function availableBatchAnchor(signal) {
   return results[0]?.toLowerCase() === value.toLowerCase() ? results[0] : null;
 }
 
-// First drug or feature of the selected dataset. Used when the anchor does
-// not exist in the newly selected dataset (e.g. Paclitaxel is not in the
-// eight-drug CMP organoid panel): the screen stays usable instead of showing
-// an empty box.
-async function firstBatchAnchor(signal) {
-  const features = batchDirectionValue() === "features";
-  const results = await (features ? searchBatchDrugs("", signal, 1)
-    : searchBatchFeatures("", signal, 1));
-  return results[0] ?? null;
+async function checkBatchAnchor(features, signal) {
+  const nodes = batchAnchorNodes(features);
+  const frame = batchFrame(features);
+  const value = nodes.input.value.trim();
+  if (batchAnchorState.ok === true && batchAnchorState.value === value) {
+    return batchAnchorState.canonical;
+  }
+  if (!value) {
+    batchAnchorState = { value: "", ok: false, canonical: null };
+    showAnchorProblem(nodes,
+      `Search for a ${features ? "drug" : "feature"} measured in ${frame.dataset}.`,
+      await listBatchAnchors(features, signal));
+    return null;
+  }
+  const available = await availableBatchAnchor(signal);
+  if (available) {
+    batchAnchorState = { value, ok: true, canonical: available };
+    clearAnchorWarning(nodes);
+    return available;
+  }
+  batchAnchorState = { value, ok: false, canonical: null };
+  showAnchorProblem(nodes,
+    `${value} is not measured in ${frame.dataset} for ${frame.qualifier}. Try one of these:`,
+    await listBatchAnchors(features, signal));
+  return null;
 }
 
 async function refreshBatchAnchor() {
@@ -1072,25 +1143,37 @@ async function refreshBatchAnchor() {
   batchCheck = controller;
   batchAnalysis.reset();
   const features = batchDirectionValue() === "features";
-  const input = features ? batchDrug : batchFeature;
+  const nodes = batchAnchorNodes(features);
+  const frame = batchFrame(features);
+  nodes.scope.textContent = `${frame.dataset} · ${frame.qualifier}`;
+  clearAnchorWarning(nodes);
+  batchAnchorState = { value: null, ok: null, canonical: null };
+  if (!el("batch-project").value || !el("batch-omic-project").value) {
+    batchCheck = null;
+    batchAnalysis.refresh();
+    return;
+  }
   if (!el("batch-ftype").value) {
     batchCheck = null;
     setStatus("batch-status", "No molecular feature type is available for this dataset.");
     batchAnalysis.refresh();
     return;
   }
-  const value = input.value.trim();
   try {
-    const available = await availableBatchAnchor(controller.signal);
-    if (!controller.signal.aborted && input.value.trim() === value) {
-      const next = available ?? await firstBatchAnchor(controller.signal);
-      input.value = next ?? "";
-      if (!next) setStatus("batch-status", features
-        ? "Choose a drug from the selected dataset."
-        : "Choose a feature from the selected omics dataset.");
+    const anchor = await checkBatchAnchor(features, controller.signal);
+    if (!controller.signal.aborted && anchor) {
+      const pair = compatiblePairs.find(entry =>
+        entry.drug_project === el("batch-project").value &&
+        entry.omic_project === el("batch-omic-project").value &&
+        entry.metric === el("batch-metric").value &&
+        entry.feature_type === el("batch-ftype").value);
+      setStatus("batch-status",
+        `${fmt(pair?.n_matched ?? 0)} matched samples.`);
     }
   } catch (error) {
-    if (!controller.signal.aborted) setStatus("batch-status", `Could not check the value. ${error.message}`, true);
+    if (!controller.signal.aborted) {
+      setStatus("batch-status", `Could not check the anchor. ${error.message}`, true);
+    }
   } finally {
     if (batchCheck === controller) {
       batchCheck = null;
@@ -1112,19 +1195,24 @@ el("batch-metric").addEventListener("change", () => {
   syncBatchFields();
   refreshBatchAnchor();
 });
-el("batch-ftype").addEventListener("change", () => batchAnalysis.reset());
+el("batch-ftype").addEventListener("change", refreshBatchAnchor);
 for (const input of [batchDrug, batchFeature]) {
-  input.addEventListener("input", () => batchAnalysis.reset());
-  input.addEventListener("change", () => batchAnalysis.refresh());
+  input.addEventListener("input", () => {
+    const value = input.value.trim();
+    batchAnchorState = { value, ok: null, canonical: null };
+    clearAnchorWarning(batchAnchorNodes(input === batchDrug));
+    batchAnalysis.reset();
+  });
+  input.addEventListener("change", refreshBatchAnchor);
 }
 
 const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
-  const anchor = await availableBatchAnchor(signal);
-  if (!anchor) throw new Error(batchDirectionValue() === "features"
-    ? "Choose a drug available in the selected dataset."
-    : "Choose a feature available in the selected omics dataset.");
-  const maxRaw = el("batch-max").value.trim();
   const features = batchDirectionValue() === "features";
+  const anchor = await checkBatchAnchor(features, signal);
+  if (!anchor) throw new Error(features
+    ? "Choose a drug this dataset measured — the field lists what it offers."
+    : "Choose a feature this omics dataset measured — the field lists what it offers.");
+  const maxRaw = el("batch-max").value.trim();
   const payload = {
     mode: "single",
     direction: features ? "features" : "drugs",
@@ -1141,13 +1229,16 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
   const data = await post("/api/batch", payload, signal);
   const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
-  const source = data.omics_project && data.omics_project !== data.project
-    ? `<p class="note">Feature matrix from ${esc(data.omics_project)} (${esc(featureLabel(data.feature_type))}).</p>`
-    : "";
+  // Echo the exact combination that ran: the anchor is the one value a reader
+  // cannot recover from the table alone.
+  const provenance =
+    `<p class="note">Fixed ${features ? "drug" : "feature"} <strong>${esc(anchor)}</strong>` +
+    ` · response ${esc(projectLabel(data.project))}, ${esc(metricLabel(data.metric))}` +
+    ` · omics ${esc(projectLabel(data.omics_project))}, ${esc(featureLabel(data.feature_type))}</p>`;
   const unit = features ? "features" : "drugs";
   return {
     status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`,
-    content: source + table(data.data, [
+    content: provenance + table(data.data, [
       { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
       { key: "effect_size", label: "Spearman rho", digits: 4 },
       { key: "p_value", label: "p-value" },
@@ -1157,8 +1248,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
     ], "Batch screen results", `No ${unit} could be tested.`) +
     figures(data.plots, { volcano: "Volcano plot of effect size and −log10(p)" })
   };
-}, () => Boolean(!batchCheck && el("batch-project").value &&
+}, () => Boolean(el("batch-project").value &&
   el("batch-omic-project").value && el("batch-ftype").value &&
+  batchAnchorState.ok !== false &&
   (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()));
 
 // Advanced multi-dataset screen -------------------------------------------

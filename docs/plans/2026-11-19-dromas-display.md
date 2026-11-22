@@ -625,3 +625,32 @@ GSE194040 锚点，不参与这两组面板。
 （CCLE×Paclitaxel×TP53，ρ=-0.1236，n=467）、Batch/Single（500 特征 34 显著）、
 Batch/Advanced（53 组合 2,652 显著）、Cross（53 analyzed / 107 skipped，
 pooled ρ=-0.098，p=6.66e-8）全部跑通；`devtools::test()` 120 文件 0 失败。
+
+---
+
+## 追加：单数据集筛选改成「先数据集、后锚点」（2026-11-22）✅ 已完成
+
+原表单把锚点（药物/特征）放在两个数据集选择器上面：锚点的可选范围由下面的
+数据集定义，表单却先问最窄的那一项。用户选好 Paclitaxel 再切到只有 8 个药的
+`cmp_pdo` 时，旧代码会**静默**把输入框改成该数据集第一个药（ACBI3），结果页
+也不回显锚点——用户以为自己筛的是 Paclitaxel。
+
+改动：
+
+- `index.html`：`Single dataset` 表单顺序改为 药敏组 → 组学组 → Anchor →
+  Screen settings。锚点输入框下加 scope 行（`CCLE · Dose-response AUC`）与
+  就地提示区（错误文案 + 最多 6 个候选值按钮）；三个筛选设置排成一行。
+- `site.js`：`refreshBatchAnchor()` 不再改写输入框。新增
+  `checkBatchAnchor()` / `showAnchorProblem()`，失效时保留用户输入、说明原因、
+  给出该数据集实际测过的候选值；只在**确认失效**时禁用 Run（校验中不禁用，
+  避免 blur→校验→按钮变灰吞掉点击）。锚点通过校验后状态行显示匹配样本数。
+  结果表格上方回显完整组合：`Fixed drug ACBI3 · response CMP (PDO), log10(IC50)
+  · omics CMP (PDO), mRNA expression`。
+- `site.css`：`.form-anchor`（整行、0.6fr/1fr 两列）、`.anchor-meta`、
+  `.anchor-warning`、`.anchor-choice`、`.form-filters-3`。
+
+**验收**：无头 Chrome（CDP 驱动，1440 宽 + 390 宽手机）——默认态 CCLE×Paclitaxel
+显示 472 matched samples；切到 `CMP (PDO)` 出现红色提示与 6 个候选药、Run 置灰；
+点 ACBI3 后提示消失、状态 21 matched samples；运行后结果首行回显组合、
+1,049/28,451 显著；切到「Fix a feature」后 scope 变为 `CMP (PDO) · mRNA expression`；
+手机单列堆叠正常。`devtools::test()` 120 文件 0 失败。

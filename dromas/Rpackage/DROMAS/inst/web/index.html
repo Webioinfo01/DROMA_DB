@@ -6,9 +6,9 @@
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
   <title>DROMAS | Cancer pharmacogenomics</title>
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=panel-uniform1">
-  <script src="suggestions.js?v=panel-uniform1" defer></script>
-  <script src="site.js?v=panel-uniform1" defer></script>
+  <link rel="stylesheet" href="site.css?v=anchor-first1">
+  <script src="suggestions.js?v=anchor-first1" defer></script>
+  <script src="site.js?v=anchor-first1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -294,26 +294,7 @@
 
         <form class="tool-form" id="batch-form" data-batch-mode-panel="single">
           <h2 id="batch-title" tabindex="-1">Screen one anchor against a dataset</h2>
-          <p class="hint">Fix a drug and screen every feature, or fix a feature and screen every drug. Pick one drug-response dataset and one omics dataset.</p>
-          <div class="cross-query">
-            <div>
-              <label for="batch-direction">Screen direction</label>
-              <select id="batch-direction">
-                <option value="features">Fix a drug, screen all features</option>
-                <option value="drugs">Fix a feature, screen all drugs</option>
-              </select>
-            </div>
-            <div data-batch-anchor="drug">
-              <label for="batch-drug">Drug</label>
-              <div class="suggest-field"><input id="batch-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
-              <button class="text-button browse-link" id="batch-browse-drugs" type="button">Browse all drugs &rarr;</button>
-            </div>
-            <div data-batch-anchor="feature" hidden>
-              <label for="batch-feature">Feature</label>
-              <div class="suggest-field"><input id="batch-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
-              <button class="text-button browse-link" id="batch-browse-features" type="button">Browse all features &rarr;</button>
-            </div>
-          </div>
+          <p class="hint">Pick the two datasets first. The anchor below is searched inside them, so every option it offers can actually be screened.</p>
           <div class="form-groups">
             <div class="form-group" role="group" aria-labelledby="batch-group-drug">
               <h3 class="group-title" id="batch-group-drug">Drug response</h3>
@@ -337,7 +318,41 @@
                 <select id="batch-ftype" required><option value="">Loading&hellip;</option></select>
               </div>
             </div>
-            <div class="form-group form-filters" role="group" aria-labelledby="batch-group-settings">
+            <div class="form-group form-anchor" role="group" aria-labelledby="batch-group-anchor">
+              <h3 class="group-title" id="batch-group-anchor">Anchor</h3>
+              <div class="group-field">
+                <label for="batch-direction">Screen direction</label>
+                <select id="batch-direction">
+                  <option value="features">Fix a drug, screen all features</option>
+                  <option value="drugs">Fix a feature, screen all drugs</option>
+                </select>
+              </div>
+              <div class="group-field" data-batch-anchor="drug">
+                <label for="batch-drug">Drug</label>
+                <div class="suggest-field"><input id="batch-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+                <div class="anchor-meta">
+                  <p class="anchor-scope" id="batch-drug-scope"></p>
+                  <button class="text-button browse-link" id="batch-browse-drugs" type="button">Browse all drugs &rarr;</button>
+                </div>
+                <div class="anchor-warning" id="batch-drug-warning" hidden>
+                  <p class="anchor-warning-text" id="batch-drug-warning-text" role="status"></p>
+                  <div class="anchor-choices" id="batch-drug-choices"></div>
+                </div>
+              </div>
+              <div class="group-field" data-batch-anchor="feature" hidden>
+                <label for="batch-feature">Feature</label>
+                <div class="suggest-field"><input id="batch-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+                <div class="anchor-meta">
+                  <p class="anchor-scope" id="batch-feature-scope"></p>
+                  <button class="text-button browse-link" id="batch-browse-features" type="button">Browse all features &rarr;</button>
+                </div>
+                <div class="anchor-warning" id="batch-feature-warning" hidden>
+                  <p class="anchor-warning-text" id="batch-feature-warning-text" role="status"></p>
+                  <div class="anchor-choices" id="batch-feature-choices"></div>
+                </div>
+              </div>
+            </div>
+            <div class="form-group form-filters form-filters-3" role="group" aria-labelledby="batch-group-settings">
               <h3 class="group-title" id="batch-group-settings">Screen settings</h3>
               <div class="group-field">
                 <label for="batch-max">Feature limit <span class="optional">Optional</span></label>
