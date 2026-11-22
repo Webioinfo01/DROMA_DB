@@ -96,6 +96,17 @@ async def main() -> None:
         assert all("n_measured" in d for d in profile_data["datasets"])
         assert _count_images(profile) == 1
 
+        overview = await client.call_tool(
+            "library_overview", {"view": "moa"},
+        )
+        assert _count_images(overview) == 1
+
+        anno = _json_block(await client.call_tool(
+            "search_annotations",
+            {"kind": "drugs", "query": "paclitaxel", "limit": 5},
+        ))
+        assert anno["total"] >= 1
+
         pair = await client.call_tool(
             "drug_omic_pair",
             {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H"},

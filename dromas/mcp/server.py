@@ -284,6 +284,52 @@ def drug_response_profile(
 
 
 @mcp.tool
+def library_overview(
+    view: str = "matrix",
+    top: int = 15,
+) -> list[TextContent | ImageContent]:
+    """Whole-library shape figures (same as the web Browse Data tab).
+
+    Args:
+        view: "matrix" (project x feature-type coverage, default),
+            "counts" (log-scale sample/drug counts), "sample_overlap"
+            (UpSet of shared samples), "drug_overlap" (UpSet of shared
+            drugs), or "moa" (mechanism-of-action landscape).
+        top: intersections or categories to show, where applicable.
+    """
+    data = _get("/api/inventory_plot", {"view": view, "top": top})
+    return [_text({"view": data["view"]}), _image(data["plot"])]
+
+
+@mcp.tool
+def search_annotations(
+    kind: str = "samples",
+    query: str | None = None,
+    project: str | None = None,
+    tumor_type: str | None = None,
+    limit: int = 20,
+    offset: int = 0,
+) -> list[TextContent]:
+    """Search sample or drug annotation tables.
+
+    Args:
+        kind: "samples" (sample_anno) or "drugs" (drug_anno).
+        query: optional case-insensitive substring across text columns.
+        project: optional project filter.
+        tumor_type: optional tumor type filter (samples only).
+        limit: max rows (max 1000); offset for paging.
+    """
+    params: dict[str, Any] = {"kind": kind, "limit": limit, "offset": offset}
+    if query is not None:
+        params["q"] = query
+    if project is not None:
+        params["project"] = project
+    if tumor_type is not None:
+        params["tumor_type"] = tumor_type
+    return [_text(_get("/api/annotations", params))]
+
+
+@mcp.tool
 def drug_omic_pair(
     project: str,
     drug: str,
