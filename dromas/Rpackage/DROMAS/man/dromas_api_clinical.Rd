@@ -16,8 +16,9 @@ dromas_api_clinical(con, ctrdb, params)
 }
 \value{
 A list with \code{data} (per-cohort stats including \code{auc}), \code{meta}
-(pooled Cliff's delta), \code{auc_meta} (pooled AUC), \code{roc_auc}, \code{skipped}
-(cohorts that lost labelled samples, and why) and \code{plots} (ROC + boxplot).
+(pooled Cliff's delta), \code{auc_meta} (pooled AUC), \code{roc_auc}, \code{sample_ledger}
+(labelled cohorts excluded or only partially represented, and why) and
+\code{plots} (ROC + boxplot).
 }
 \description{
 POST /api/clinical handler

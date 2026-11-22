@@ -675,21 +675,24 @@ pooled ρ=-0.098，p=6.66e-8）全部跑通；`devtools::test()` 120 文件 0 �
   - 逐队列加 `auc` 列（`dromas_roc`，方向与 delta 一致）；
   - `roc_auc` 改为 **meta 合并 AUROC**（主指标）；
   - 旧的拼接值保留为 `merged_roc_auc`，仅供口径对照；
-  - 新增 `skipped` 样本账：队列没进分析（无表达/坏表/每组不足 2 例）或
-    只进了部分标签（批次没导全），都记原因和条数——以前三种情况全是静默 `next`。
+  - 新增样本账 `sample_ledger`：每行带 `status`——`excluded`（没进分析：无表达/
+    坏表/覆盖太少/每组不足 2 例）或 `partial`（进了 meta 但批次没导全），记原因
+    和条数。以前三种情况全是静默 `next`。（首版字段叫 `skipped` 且无状态列，
+    partial 队列混在里面会被误读成"被跳过"——当天改掉。）
 - `batchFindClinicalSigResponse()` 加 `auc` 列（同样 meta 合并）。
 - `plotClinicalDrugResponseRoc()` 副标题同时标注两个口径。
-- API：`dromas_api_clinical` 透传 `auc_meta` / `skipped`；
+- API：`dromas_api_clinical` 透传 `auc_meta` / `sample_ledger`；
   `dromas_api_coverage` 加 `n_clinical_samples`（2745），CTRDB 不进数据集清单。
 - Web：临床面板表格加 AUROC 列；状态行改为
   `Pooled AUROC x (95% CI a–b, I² c%)`，注明"meta of per-cohort AUCs, not the raw
-  pooled values"；skipped 单列一张表；首页 coverage 加
+  pooled values"；样本账单列一张表（标注 partial 队列仍在合并里）；首页 coverage 加
   "Clinical samples" 一栏；`loadProjects()` 过滤掉 CTRDB 行。
 
 **验收**：
 - 金标准双口径锚定：CACNA1H×Paclitaxel（乳腺）meta 合并 AUROC **0.6117**，
   拼接 0.6693，逐队列 delta −0.135/−0.354 与合并 δ −0.2418 / p 0.0273 全部不变。
-- 样本账：Imatinib×ESR1 → E-MEXP-433（26/45）、GSE2535（12/28）记为 partial；
+- 样本账：Imatinib×ESR1 → E-MEXP-433（26/45）、GSE2535（12/28）记为 partial，
+  GSE14671（59/59）不在账上，三个队列都进 meta；
   Letrozole → GSE59515 记为 no usable expression，单队列退化 single。
 - 方向验证：Imatinib×ESR1 拼接 0.549 < meta 0.655——拼接既会高估也会低估，
   不是保守偏误，是不能用。

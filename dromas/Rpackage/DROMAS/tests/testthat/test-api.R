@@ -167,8 +167,8 @@ test_that("dromas_api_clinical() returns ROC and box plots", {
   expect_lt(abs(res$roc_auc - 0.612), 0.02)
   expect_lt(abs(res$merged_roc_auc - 0.669), 0.01)
   expect_identical(res$roc_auc, res$auc_meta$effect_size)
-  # Paclitaxel breast cohorts lose no labelled samples: skipped is empty
-  expect_identical(length(res$skipped), 0L)
+  # Paclitaxel breast cohorts lose no labelled samples: the ledger is empty
+  expect_identical(length(res$sample_ledger), 0L)
   expect_gt(nchar(res$plots$roc), 1000)
   expect_gt(nchar(res$plots$box), 1000)
 })

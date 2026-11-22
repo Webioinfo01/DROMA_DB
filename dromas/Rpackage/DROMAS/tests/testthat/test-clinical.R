@@ -206,17 +206,21 @@ test_that("the sample ledger reports cohorts that lost labelled samples", {
   }, add = TRUE)
 
   # Imatinib: E-MEXP-433 and GSE2535 carry more labels than the imported
-  # expression batches cover; both enter the analysis AND appear in skipped.
+  # expression batches cover. Both still enter the meta (n_datasets = 3); the
+  # ledger records them as "partial", while GSE14671 (59/59) stays absent.
   res <- analyzeClinicalDrugResponse(con, ctrdb, "Imatinib", "ESR1")
   expect_identical(nrow(res$data), 3L)
-  expect_setequal(res$skipped$cohort, c("E-MEXP-433", "GSE2535"))
-  expect_true(all(grepl("^partial", res$skipped$reason)))
+  expect_identical(res$meta$n_datasets, 3L)
+  expect_identical(res$sample_ledger$cohort, c("E-MEXP-433", "GSE2535"))
+  expect_identical(res$sample_ledger$status, c("partial", "partial"))
+  expect_false("GSE14671" %in% res$sample_ledger$cohort)
 
-  # Letrozole: the degenerate cohort is refused and recorded.
+  # Letrozole: the degenerate cohort is excluded outright and recorded.
   res2 <- analyzeClinicalDrugResponse(con, ctrdb, "Letrozole", "ESR1")
   expect_identical(nrow(res2$data), 1L)
-  expect_identical(res2$skipped$cohort, "GSE59515")
-  expect_match(res2$skipped$reason, "no usable expression")
+  expect_identical(res2$sample_ledger$cohort, "GSE59515")
+  expect_identical(res2$sample_ledger$status, "excluded")
+  expect_match(res2$sample_ledger$reason, "no usable expression")
   # single cohort: meta degenerates, AUC is that cohort's own
   expect_identical(res2$auc_meta$method, "single")
   expect_identical(res2$roc_auc, res2$data$auc[[1]])

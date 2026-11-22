@@ -869,8 +869,9 @@ dromas_api_batch_advanced <- function(con, params) {
 #' @param params Decoded JSON body with `drug`, `feature`, `tumor_type`,
 #'   `data_type`, `normalization`.
 #' @return A list with `data` (per-cohort stats including `auc`), `meta`
-#'   (pooled Cliff's delta), `auc_meta` (pooled AUC), `roc_auc`, `skipped`
-#'   (cohorts that lost labelled samples, and why) and `plots` (ROC + boxplot).
+#'   (pooled Cliff's delta), `auc_meta` (pooled AUC), `roc_auc`, `sample_ledger`
+#'   (labelled cohorts excluded or only partially represented, and why) and
+#'   `plots` (ROC + boxplot).
 #' @export
 dromas_api_clinical <- function(con, ctrdb, params) {
   drug <- .dromas_param_chr(params, "drug")

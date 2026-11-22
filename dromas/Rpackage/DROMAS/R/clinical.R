@@ -240,8 +240,9 @@ dromas_roc <- function(no_values, yes_values,
 
 #' Assemble per-cohort response groups for one or more features
 #'
-#' Also records why a labelled cohort was skipped, so the analysis can report
-#' a sample ledger instead of silently dropping cohorts.
+#' Also records a sample ledger: which labelled cohorts were excluded outright
+#' and which entered the analysis with only part of their labelled samples, so
+#' the cohort count cannot silently overstate the evidence.
 #' @noRd
 .dromas_clinical_groups <- function(con, ctrdb, drug, features,
                                     tumor_type, data_type, normalization) {
@@ -249,7 +250,7 @@ dromas_roc <- function(no_values, yes_values,
   cohorts <- split(anno, anno$PatientID)
 
   out <- list()
-  skipped <- list()
+  ledger <- list()
   for (pid in names(cohorts)) {
     cohort <- cohorts[[pid]]
     labelled <- nrow(cohort)
@@ -258,12 +259,13 @@ dromas_roc <- function(no_values, yes_values,
       error = function(e) NULL
     )
     if (is.null(expr)) {
-      skipped[[pid]] <- list(cohort = pid, reason = "no usable expression table",
+      ledger[[pid]] <- list(cohort = pid, status = "excluded",
+                             reason = "no usable expression table",
                              n_labelled = labelled, n_matched = 0L)
       next
     }
     if (nrow(expr) == 0L) {
-      skipped[[pid]] <- list(cohort = pid,
+      ledger[[pid]] <- list(cohort = pid, status = "excluded",
                              reason = "feature absent from cohort",
                              n_labelled = labelled, n_matched = 0L)
       next
@@ -271,9 +273,9 @@ dromas_roc <- function(no_values, yes_values,
 
     samples <- intersect(cohort$SampleID, colnames(expr))
     if (length(samples) < 4L) {
-      skipped[[pid]] <- list(
-        cohort = pid,
-        reason = sprintf("expression covers %d of %d labelled samples",
+      ledger[[pid]] <- list(
+        cohort = pid, status = "excluded",
+        reason = sprintf("expression covers only %d of %d labelled samples",
                          length(samples), labelled),
         n_labelled = labelled, n_matched = length(samples)
       )
@@ -285,8 +287,8 @@ dromas_roc <- function(no_values, yes_values,
     ok <- !is.na(response) & response %in% c("Response", "Non_response")
     if (sum(ok & response == "Response") < 2L ||
         sum(ok & response == "Non_response") < 2L) {
-      skipped[[pid]] <- list(
-        cohort = pid,
+      ledger[[pid]] <- list(
+        cohort = pid, status = "excluded",
         reason = sprintf("response groups too small (R=%d, NR=%d)",
                          sum(ok & response == "Response"),
                          sum(ok & response == "Non_response")),
@@ -301,9 +303,9 @@ dromas_roc <- function(no_values, yes_values,
       values[is.nan(values)] <- 0
     }
     if (length(samples) < labelled) {
-      skipped[[pid]] <- list(
-        cohort = pid,
-        reason = sprintf("partial: expression covers %d of %d labelled samples",
+      ledger[[pid]] <- list(
+        cohort = pid, status = "partial",
+        reason = sprintf("expression covers %d of %d labelled samples",
                          length(samples), labelled),
         n_labelled = labelled, n_matched = length(samples)
       )
@@ -315,19 +317,23 @@ dromas_roc <- function(no_values, yes_values,
       tumor_type = cohort$TumorType[1]
     )
   }
-  attr(out, "skipped") <- skipped
+  attr(out, "ledger") <- ledger
   out
 }
 
-#' Extract the skipped-cohort ledger
+#' Extract the sample ledger
+#'
+#' One row per labelled cohort that is not fully represented in the analysis:
+#' `status` is "excluded" (the cohort contributed nothing) or "partial" (it
+#' entered with only the samples the imported expression covers).
 #' @noRd
-.dromas_clinical_skipped <- function(groups) {
-  skipped <- attr(groups, "skipped")
-  if (is.null(skipped) || length(skipped) == 0L) {
+.dromas_clinical_ledger <- function(groups) {
+  ledger <- attr(groups, "ledger")
+  if (is.null(ledger) || length(ledger) == 0L) {
     return(NULL)
   }
-  do.call(rbind, lapply(skipped, function(s) {
-    data.frame(cohort = s$cohort, reason = s$reason,
+  do.call(rbind, lapply(ledger, function(s) {
+    data.frame(cohort = s$cohort, status = s$status, reason = s$reason,
                n_labelled = s$n_labelled, n_matched = s$n_matched,
                stringsAsFactors = FALSE)
   }))
@@ -370,8 +376,9 @@ dromas_roc <- function(no_values, yes_values,
 #' @return A list with `feature`, `drug`, `data` (one row per cohort, including
 #'   `auc`), `meta` (pooled Cliff's delta), `auc_meta` (pooled AUC),
 #'   `roc_auc` (the pooled AUC), `merged_roc_auc` (AUC of the raw pooled
-#'   values; confounded by cohort), `roc` (merged ROC coordinates), `skipped`
-#'   (labelled cohorts that did not enter the analysis and why), `merged`
+#'   values; confounded by cohort), `roc` (merged ROC coordinates),
+#'   `sample_ledger` (labelled cohorts that are excluded or only partially
+#'   represented, and why), `merged`
 #'   (pooled values used for the ROC) and `plots` (filled by the plotting
 #'   layer).
 #' @export
@@ -452,7 +459,7 @@ analyzeClinicalDrugResponse <- function(con, ctrdb, drug, feature,
     roc_auc = auc_meta$effect_size,
     merged_roc_auc = roc$auc,
     roc = roc,
-    skipped = .dromas_clinical_skipped(groups),
+    sample_ledger = .dromas_clinical_ledger(groups),
     merged = list(response = yes, non_response = no),
     plots = NULL
   )

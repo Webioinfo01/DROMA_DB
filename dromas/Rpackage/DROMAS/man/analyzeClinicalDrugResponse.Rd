@@ -34,8 +34,9 @@ before pooling.}
 A list with \code{feature}, \code{drug}, \code{data} (one row per cohort, including
 \code{auc}), \code{meta} (pooled Cliff's delta), \code{auc_meta} (pooled AUC),
 \code{roc_auc} (the pooled AUC), \code{merged_roc_auc} (AUC of the raw pooled
-values; confounded by cohort), \code{roc} (merged ROC coordinates), \code{skipped}
-(labelled cohorts that did not enter the analysis and why), \code{merged}
+values; confounded by cohort), \code{roc} (merged ROC coordinates),
+\code{sample_ledger} (labelled cohorts that are excluded or only partially
+represented, and why), \code{merged}
 (pooled values used for the ROC) and \code{plots} (filled by the plotting
 layer).
 }

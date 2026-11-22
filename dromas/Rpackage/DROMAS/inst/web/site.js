@@ -1542,16 +1542,17 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
   const aucMeta = Array.isArray(data.auc_meta) ? data.auc_meta[0] : data.auc_meta;
   const count = meta.n_datasets;
-  // Cohorts that lost labelled samples (unusable table, partial import, tiny
-  // groups) — shown so the cohort count cannot overstate the evidence.
-  const skipped = Array.isArray(data.skipped) ? data.skipped : [];
-  const ledger = skipped.length
-    ? table(skipped, [
+  // Sample accounting: cohorts excluded outright or analysed with only part
+  // of their labelled samples — "partial" rows ARE in the meta above.
+  const ledger = Array.isArray(data.sample_ledger) ? data.sample_ledger : [];
+  const ledgerTable = ledger.length
+    ? table(ledger, [
         { key: "cohort", label: "Cohort" },
+        { key: "status", label: "Status" },
         { key: "reason", label: "Reason" },
         { key: "n_labelled", label: "Labelled" },
         { key: "n_matched", label: "Matched" }
-      ], "Cohorts with lost samples", "")
+      ], "Sample accounting (partial cohorts are still pooled)", "")
     : "";
   const pooledAuc = aucMeta && isFinite(aucMeta.effect_size) ? aucMeta.effect_size : data.roc_auc;
   const aucNote = aucMeta && isFinite(aucMeta.ci_lower)
@@ -1570,7 +1571,7 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
     ], "Clinical validation results", "No matching cohorts were found.") +
     `<p class="note"><strong>Pooled AUROC</strong> ${esc(fmt(pooledAuc, 4))}${aucNote} — meta-analysis of per-cohort AUCs, not the raw pooled values.</p>` +
     `<p class="note"><strong>Pooled Cliff's delta</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}).</p>` +
-    ledger +
+    ledgerTable +
     figures(data.plots, { roc: "ROC curve across cohorts", box: "Gene expression by response group" })
   };
 });
