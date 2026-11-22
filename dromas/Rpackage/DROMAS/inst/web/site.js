@@ -244,6 +244,7 @@ function loadClinicalOptions() {
 
 function renderCoverage(coverage) {
   el("count-samples").textContent = fmt(coverage.n_samples);
+  el("count-response").textContent = fmt(coverage.n_response_samples);
   el("count-drugs").textContent = fmt(coverage.n_drugs);
   el("count-datasets").textContent = fmt(coverage.n_datasets);
   el("count-omics-types").textContent = fmt(coverage.n_omics_types);
@@ -256,27 +257,35 @@ function renderCoverage(coverage) {
   el("coverage-stats").hidden = false;
 }
 
+// Response-carrying model counts come from /api/projects (per project),
+// keeping the table's "w/ response" column aligned with the Table 1
+// "# Models" vs "models with a measurement" distinction.
+
 function renderDatasets() {
   const rows = projects.map(p => ({
     project: projectLabel(p.project_name),
     type: datasetLabel(p.dataset_type),
     samples: p.sample_count,
+    withResponse: p.n_response_samples || "—",
     drugs: p.drug_count,
     metrics: (p.metrics || []).map(metricLabel).join(", ") || null,
+    // kept out of the visible table (the coverage matrix figure carries
+    // them) but retained for the CSV export so the file stays complete
     omics: (p.feature_types || []).map(featureLabel).join(", ") || null,
     sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null
   }));
   el("browse-result").innerHTML = table(rows, [
     { key: "project", label: "Dataset" },
     { key: "type", label: "Model type" },
-    { key: "samples", label: "Samples" },
-    { key: "drugs", label: "Drugs" },
-    { key: "metrics", label: "Sensitivity metrics" },
-    { key: "omics", label: "Screenable omics" },
-    { key: "sparse", label: "Sparse omics" }
+    { key: "samples", label: "Models" },
+    { key: "withResponse", label: "w/ response" },
+    { key: "drugs", label: "Drug names" },
+    { key: "metrics", label: "Sensitivity metrics" }
   ], "Dataset inventory", "No datasets are available.");
   setStatus("browse-status", "");
+  datasetsRowsFull = rows;
 }
+let datasetsRowsFull = [];
 
 // Batch screens can borrow an omics matrix from another project (GDSC1 uses
 // GDSC_mRNA, NCI60 can use CCLE_cnv). The pair inventory already records
@@ -2272,7 +2281,78 @@ function renderDrugFeature(data, drug) {
       renderNavigation(true);
     });
   });
+
+  // Distribution figure: query parameters ride along with the table query so
+  // the figure and the tables show identical values for identical filters.
+  dfPlotState = { drug, metric: dfMetric.value || "auc",
+                  data_type: dfModel.value || "all",
+                  tumor_type: dfTumor.value || "all",
+                  datasets: data.datasets.map(d => d.project),
+                  view: "datasets", project: data.datasets[0]?.project };
+  syncDfPlotProjects();
+  el("df-plot-block").hidden = false;
+  loadDfPlot();
 }
+
+let dfPlotState = null;
+const dfPlotCache = new Map();
+
+function syncDfPlotProjects() {
+  const select = el("df-plot-project");
+  const wrap = el("df-plot-project-wrap");
+  const grouped = dfPlotState.view !== "datasets";
+  wrap.hidden = !grouped;
+  if (!grouped) return;
+  fillSelect(select, dfPlotState.datasets, dfPlotState.project, projectLabel);
+}
+
+async function loadDfPlot() {
+  if (!dfPlotState) return;
+  const { drug, metric, data_type, tumor_type, view, project } = dfPlotState;
+  const params = new URLSearchParams({
+    drug, metric, view, tumor_type, data_type
+  });
+  if (view !== "datasets") params.set("project", project);
+  const key = params.toString();
+  el("df-plot-status").textContent = "Loading distribution…";
+  try {
+    let data = dfPlotCache.get(key);
+    if (!data) {
+      data = await api(`/api/drug_feature_plot?${key}`);
+      dfPlotCache.set(key, data);
+    }
+    el("df-plot-status").textContent = "";
+    el("df-plot").innerHTML = figures({ plot: data.plot }, { plot:
+      view === "datasets"
+        ? "Box per dataset, points per sample; stored scale, no cross-dataset normalization"
+        : "Within-dataset groups; Kruskal-Wallis p in the caption; small groups hidden"
+    });
+  } catch (error) {
+    el("df-plot").innerHTML = "";
+    el("df-plot-status").textContent = `Could not load figure. ${error.message}`;
+  }
+}
+
+for (const button of document.querySelectorAll("[data-df-view]")) {
+  button.addEventListener("click", () => {
+    if (!dfPlotState) return;
+    for (const other of document.querySelectorAll("[data-df-view]")) {
+      other.setAttribute("aria-pressed", String(other === button));
+    }
+    dfPlotState.view = button.dataset.dfView;
+    if (dfPlotState.view !== "datasets" &&
+        !dfPlotState.datasets.includes(dfPlotState.project)) {
+      dfPlotState.project = dfPlotState.datasets[0];
+    }
+    syncDfPlotProjects();
+    loadDfPlot();
+  });
+}
+el("df-plot-project").addEventListener("change", event => {
+  if (!dfPlotState) return;
+  dfPlotState.project = event.target.value;
+  loadDfPlot();
+});
 
 // The user typed text that is not in the current metric's catalogue: say so
 // plainly, and when the other metric has it, offer a one-click switch instead
@@ -2494,6 +2574,90 @@ function syncBrowseProjectOptions() {
   }
 }
 
+// ---- Browse Data whole-library figures ----
+// Each figure is a global fact: fetch once per view, cache for the session,
+// never recompute on filter changes.
+
+const inventoryCache = new Map();
+
+async function loadInventoryFigure(view) {
+  if (inventoryCache.has(view)) return inventoryCache.get(view);
+  setStatus("inventory-status", view === "matrix"
+    ? "Loading coverage matrix…"
+    : "Loading counts figure…");
+  const data = await api(`/api/inventory_plot?view=${view}`);
+  inventoryCache.set(view, data);
+  setStatus("inventory-status", "");
+  return data;
+}
+
+async function showInventoryFigure(view) {
+  const holder = el("inventory-plots");
+  try {
+    const data = await loadInventoryFigure(view);
+    holder.innerHTML = figures({ plot: data.plot }, {
+      plot: view === "matrix"
+        ? "Screenable matrices, sparse event tables and uncollected types per dataset"
+        : "Models and drug names per dataset, log scale (NCI60 lists 54,773 compound names)"
+    });
+    el("inventory-note").hidden = view !== "matrix";
+    if (view === "matrix") {
+      el("inventory-note").textContent =
+        "The two omics columns of the table below live here: dark = screenable matrix, light = sparse events. The CSV export still carries both as text.";
+    }
+  } catch (error) {
+    setStatus("inventory-status", `Could not load figure. ${error.message}`, true);
+    holder.innerHTML = "";
+  }
+}
+
+for (const button of document.querySelectorAll("[data-inventory-view]")) {
+  button.addEventListener("click", () => {
+    for (const other of document.querySelectorAll("[data-inventory-view]")) {
+      other.setAttribute("aria-pressed",
+        String(other === button));
+    }
+    showInventoryFigure(button.dataset.inventoryView);
+  });
+}
+
+async function loadGlobalFigure(cache, key, endpoint, statusEl, plotEl,
+                                caption) {
+  if (cache.has(key)) return;
+  try {
+    const data = await api(endpoint);
+    cache.set(key, data);
+    setStatus(statusEl, "");
+    plotEl.innerHTML = figures({ plot: data.plot }, { plot: caption });
+  } catch (error) {
+    setStatus(statusEl, `Could not load figure. ${error.message}`, true);
+  }
+}
+
+const overlapLoaded = new Map();
+const landscapeLoaded = new Map();
+
+function maybeLoadBrowseFigures(view) {
+  // loadGlobalFigure()'s own cache deduplicates; the sets below only mark
+  // that a view has been visited so we do not re-request on every hashchange
+  if (view === "samples" && !overlapLoaded.has("x")) {
+    loadGlobalFigure(overlapLoaded, "x",
+      "/api/inventory_plot?view=sample_overlap",
+      "overlap-status", el("overlap-plots"),
+      "1,629 of 5,877 models are profiled in more than one dataset; identity is the Cellosaurus ID");
+  }
+  if (view === "drugs" && !landscapeLoaded.has("x")) {
+    loadGlobalFigure(landscapeLoaded, "x",
+      "/api/inventory_plot?view=drug_overlap",
+      "landscape-status", el("landscape-overlap"),
+      "845 of 56,489 drug names are measured by at least two datasets");
+    loadGlobalFigure(landscapeLoaded, "moa",
+      "/api/inventory_plot?view=moa",
+      "landscape-status", el("landscape-moa"),
+      "MOA is annotated for 607 of 56,487 drug names (1.1%); panel covers annotated drugs only");
+  }
+}
+
 // One row per hash: visible page, tool, mode and the heading to focus.
 // Keeping them in one place is what stops a new mode (like #cross) from
 // silently falling back to Drug feature.
@@ -2526,6 +2690,7 @@ function renderNavigation(focus = false) {
   for (const panel of document.querySelectorAll("[data-browse-panel]")) {
     panel.hidden = panel.dataset.browsePanel !== browseView;
   }
+  if (browseView) maybeLoadBrowseFigures(browseView);
   for (const panel of document.querySelectorAll("[data-tool-panel]")) {
     panel.hidden = panel.dataset.toolPanel !== tool;
   }
@@ -2580,3 +2745,7 @@ api("/api/coverage").then(renderCoverage).catch(error => {
   setStatus("coverage-status", `Coverage counts are currently unavailable. ${error.message}`, true);
 });
 loadClinicalOptions().catch(() => { /* Typed drug and gene values can still be used. */ });
+
+// The datasets view is the app's landing route, so its coverage figure
+// loads eagerly; samples/drugs load lazily on first visit.
+showInventoryFigure("matrix");

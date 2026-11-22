@@ -221,7 +221,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .coverage-status { color: var(--muted); }
 .coverage-stats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
 }
 .coverage-stats div {
@@ -608,7 +608,7 @@ table {
   border-collapse: collapse;
   font-size: 0.94rem;
 }
-#browse-result table { min-width: 58rem; }
+#browse-result table { min-width: 44rem; }
 th, td { padding: 10px 14px; text-align: left; vertical-align: top; }
 th {
   background: var(--tint);
@@ -636,6 +636,44 @@ td:first-child { font-weight: 600; }
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 0.94rem;
+}
+
+/* Whole-library figures on the Browse Data views: one figure per view,
+   swapped by the plot-switch control, never re-rendered on filter changes. */
+.view-figure {
+  margin: 18px 0 26px;
+  padding: clamp(14px, 2.4vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.view-figure h2 { font-size: clamp(1.2rem, 1.8vw, 1.5rem); }
+.view-figure-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-bottom: 4px;
+}
+.view-figure-head h2 { margin-inline-end: auto; }
+.view-figure .figures { margin-top: 12px; }
+/* figures() wraps its own .figures grid, so scope the column count by the
+   placeholder id instead of the class */
+#inventory-plots .figures,
+#overlap-plots .figures,
+#df-plot .figures,
+#landscape-overlap .figures,
+#landscape-moa .figures { grid-template-columns: minmax(0, 1fr); }
+#landscape-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+#df-plot-block { margin-top: 26px; }
+.df-plot-project {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.df-plot-project label { color: var(--muted); font-size: 0.94rem; }
+@media (max-width: 760px) {
+  #landscape-plots { grid-template-columns: minmax(0, 1fr); }
 }
 
 .pair-results, .batch-results { scroll-margin-top: 24px; }

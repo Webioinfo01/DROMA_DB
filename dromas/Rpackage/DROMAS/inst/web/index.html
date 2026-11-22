@@ -61,6 +61,7 @@
         <p class="coverage-status" id="coverage-status" role="status">Loading dataset counts&hellip;</p>
         <dl class="coverage-stats" id="coverage-stats" hidden>
           <div><dt>Samples</dt><dd id="count-samples"></dd></div>
+          <div><dt>Models with response</dt><dd id="count-response"></dd></div>
           <div><dt>Drugs</dt><dd id="count-drugs"></dd></div>
           <div><dt>Datasets</dt><dd id="count-datasets"></dd></div>
           <div><dt>Omics feature types</dt><dd id="count-omics-types"></dd></div>
@@ -95,11 +96,30 @@
           CMP (Broad) / CMP (Sanger) / CMP (PDO) are one merged Cell Model Passports RNA-seq release split by
           sequencing centre and model type — Broad is the DepMap batch, Sanger is the in-house batch (cell lines
           and HCMI organoids); when a cell line was sequenced by both, the Sanger version is kept.</p>
+        <div class="view-figure" id="inventory-figure">
+          <div class="view-figure-head">
+            <h2>Library coverage</h2>
+            <div class="plot-switch" role="group" aria-label="Coverage views">
+              <button type="button" data-inventory-view="matrix" aria-pressed="true">Coverage matrix</button>
+              <button type="button" data-inventory-view="counts" aria-pressed="false">Counts</button>
+            </div>
+          </div>
+          <p class="status" id="inventory-status" role="status">Loading coverage figure&hellip;</p>
+          <div class="figure-slot" id="inventory-plots"></div>
+          <p class="figure-note" id="inventory-note" hidden></p>
+        </div>
         <p class="status" id="browse-status" role="status">Loading datasets&hellip;</p>
         <div id="browse-result"></div>
       </div>
 
       <div data-browse-panel="samples" hidden>
+        <div class="view-figure" id="overlap-figure">
+          <div class="view-figure-head">
+            <h2>Sample overlap across datasets</h2>
+          </div>
+          <p class="status" id="overlap-status" role="status">Loading overlap figure&hellip;</p>
+          <div class="figure-slot" id="overlap-plots"></div>
+        </div>
         <form class="browse-form" id="samples-form">
           <div class="browse-filters">
             <div><label for="sa-project">Dataset</label><select id="sa-project"><option value="">All datasets</option></select></div>
@@ -116,6 +136,16 @@
       </div>
 
       <div data-browse-panel="drugs" hidden>
+        <div class="view-figure" id="landscape-figure">
+          <div class="view-figure-head">
+            <h2>Drug landscape</h2>
+          </div>
+          <p class="status" id="landscape-status" role="status">Loading drug landscape&hellip;</p>
+          <div class="figure-slot pair" id="landscape-plots">
+            <div id="landscape-overlap"></div>
+            <div id="landscape-moa"></div>
+          </div>
+        </div>
         <form class="browse-form" id="drugs-form">
           <div class="browse-filters">
             <div><label for="da-project">Dataset</label><select id="da-project"><option value="">All datasets</option></select></div>
@@ -178,6 +208,23 @@
           </div>
         </form>
         <div class="results" id="drugfeature-result"></div>
+        <div class="df-plot" id="df-plot-block" hidden>
+          <div class="view-figure-head">
+            <h2>Response distribution</h2>
+            <div class="plot-switch" role="group" aria-label="Distribution views">
+              <button type="button" data-df-view="datasets" aria-pressed="true">By dataset</button>
+              <button type="button" data-df-view="tumor_type" aria-pressed="false">By tumor type</button>
+              <button type="button" data-df-view="gender" aria-pressed="false">By gender</button>
+              <button type="button" data-df-view="age" aria-pressed="false">By age</button>
+            </div>
+            <div class="df-plot-project" id="df-plot-project-wrap" hidden>
+              <label for="df-plot-project">Dataset</label>
+              <select id="df-plot-project"></select>
+            </div>
+          </div>
+          <p class="status" id="df-plot-status" role="status"></p>
+          <div class="figure-slot" id="df-plot"></div>
+        </div>
       </section>
 
       <section data-tool-panel="pair" aria-label="Pair analysis" hidden>
