@@ -1374,10 +1374,8 @@ function drugPickerConfig(project, metric) {
     _config: null,
     fetch: (query, offset, limit, signal) => {
       const params = new URLSearchParams({ q: query, limit, offset });
-      if (project) {
-        params.set("project", project);
-        params.set("metric", metric);
-      }
+      params.set("metric", metric || "auc");
+      if (project) params.set("project", project);
       return api(`/api/drugs?${params}`, { signal });
     },
     nameOf: item => item.drug,
@@ -1400,21 +1398,56 @@ const dfMetric = el("df-metric");
 const dfModel = el("df-model");
 const dfTumor = el("df-tumor");
 
-const closeDfDrug = wireSuggestions(dfDrug, (query, signal) =>
-  api(`/api/drugs?q=${encodeURIComponent(query)}&limit=${suggestionLimit}`, { signal })
-    .then(data => (data.drugs || []).map(drug => drug.drug)), {
-  limit: suggestionLimit,
-  empty: "Type a drug name to search across all datasets."
-});
+// The drug field is a search box over the catalogue, never a free text input:
+// every run must consume a catalogue value. `dfDrugPicked` records the value
+// the user actually selected and the metric it was selected under, so a later
+// metric switch re-resolves instead of trusting stale state.
+const dfMetricValue = () => dfMetric.value || "auc";
+let dfDrugPicked = null;
+let dfDrugChecking = false;
+
+async function searchDrugCatalog(query, metric, limit, signal) {
+  const params = new URLSearchParams({ metric: metric || "auc", limit });
+  if (query) params.set("q", query);
+  const data = await api(`/api/drugs?${params}`, { signal });
+  const values = (data.drugs || []).map(item => item.drug);
+  const total = data.total || 0;
+  return {
+    values,
+    note: total > values.length
+      ? `Showing ${values.length} of ${fmt(total)} drugs — keep typing to narrow the list.`
+      : ""
+  };
+}
+
+const closeDfDrug = wireSuggestions(dfDrug,
+  (query, signal) => searchDrugCatalog(query, dfMetricValue(), suggestionLimit, signal), {
+    limit: suggestionLimit,
+    defaultSearch: (query, signal) => searchDrugCatalog("", dfMetricValue(), 8, signal),
+    empty: "Type a drug name to search across all datasets.",
+    onPick: value => { dfDrugPicked = { name: value, metric: dfMetricValue() }; }
+  });
+
+// Exact, case-insensitive match of typed text against the metric's catalogue.
+async function resolveDrug(text, metric) {
+  const params = new URLSearchParams({ q: text, metric, limit: 50 });
+  const data = await api(`/api/drugs?${params}`);
+  const hit = (data.drugs || []).find(entry =>
+    entry.drug.toLowerCase() === text.toLowerCase());
+  return hit ? hit.drug : null;
+}
 
 // Bind the Browse all link on the Drug Feature form.
 el("df-browse-drugs").addEventListener("click", () => {
-  chooseDrug("Choose a drug", "Across all drug-response datasets", null, null, value => {
-    dfDrug.value = value;
-    closeDfDrug();
-    dfDrug.dispatchEvent(new Event("change", { bubbles: true }));
-    runDrugFeature();
-  });
+  chooseDrug("Choose a drug",
+    `Across all drug-response datasets · ${metricLabel(dfMetricValue())}`,
+    null, dfMetricValue(), value => {
+      dfDrug.value = value;
+      dfDrugPicked = { name: value, metric: dfMetricValue() };
+      closeDfDrug();
+      dfDrug.dispatchEvent(new Event("change", { bubbles: true }));
+      runDrugFeature();
+    });
 });
 
 function dfModelOptions() {
@@ -1536,11 +1569,77 @@ function renderDrugFeature(data, drug) {
   });
 }
 
+// The user typed text that is not in the current metric's catalogue: say so
+// plainly, and when the other metric has it, offer a one-click switch instead
+// of letting /api/drug_feature return a cryptic error.
+function offerMetricSwitch(text, altName, altMetric) {
+  const status = el("df-status");
+  status.classList.remove("error");
+  status.replaceChildren(document.createTextNode(
+    `"${text}" is not measured with ${metricLabel(dfMetricValue())}. ` +
+    `It is measured with ${metricLabel(altMetric)}. `));
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "text-button";
+  button.textContent = `Switch to ${metricLabel(altMetric)}`;
+  button.addEventListener("click", () => {
+    dfMetric.value = altMetric;
+    dfDrug.value = altName;
+    dfDrugPicked = { name: altName, metric: altMetric };
+    setStatus("df-status", "");
+    runDrugFeature();
+  });
+  status.append(button);
+}
+
+async function submitDrugFeature() {
+  const text = dfDrug.value.trim();
+  if (!text || dfDrugChecking) return;
+  const metric = dfMetricValue();
+  if (dfDrugPicked && dfDrugPicked.name === text && dfDrugPicked.metric === metric) {
+    runDrugFeature();
+    return;
+  }
+  dfDrugChecking = true;
+  el("df-run").disabled = true;
+  setStatus("df-status", "Checking the drug name…");
+  let started = false;
+  try {
+    const canonical = await resolveDrug(text, metric);
+    if (canonical) {
+      dfDrug.value = canonical;
+      dfDrugPicked = { name: canonical, metric };
+      setStatus("df-status", "");
+      started = true;
+      runDrugFeature();
+      return;
+    }
+    const altMetric = metric === "auc" ? "log10_ic50" : "auc";
+    const altName = await resolveDrug(text, altMetric);
+    if (altName) {
+      offerMetricSwitch(text, altName, altMetric);
+      return;
+    }
+    setStatus("df-status",
+      `No dataset measures "${text}". Pick a drug from the list.`);
+    dfDrug.focus();
+    dfDrug.click();
+  } catch (error) {
+    setStatus("df-status", `Could not check the drug name. ${error.message}`, true);
+  } finally {
+    dfDrugChecking = false;
+    if (!started) el("df-run").disabled = !dfDrug.value.trim();
+  }
+}
+
 el("drugfeature-form").addEventListener("submit", event => {
   event.preventDefault();
-  runDrugFeature();
+  submitDrugFeature();
 });
-dfDrug.addEventListener("input", () => el("df-run").disabled = !dfDrug.value.trim());
+dfDrug.addEventListener("input", () => {
+  el("df-run").disabled = !dfDrug.value.trim();
+  if (dfDrugPicked && dfDrug.value !== dfDrugPicked.name) dfDrugPicked = null;
+});
 
 // ---- Browse Data: samples / drugs annotation tables ----
 

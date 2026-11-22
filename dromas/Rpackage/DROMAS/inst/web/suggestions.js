@@ -1,5 +1,6 @@
 function wireSuggestions(input, search,
-                         { empty = "Type to search.", limit = 24, blocked } = {}) {
+                         { empty = "Type to search.", limit = 24, blocked,
+                           defaultSearch, onPick } = {}) {
   const popup = document.createElement("div");
   const list = document.createElement("ul");
   const status = document.createElement("p");
@@ -58,6 +59,7 @@ function wireSuggestions(input, search,
     const changed = input.value !== value;
     input.value = value;
     close();
+    onPick?.(value);
     if (changed) input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -84,7 +86,11 @@ function wireSuggestions(input, search,
       showMessage(blockedMessage);
       return;
     }
-    if (!query) {
+    // An empty query shows the default list when the caller supplies one
+    // (e.g. the Drug Feature field lists the most widely measured drugs);
+    // otherwise it keeps the instruction message.
+    const run = query ? search : defaultSearch;
+    if (!run) {
       showMessage(typeof empty === "function" ? empty() : empty);
       return;
     }
@@ -95,8 +101,12 @@ function wireSuggestions(input, search,
 
     async function load() {
       try {
-        const values = await search(query, signal);
+        const payload = await run(query, signal);
         if (signal.aborted) return;
+        // Callers may return a plain list (legacy) or {values, note} when
+        // they know the catalogue total and want a "showing N of M" line.
+        const values = Array.isArray(payload) ? payload : (payload?.values || []);
+        const note = Array.isArray(payload) ? null : payload?.note;
         if (!values.length) {
           showMessage("No matching options.");
           return;
@@ -109,8 +119,8 @@ function wireSuggestions(input, search,
           option.textContent = value;
           return option;
         }));
-        status.textContent = values.length < limit
-          ? "" : `Showing the first ${values.length} matches. Keep typing to narrow the list.`;
+        status.textContent = note ?? (values.length < limit
+          ? "" : `Showing the first ${values.length} matches. Keep typing to narrow the list.`);
         status.hidden = !status.textContent;
         list.hidden = false;
         input.setAttribute("aria-expanded", "true");
