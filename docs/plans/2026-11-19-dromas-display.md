@@ -525,3 +525,22 @@ compatible_pairs 含 cmp_pdo × cmp_pdo 21 匹配；`POST /api/batch` 与
 
 **注意**：静态资源用 `Last-Modified` 启发式缓存，浏览器可能拿旧 site.js——
 改前端后需硬刷新（Cmd+Shift+R）。
+
+**Advanced 模式的补充修正（同日）**：用户反馈 Advanced 界面看不到 CMP。
+根因是 metric 静默决定可列出的数据集——CMP (PDO) 只有 log10(IC50)，
+默认 metric=AUC 时它根本不在候选里，界面没有任何提示。三处修正：
+
+1. **metric 下拉带计数**：`Dose-response AUC (16 drug · 10 omics)` /
+   `log10(IC50) (10 drug · 9 omics)`——切 metric 会换数据集这件事写进选项里。
+   Dataset selection 的计数也带上当前 metric（`10 drug · 9 omics · log10(IC50)`）。
+2. **anchor 覆盖度提示**（新增 `batch-adv-{drug,feature}-note`）：anchor 是同一个
+   值套在所有所选数据集上，但各数据集药面板不重叠——Paclitaxel 在 9/10 个里，
+   CMP (PDO) 的 8 个药只在自己的面板里。缺 anchor 的组合会整对跳过，所以直接
+   显示"In N of M selected datasets."。
+3. **anchor 自动补位**：所选数据集里一个都没有该 anchor 时（只留 CMP (PDO)
+   时 Paclitaxel 就是这种情况），自动换成存在的第一个值（ACBI3），否则整轮
+   筛选会被跳过。
+
+**验收**：Chrome 实测 Advanced——metric 切 log10(IC50) 后两侧都出现 CMP (PDO)；
+只留 CMP (PDO) 时 anchor 自动变 ACBI3、提示"In all 1 selected datasets."；
+跑出"84 significant hits across 1 dataset combinations"（n=21）。

@@ -1062,6 +1062,7 @@ function syncBatchAdvAnchor() {
     node.hidden = (node.dataset.batchAdvAnchor === "drug") !== features;
   }
   batchAdvAnalysis.reset();
+  refreshBatchAdvAnchor();
   refreshBatchAdvStatus();
 }
 
@@ -1138,8 +1139,49 @@ function refreshBatchAdvDatasets() {
     toggle.textContent = set.size === count ? "Clear all" : "Select all";
   }
   el("batch-adv-dataset-count").textContent =
-    `${fmt(batchAdv.drugSet.size)} drug · ${fmt(batchAdv.omicSet.size)} omics`;
+    `${fmt(batchAdv.drugSet.size)} drug · ${fmt(batchAdv.omicSet.size)} omics` +
+    ` · ${metricLabel(batchAdv.metric.value)}`;
+  refreshBatchAdvAnchor(true);
   refreshBatchAdvStatus();
+}
+
+// The anchor is applied to every selected dataset, but the datasets do not
+// share their drug panel: Paclitaxel is in most of them, the eight CMP
+// organoid inhibitors are only in CMP (PDO). A dataset without the anchor
+// makes that combination fail, so report the coverage up front.
+async function batchAdvAnchorCoverage(value, type, selected) {
+  const hits = await Promise.all(selected.map(project =>
+    searchFeatures(project, type, batchAdv.metric.value, value, undefined, 1)));
+  return hits.filter(list =>
+    list.some(item => item.toLowerCase() === value.toLowerCase())).length;
+}
+
+async function refreshBatchAdvAnchor(refill = false) {
+  const features = batchAdvFeatures();
+  const input = features ? batchAdv.drug : batchAdv.feature;
+  const note = el(features ? "batch-adv-drug-note" : "batch-adv-feature-note");
+  if (!note) return;
+  const value = input.value.trim();
+  if (!value) { note.textContent = ""; return; }
+  const type = features ? "drug" : batchAdv.ftype.value;
+  const selected = features ? [...batchAdv.drugSet] : [...batchAdv.omicSet];
+  if (!selected.length) { note.textContent = ""; return; }
+  try {
+    let found = await batchAdvAnchorCoverage(value, type, selected);
+    if (!found && refill) {
+      // the anchor is in none of the selected datasets: take one that is
+      const fallback = await searchBatchAdvAnchor("", undefined);
+      if (fallback.length) {
+        input.value = fallback[0];
+        found = await batchAdvAnchorCoverage(fallback[0], type, selected);
+      }
+    }
+    note.textContent = found === selected.length
+      ? `In all ${fmt(selected.length)} selected datasets.`
+      : `In ${fmt(found)} of ${fmt(selected.length)} selected datasets.`;
+  } catch (error) {
+    note.textContent = "";
+  }
 }
 
 function syncBatchAdvChips(pairs) {
@@ -1153,14 +1195,31 @@ function syncBatchAdvChips(pairs) {
   refreshBatchAdvDatasets();
 }
 
+// The metric decides which datasets can be screened: a response dataset
+// without that metric has no table to screen against. Spell the consequence
+// out in the option label, otherwise the dataset list silently changes when
+// the metric is switched (CMP (PDO) only carries log10(IC50)).
+function batchAdvMetricLabel(metric) {
+  const scoped = compatiblePairs.filter(pair => pair.metric === metric);
+  const types = [...new Set(scoped.map(pair => pair.feature_type))];
+  const type = types.includes(batchAdv.ftype.value) ? batchAdv.ftype.value : types[0];
+  const rows = scoped.filter(pair => pair.feature_type === type);
+  const drugs = new Set(rows.map(pair => pair.drug_project)).size;
+  const omics = new Set(rows.map(pair => pair.omic_project)).size;
+  return `${metricLabel(metric)} (${drugs} drug · ${omics} omics)`;
+}
+
 function syncBatchAdvFields() {
   const previousType = batchAdv.ftype.value;
   const pairs = compatiblePairs;
-  fillSelect(batchAdv.metric, pairChoices(pairs, "metric"),
-    batchAdv.metric.value || "auc", metricLabel);
-  const withMetric = pairs.filter(pair => pair.metric === batchAdv.metric.value);
-  fillSelect(batchAdv.ftype, pairChoices(withMetric, "feature_type"),
-    previousType || "mRNA", featureLabel);
+  const metric = batchAdv.metric.value || "auc";
+  const withMetric = pairs.filter(pair => pair.metric === metric);
+  const types = pairChoices(withMetric, "feature_type");
+  const type = types.includes(previousType) ? previousType : (types[0] ?? "mRNA");
+  // feature type first: the metric labels count the datasets of that type
+  fillSelect(batchAdv.ftype, types, type, featureLabel);
+  fillSelect(batchAdv.metric, pairChoices(pairs, "metric"), metric,
+    batchAdvMetricLabel);
   if (previousType && previousType !== batchAdv.ftype.value) batchAdv.feature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === batchAdv.ftype.value);
   syncBatchAdvChips(eligible);
@@ -1175,6 +1234,13 @@ batchAdv.ftype.addEventListener("change", () => {
 for (const input of [batchAdv.drug, batchAdv.feature]) {
   input.addEventListener("input", () => batchAdvAnalysis.reset());
   input.addEventListener("change", () => batchAdvAnalysis.refresh());
+}
+let batchAdvAnchorTimer;
+for (const input of [batchAdv.drug, batchAdv.feature]) {
+  input.addEventListener("input", () => {
+    clearTimeout(batchAdvAnchorTimer);
+    batchAdvAnchorTimer = setTimeout(() => refreshBatchAdvAnchor(), 250);
+  });
 }
 for (const side of batchAdv.sides) {
   el(`batch-adv-${side}-toggle`).addEventListener("click", () => {
