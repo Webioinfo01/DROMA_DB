@@ -407,6 +407,19 @@ input::placeholder { color: var(--muted); opacity: 1; }
   color: var(--accent-hover);
 }
 .suggest-popup p { color: var(--muted); }
+.suggest-foot { display: grid; }
+.suggest-browse {
+  padding: 9px 10px 7px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.suggest-browse:hover { background: var(--tint); color: var(--accent-hover); }
 
 .anchor-meta {
   display: flex;

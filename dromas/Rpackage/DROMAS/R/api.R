@@ -191,6 +191,51 @@ dromas_api_metrics <- function(con, project) {
   DBI::dbGetQuery(con, sql, params = params)$feature_id
 }
 
+#' One page of distinct feature ids across several matrices
+#'
+#' Unlike [.dromas_find_feature_ids()] this reports the catalogue total and
+#' accepts an offset, so the Browse all picker can page through it. Order is
+#' alphabetical: matrix features have a value for every sample, so there is no
+#' prevalence to rank by.
+#' @noRd
+.dromas_feature_page <- function(con, tables, query = NULL, limit = 100L,
+                                 offset = 0L) {
+  if (length(tables) == 0L) return(list(total = 0L, ids = character()))
+  sources <- as.character(DBI::dbQuoteIdentifier(con, tables))
+  source <- if (length(sources) == 1L) sources[[1]] else {
+    paste0("(", paste0("SELECT feature_id FROM ", sources, collapse = " UNION "),
+           ")")
+  }
+  where <- ""
+  params <- list()
+  if (!is.null(query) && nzchar(query)) {
+    where <- " WHERE instr(lower(feature_id), ?) > 0"
+    params <- list(tolower(query))
+  }
+  total <- if (length(params)) {
+    DBI::dbGetQuery(
+      con,
+      paste0("SELECT COUNT(*) AS n FROM (SELECT DISTINCT feature_id FROM ",
+             source, where, ")"),
+      params = params
+    )$n
+  } else {
+    DBI::dbGetQuery(
+      con,
+      paste0("SELECT COUNT(*) AS n FROM (SELECT DISTINCT feature_id FROM ",
+             source, where, ")")
+    )$n
+  }
+  page_params <- c(params, list(as.integer(limit), as.integer(offset)))
+  ids <- DBI::dbGetQuery(
+    con,
+    paste0("SELECT DISTINCT feature_id FROM ", source, where,
+           " ORDER BY feature_id LIMIT ? OFFSET ?"),
+    params = page_params
+  )$feature_id
+  list(total = as.integer(total), ids = ids[nzchar(ids)])
+}
+
 #' Search feature ids of one table
 #'
 #' @param con A read-only DROMAS connection.
@@ -202,16 +247,27 @@ dromas_api_metrics <- function(con, project) {
 #' @param limit Maximum number of ids.
 #' @param match_response Resolve omics tables by the selected drug response
 #'   table's sample overlap when the project has no table of its own.
+#' @param sort `"name"` (default) or `"prevalence"`. Prevalence orders an event
+#'   type by how many samples carry the event, which is what an empty typeahead
+#'   should suggest; matrix types have a value for every sample, so the order
+#'   stays alphabetical there.
 #' @return A list with `features` (character vector) and `n`.
 #' @export
 dromas_api_features <- function(con, project, type = "mRNA",
                                 metric = "auc", query = NULL,
                                 limit = 1000L,
-                                match_response = FALSE) {
+                                match_response = FALSE,
+                                sort = c("name", "prevalence")) {
+  sort <- match.arg(sort)
   if (type %in% c("mutation_gene", "mutation_site", "fusion")) {
     # sparse event list: search the distinct features of the event table
     table <- dromas_event_table(con, project, type)
-    ids <- .dromas_find_event_ids(con, table, query, limit)
+    # Prevalence is the ordering for an empty list; once the user types, keep
+    # exact/prefix matches first like every other search.
+    prevalence <- identical(sort, "prevalence") &&
+      (is.null(query) || !nzchar(query))
+    ids <- .dromas_find_event_ids(con, table, query, limit,
+                                  prevalence = prevalence)
     return(list(status = "ok", project = project, type = type, table = table,
                 n = length(ids), features = as.list(ids)))
   }
@@ -229,13 +285,30 @@ dromas_api_features <- function(con, project, type = "mRNA",
 
 #' Search the feature column of an event table
 #' @noRd
-.dromas_find_event_ids <- function(con, table, query, limit) {
+.dromas_find_event_ids <- function(con, table, query, limit,
+                                   prevalence = FALSE) {
   table <- as.character(DBI::dbQuoteIdentifier(con, table))
+  query <- if (is.null(query) || !nzchar(query)) NULL else tolower(query)
+  if (isTRUE(prevalence)) {
+    # An empty event typeahead should list the events that actually occur
+    # often, not the alphabetically first gene symbols.
+    sql <- paste0("SELECT features AS feature_id, COUNT(*) AS n FROM ", table)
+    params <- list()
+    if (!is.null(query)) {
+      sql <- paste0(sql, " WHERE instr(lower(features), ?) > 0")
+      params <- list(query)
+    }
+    sql <- paste0(sql, " GROUP BY features ORDER BY n DESC, feature_id LIMIT ?")
+    out <- DBI::dbGetQuery(
+      con, sql, params = c(params, list(as.integer(limit)))
+    )$feature_id
+    return(out[!duplicated(out)])
+  }
+
   sql <- paste0("SELECT features AS feature_id FROM ", table)
   params <- list()
   order <- "feature_id"
-  if (!is.null(query) && nzchar(query)) {
-    query <- tolower(query)
+  if (!is.null(query)) {
     sql <- paste0(sql, " WHERE instr(lower(features), ?) > 0")
     params <- list(query, query, query)
     order <- paste0("CASE WHEN feature_id = ? THEN 0 ",
@@ -509,15 +582,21 @@ dromas_api_clinical_options <- function(con) {
 #' @param tumor_type `"all"` or a tumor type filter.
 #' @param query Optional case-insensitive substring filter.
 #' @param limit Maximum number of ids.
-#' @return A list with matching gene ids in `features` and their count in `n`.
+#' @param offset Number of matches to skip (for paging).
+#' @return A list with matching gene ids in `features`, their page count in
+#'   `n` and the catalogue total in `total`.
 #' @export
 dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
-                                         query = NULL, limit = 24L) {
+                                         query = NULL, limit = 24L,
+                                         offset = 0L) {
+  limit <- max(1L, min(500L, as.integer(limit)))
+  offset <- max(0L, as.integer(offset))
   anno <- dromas_clinical_samples(con, drug, tumor_type = tumor_type)
   tables <- intersect(gsub("-", "_", anno$PatientID, fixed = TRUE),
                       DBI::dbListTables(ctrdb))
-  ids <- .dromas_find_feature_ids(ctrdb, tables, query, limit)
-  list(status = "ok", n = length(ids), features = as.list(ids))
+  page <- .dromas_feature_page(ctrdb, tables, query, limit, offset)
+  list(status = "ok", n = length(page$ids), total = page$total,
+       features = as.list(page$ids))
 }
 
 #' POST /api/pair handler

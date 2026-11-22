@@ -10,7 +10,8 @@ dromas_api_clinical_features(
   drug,
   tumor_type = "all",
   query = NULL,
-  limit = 24L
+  limit = 24L,
+  offset = 0L
 )
 }
 \arguments{
@@ -25,9 +26,12 @@ dromas_api_clinical_features(
 \item{query}{Optional case-insensitive substring filter.}
 
 \item{limit}{Maximum number of ids.}
+
+\item{offset}{Number of matches to skip (for paging).}
 }
 \value{
-A list with matching gene ids in \code{features} and their count in \code{n}.
+A list with matching gene ids in \code{features}, their page count in
+\code{n} and the catalogue total in \code{total}.
 }
 \description{
 Search genes in the matching CTRDB cohorts

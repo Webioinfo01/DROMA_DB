@@ -98,11 +98,14 @@ pr <- plumber::pr_get(pr, "/api/projects", function(res) {
 })
 
 pr <- plumber::pr_get(pr, "/api/drugs",
-                      function(res, project = NULL, metric = "auc", q = NULL,
-                                limit = 100, offset = 0) {
+                      function(res, project = NULL, projects = NULL,
+                                metric = "auc", q = NULL,
+                                limit = 100, offset = 0, sort = "name") {
   .handle(res, dromas_api_drug_catalog(
-    con, project = project, metric = metric, query = q,
-    limit = as.integer(limit), offset = as.integer(offset)
+    con, project = project,
+    projects = if (is.null(projects)) NULL else strsplit(projects, ",", fixed = TRUE)[[1]],
+    metric = metric, query = q,
+    limit = as.integer(limit), offset = as.integer(offset), sort = sort
   ))
 })
 
@@ -144,21 +147,22 @@ pr <- plumber::pr_get(pr, "/api/metrics", function(res, project = "CCLE") {
 
 pr <- plumber::pr_get(pr, "/api/feature_catalog",
                       function(res, project, feature_type = "mRNA", q = NULL,
-                                limit = 100, offset = 0) {
+                                limit = 100, offset = 0, sort = "name") {
   .handle(res, dromas_api_feature_catalog(
     con, project, feature_type = feature_type, query = q,
-    limit = as.integer(limit), offset = as.integer(offset)
+    limit = as.integer(limit), offset = as.integer(offset), sort = sort
   ))
 })
 
 pr <- plumber::pr_get(pr, "/api/features",
                       function(res, project, type = "mRNA",
                                 metric = "auc", q = NULL, limit = 1000,
-                                match_response = FALSE) {
+                                match_response = FALSE, sort = "name") {
   .handle(res, dromas_api_features(
     con, project, type = type, metric = metric, query = q,
     limit = as.integer(limit),
-    match_response = as.logical(match_response)
+    match_response = as.logical(match_response),
+    sort = sort
   ))
 })
 
@@ -187,10 +191,10 @@ pr <- plumber::pr_get(pr, "/api/clinical_options", function(res) {
 
 pr <- plumber::pr_get(pr, "/api/clinical_features",
                       function(res, drug, tumor_type = "all", q = NULL,
-                                limit = 24L) {
+                                limit = 24L, offset = 0) {
   .handle(res, dromas_api_clinical_features(
     con, .require_ctrdb(), drug, tumor_type = tumor_type,
-    query = q, limit = as.integer(limit)
+    query = q, limit = as.integer(limit), offset = as.integer(offset)
   ))
 })
 

@@ -49,24 +49,43 @@
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param project Optional project name. `NULL` searches all projects.
+#' @param projects Optional character vector of projects to pool. The catalog
+#'   then orders drugs by how many of those datasets measure them, which is
+#'   what a multi-dataset form should suggest on an empty query. One project is
+#'   the same as `project`.
 #' @param metric Metric that scopes the catalog (`"auc"` or `"log10_ic50"`),
 #'   in both the project and the global scope. A drug measured only under the
 #'   other metric is not listed.
 #' @param query Case-insensitive substring filter on the drug name.
 #' @param limit Maximum number of drugs to return.
 #' @param offset Number of matches to skip (for paging).
+#' @param sort `"name"` (default) or `"prevalence"`. Prevalence orders one
+#'   project's drugs by the number of samples with a measured value, which is
+#'   what an empty typeahead should suggest; it has no effect on the global or
+#'   pooled scope (already ordered by how many datasets measure the drug) or on
+#'   a filtered query.
 #' @return A list with `status`, `scope`, `total` and `drugs`.
 #' @export
-dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
+dromas_api_drug_catalog <- function(con, project = NULL, projects = NULL,
+                                    metric = "auc",
                                     query = NULL, limit = 100L,
-                                    offset = 0L) {
+                                    offset = 0L,
+                                    sort = c("name", "prevalence")) {
+  sort <- match.arg(sort)
   limit <- max(1L, min(500L, as.integer(limit)))
   offset <- max(0L, as.integer(offset))
-  scope <- list(project = project, metric = metric)
+  if (!is.null(projects)) projects <- unique(as.character(projects))
+  if (length(projects) == 0L) projects <- NULL
+  if (length(projects) == 1L) {
+    if (is.null(project)) project <- projects[[1]]
+    projects <- NULL
+  }
+  scope <- list(project = project, projects = projects, metric = metric)
   page_index <- function(total) {
     if (total < 1L) return(integer(0))
     seq.int(offset + 1L, min(total, offset + limit))
   }
+  unrestricted <- is.null(query) || !nzchar(query)
 
   if (!is.null(project)) {
     tables <- .dromas_drug_tables(con, metric)
@@ -74,11 +93,26 @@ dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
       stop("Project '", project, "' has no ", metric, " response table",
            call. = FALSE)
     }
-    ids <- DBI::dbGetQuery(
-      con,
-      sprintf("SELECT feature_id FROM %s ORDER BY feature_id",
-              as.character(DBI::dbQuoteIdentifier(con, tables[[project]])))
-    )$feature_id
+    table <- as.character(DBI::dbQuoteIdentifier(con, tables[[project]]))
+    if (identical(sort, "prevalence") && unrestricted) {
+      # "Most measured" is the useful meaning of an empty list. Building the
+      # non-null count in SQL keeps this to one scan; loading the matrix and
+      # ranking in R would move the same cells through R for no reason.
+      fields <- setdiff(DBI::dbListFields(con, tables[[project]]), "feature_id")
+      measured <- paste(sprintf("(%s IS NOT NULL)", vapply(
+        fields, function(field) as.character(DBI::dbQuoteIdentifier(con, field)),
+        character(1)
+      )), collapse = " + ")
+      ids <- DBI::dbGetQuery(
+        con,
+        sprintf("SELECT feature_id FROM %s ORDER BY (%s) DESC, feature_id",
+                table, measured)
+      )$feature_id
+    } else {
+      ids <- DBI::dbGetQuery(
+        con, sprintf("SELECT feature_id FROM %s ORDER BY feature_id", table)
+      )$feature_id
+    }
     ids <- ids[nzchar(ids)]
     matched <- ids[.dromas_like_filter(ids, query)]
     total <- length(matched)
@@ -96,11 +130,19 @@ dromas_api_drug_catalog <- function(con, project = NULL, metric = "auc",
                 drugs = drugs, has_more = (offset + limit) < total))
   }
 
-  # Global scope: count distinct tables per drug name directly.  The metric
-  # decides which tables count -- a drug measured only as log10 IC50 is not a
-  # valid choice while the selected metric is AUC, so the global scope must
-  # follow the metric exactly like the project scope does.
+  # Global or pooled scope: count distinct tables per drug name directly.  The
+  # metric decides which tables count -- a drug measured only as log10 IC50 is
+  # not a valid choice while the selected metric is AUC, so the global scope
+  # must follow the metric exactly like the project scope does.
   tables <- .dromas_drug_tables(con, metric)
+  if (!is.null(projects)) {
+    missing <- setdiff(projects, names(tables))
+    if (length(missing)) {
+      stop("Project(s) ", paste(missing, collapse = ", "), " have no ",
+           metric, " response table", call. = FALSE)
+    }
+    tables <- tables[projects]
+  }
   parts <- lapply(unname(tables), function(table) {
     DBI::dbGetQuery(
       con,
@@ -315,14 +357,20 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
 #' @param query Case-insensitive substring filter.
 #' @param limit Maximum number of ids.
 #' @param offset Ids to skip.
+#' @param sort `"name"` (default) or `"prevalence"`. Prevalence only affects
+#'   event types with an empty query: the picker then starts with the events
+#'   that occur in the most samples instead of the alphabetically first ids.
 #' @return A list with `status`, `total`, `features` and `has_more`.
 #' @export
 dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
                                        query = NULL, limit = 100L,
-                                       offset = 0L) {
+                                       offset = 0L,
+                                       sort = c("name", "prevalence")) {
+  sort <- match.arg(sort)
   limit <- max(1L, min(500L, as.integer(limit)))
   offset <- max(0L, as.integer(offset))
-  if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
+  event <- feature_type %in% c("mutation_gene", "mutation_site", "fusion")
+  if (event) {
     table <- dromas_event_table(con, project, feature_type)
     col <- "features"
   } else {
@@ -342,13 +390,19 @@ dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
     if (length(params)) DBI::dbGetQuery(con, sql, params = params)$n
     else DBI::dbGetQuery(con, sql)$n
   }
-  ids <- {
-    sql <- paste0("SELECT DISTINCT ", quoted[[2]], " AS feature_id FROM ",
-                  quoted[[1]], where, " ORDER BY feature_id LIMIT ? OFFSET ?")
-    all_params <- c(params, list(limit, offset))
-    DBI::dbGetQuery(con, sql, params = all_params)$feature_id
+  page <- {
+    if (event && identical(sort, "prevalence") && !length(params)) {
+      sql <- paste0("SELECT ", quoted[[2]], " AS feature_id FROM ", quoted[[1]],
+                    " GROUP BY ", quoted[[2]],
+                    " ORDER BY COUNT(*) DESC, feature_id LIMIT ? OFFSET ?")
+      DBI::dbGetQuery(con, sql, params = list(limit, offset))$feature_id
+    } else {
+      sql <- paste0("SELECT DISTINCT ", quoted[[2]], " AS feature_id FROM ",
+                    quoted[[1]], where, " ORDER BY feature_id LIMIT ? OFFSET ?")
+      DBI::dbGetQuery(con, sql, params = c(params, list(limit, offset)))$feature_id
+    }
   }
-  ids <- ids[nzchar(ids)]
+  ids <- page[nzchar(page)]
   list(status = "ok", project = project, feature_type = feature_type,
        table = table, total = as.integer(total), features = as.list(ids),
        has_more = (offset + limit) < total)

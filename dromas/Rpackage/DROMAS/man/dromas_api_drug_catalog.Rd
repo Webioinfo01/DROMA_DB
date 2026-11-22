@@ -7,16 +7,23 @@
 dromas_api_drug_catalog(
   con,
   project = NULL,
+  projects = NULL,
   metric = "auc",
   query = NULL,
   limit = 100L,
-  offset = 0L
+  offset = 0L,
+  sort = c("name", "prevalence")
 )
 }
 \arguments{
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
 
 \item{project}{Optional project name. \code{NULL} searches all projects.}
+
+\item{projects}{Optional character vector of projects to pool. The catalog
+then orders drugs by how many of those datasets measure them, which is
+what a multi-dataset form should suggest on an empty query. One project is
+the same as \code{project}.}
 
 \item{metric}{Metric that scopes the catalog (\code{"auc"} or \code{"log10_ic50"}),
 in both the project and the global scope. A drug measured only under the
@@ -27,6 +34,12 @@ other metric is not listed.}
 \item{limit}{Maximum number of drugs to return.}
 
 \item{offset}{Number of matches to skip (for paging).}
+
+\item{sort}{\code{"name"} (default) or \code{"prevalence"}. Prevalence orders one
+project's drugs by the number of samples with a measured value, which is
+what an empty typeahead should suggest; it has no effect on the global or
+pooled scope (already ordered by how many datasets measure the drug) or on
+a filtered query.}
 }
 \value{
 A list with \code{status}, \code{scope}, \code{total} and \code{drugs}.

@@ -1,16 +1,26 @@
 function wireSuggestions(input, search,
                          { empty = "Type to search.", limit = 24, blocked,
-                           defaultSearch, onPick } = {}) {
+                           defaultSearch, onPick, browse } = {}) {
   const popup = document.createElement("div");
   const list = document.createElement("ul");
   const status = document.createElement("p");
+  const footer = document.createElement("div");
+  const browseButton = document.createElement("button");
   popup.className = "suggest-popup";
   popup.hidden = true;
   list.id = `${input.id}-options`;
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", input.labels[0].textContent);
   status.setAttribute("role", "status");
-  popup.append(list, status);
+  // The footer action is the same "Browse all …" picker as the link below the
+  // field, repeated where the reader already is: inside the open list.
+  footer.className = "suggest-foot";
+  browseButton.type = "button";
+  browseButton.className = "suggest-browse";
+  browseButton.hidden = !browse;
+  browseButton.textContent = browse ? `${browse.label} \u2192` : "";
+  footer.append(status, browseButton);
+  popup.append(list, footer);
   input.after(popup);
 
   input.setAttribute("role", "combobox");
@@ -84,8 +94,10 @@ function wireSuggestions(input, search,
     const blockedMessage = blocked?.();
     if (blockedMessage) {
       showMessage(blockedMessage);
+      browseButton.hidden = true;
       return;
     }
+    browseButton.hidden = !browse;
     // An empty query shows the default list when the caller supplies one
     // (e.g. the Drug Feature field lists the most widely measured drugs);
     // otherwise it keeps the instruction message.
@@ -173,6 +185,12 @@ function wireSuggestions(input, search,
 
   // Keep focus on the input when choosing an option with a pointer.
   popup.addEventListener("mousedown", event => event.preventDefault());
+  browseButton.addEventListener("click", () => {
+    if (!browse) return;
+    const query = input.value.trim();
+    close();
+    browse.run(query);
+  });
   list.addEventListener("click", event => {
     const option = event.target.closest('[role="option"]');
     if (option) choose(option);

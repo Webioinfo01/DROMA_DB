@@ -50,6 +50,7 @@ let projects = [];
 let compatiblePairs = [];
 let pairsLoaded = false;
 let clinicalOptionsRequest;
+let clinicalDrugOptions = [];
 
 function el(id) { return document.getElementById(id); }
 function metricLabel(value) { return metricLabels[value] ?? value; }
@@ -172,11 +173,53 @@ function fillSelect(node, values, selected, label = value => value) {
   node.replaceChildren(...values.map(value => new Option(label(value), value, false, value === selected)));
 }
 
-async function searchFeatures(project, type, metric, query, signal, limit = suggestionLimit) {
+async function searchFeatures(project, type, metric, query, signal, limit = suggestionLimit,
+                               sort = null) {
   if (!project) return [];
   const params = new URLSearchParams({ project, type, metric, q: query, limit });
+  if (sort) params.set("sort", sort);
   const data = await api(`/api/features?${params}`, { signal });
   return data.features || [];
+}
+
+// An empty typeahead lists a few real values, like the Drug feature field,
+// instead of only an instruction. Scoped forms ask the API for the scope they
+// will actually consume, so a suggested value can be submitted as-is.
+const suggestionDefaultLimit = 8;
+
+async function defaultDrugs(projects, metric, signal) {
+  const names = [...new Set(projects.filter(Boolean))];
+  if (!names.length || !metric) return { values: [], note: "" };
+  const params = new URLSearchParams({
+    metric, limit: suggestionDefaultLimit
+  });
+  if (names.length === 1) {
+    params.set("project", names[0]);
+    params.set("sort", "prevalence");
+  } else {
+    params.set("projects", names.join(","));
+  }
+  const data = await api(`/api/drugs?${params}`, { signal });
+  const values = (data.drugs || []).map(item => item.drug);
+  const note = names.length === 1
+    ? `Showing ${values.length} of ${fmt(data.total || values.length)} drugs measured in ${projectLabel(names[0])} — keep typing to narrow the list.`
+    : `Top drugs across ${fmt(names.length)} selected datasets — keep typing to narrow the list.`;
+  return { values, note };
+}
+
+async function defaultFeatures(projects, type, metric, signal) {
+  const names = [...new Set(projects.filter(Boolean))];
+  if (!names.length || !type) return { values: [], note: "" };
+  const sort = isEventType(type) ? "prevalence" : null;
+  const pages = await Promise.all(names.map(project =>
+    searchFeatures(project, type, metric, "", signal, suggestionDefaultLimit, sort)));
+  const values = [...new Set(pages.flat())].slice(0, suggestionDefaultLimit);
+  const note = isEventType(type)
+    ? `Most frequent ${featureLabel(type).toLowerCase()} — keep typing to narrow the list.`
+    : (names.length === 1
+      ? `First ${values.length} ${featureLabel(type)} features in ${projectLabel(names[0])} — keep typing to narrow the list.`
+      : `First ${values.length} ${featureLabel(type)} features across ${fmt(names.length)} selected datasets — keep typing to narrow the list.`);
+  return { values, note };
 }
 
 function loadClinicalOptions() {
@@ -190,7 +233,8 @@ function loadClinicalOptions() {
     if (el("sa-tumor")) {
       fillSelect(el("sa-tumor"), ["all", ...tumorTypes], "all", tumorLabel);
     }
-    return (data.drugs || []).map(d => d.value);
+    clinicalDrugOptions = data.drugs || [];
+    return clinicalDrugOptions.map(d => d.value);
   }).catch(error => {
     clinicalOptionsRequest = null;
     throw error;
@@ -344,14 +388,20 @@ const modelSelect = el("pair-model");
 const closePairDrug = wireSuggestions(pairDrug, (query, signal) =>
   searchFeatures(activePair?.drug_project, "drug", activePair?.metric, query, signal), {
   limit: suggestionLimit,
+  defaultSearch: (_query, signal) =>
+    defaultDrugs([activePair?.drug_project], activePair?.metric, signal),
   empty: () => drugSearchHint(activePair?.drug_project),
-  blocked: () => activePair ? "" : "Choose compatible datasets first."
+  blocked: () => activePair ? "" : "Choose compatible datasets first.",
+  browse: { label: "Browse all drugs", run: query => browsePairDrugs(query) }
 });
 const closePairFeature = wireSuggestions(pairFeature, (query, signal) =>
   searchFeatures(activePair?.omic_project, activePair?.feature_type, activePair?.metric, query, signal), {
   limit: suggestionLimit,
+  defaultSearch: (_query, signal) => defaultFeatures(
+    [activePair?.omic_project], activePair?.feature_type, activePair?.metric, signal),
   empty: featureSearchHint,
-  blocked: () => activePair ? "" : "Choose compatible datasets first."
+  blocked: () => activePair ? "" : "Choose compatible datasets first.",
+  browse: { label: "Browse all features", run: query => browsePairFeatures(query) }
 });
 
 // ---- Browse all: one picker entry point per drug/feature search box ----
@@ -388,7 +438,7 @@ function applyPickedValue(input, close, value) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-el("pair-browse-drugs").addEventListener("click", () => {
+function browsePairDrugs(initialQuery = "") {
   if (!activePair) {
     setStatus("pair-status", "Choose compatible datasets before browsing drugs.", true);
     return;
@@ -396,9 +446,9 @@ el("pair-browse-drugs").addEventListener("click", () => {
   chooseDrug("Choose a drug",
     `${projectLabel(activePair.drug_project)} · ${metricLabel(activePair.metric)}`,
     activePair.drug_project, activePair.metric, value =>
-      applyPickedValue(pairDrug, closePairDrug, value));
-});
-el("pair-browse-features").addEventListener("click", () => {
+      applyPickedValue(pairDrug, closePairDrug, value), initialQuery);
+}
+function browsePairFeatures(initialQuery = "") {
   if (!activePair) {
     setStatus("pair-status", "Choose compatible datasets before browsing features.", true);
     return;
@@ -406,25 +456,33 @@ el("pair-browse-features").addEventListener("click", () => {
   chooseFeature("Choose a feature",
     `${projectLabel(activePair.omic_project)} · ${featureLabel(activePair.feature_type)}`,
     activePair.omic_project, activePair.feature_type, value =>
-      applyPickedValue(pairFeature, closePairFeature, value));
-});
+      applyPickedValue(pairFeature, closePairFeature, value), initialQuery);
+}
+el("pair-browse-drugs").addEventListener("click", () => browsePairDrugs());
+el("pair-browse-features").addEventListener("click", () => browsePairFeatures());
 
-el("cross-browse-drugs").addEventListener("click", () => {
+function browseCrossDrugs(initialQuery = "") {
+  if (!crossState.drug.size) {
+    setStatus("cross-status", "Select a drug response dataset first.", true);
+    return;
+  }
   const scope = drugPickerScope(crossState.drug, crossMetric.value);
   chooseDrug("Choose a drug", scope.scope, scope.project, crossMetric.value, value =>
-    applyPickedValue(crossDrug, closeCrossDrug, value));
-});
-el("cross-browse-features").addEventListener("click", () => {
+    applyPickedValue(crossDrug, closeCrossDrug, value), initialQuery);
+}
+function browseCrossFeatures(initialQuery = "") {
   if (!crossState.omic.size || !crossType.value) {
     setStatus("cross-status", "Select an omics dataset and feature type first.", true);
     return;
   }
   const scope = featurePickerScope(crossState.omic, crossType.value);
   chooseFeature("Choose a feature", scope.scope, scope.project, crossType.value, value =>
-    applyPickedValue(crossFeature, closeCrossFeature, value));
-});
+    applyPickedValue(crossFeature, closeCrossFeature, value), initialQuery);
+}
+el("cross-browse-drugs").addEventListener("click", () => browseCrossDrugs());
+el("cross-browse-features").addEventListener("click", () => browseCrossFeatures());
 
-el("batch-browse-drugs").addEventListener("click", () => {
+function browseBatchDrugs(initialQuery = "") {
   const project = el("batch-project").value;
   const metric = el("batch-metric").value;
   if (!project || !metric) {
@@ -432,9 +490,10 @@ el("batch-browse-drugs").addEventListener("click", () => {
     return;
   }
   chooseDrug("Choose a drug", `${projectLabel(project)} · ${metricLabel(metric)}`,
-    project, metric, value => applyPickedValue(batchDrug, closeBatchDrug, value));
-});
-el("batch-browse-features").addEventListener("click", () => {
+    project, metric, value => applyPickedValue(batchDrug, closeBatchDrug, value),
+    initialQuery);
+}
+function browseBatchFeatures(initialQuery = "") {
   const project = el("batch-omic-project").value;
   const type = el("batch-ftype").value;
   if (!project || !type) {
@@ -442,23 +501,32 @@ el("batch-browse-features").addEventListener("click", () => {
     return;
   }
   chooseFeature("Choose a feature", `${projectLabel(project)} · ${featureLabel(type)}`,
-    project, type, value => applyPickedValue(batchFeature, closeBatchFeature, value));
-});
+    project, type, value => applyPickedValue(batchFeature, closeBatchFeature, value),
+    initialQuery);
+}
+el("batch-browse-drugs").addEventListener("click", () => browseBatchDrugs());
+el("batch-browse-features").addEventListener("click", () => browseBatchFeatures());
 
-el("batch-adv-browse-drugs").addEventListener("click", () => {
+function browseBatchAdvDrugs(initialQuery = "") {
+  if (!batchAdv.drugSet.size) {
+    setStatus("batch-adv-status", "Select a drug response dataset first.", true);
+    return;
+  }
   const scope = drugPickerScope(batchAdv.drugSet, batchAdv.metric.value);
   chooseDrug("Choose a drug", scope.scope, scope.project, batchAdv.metric.value, value =>
-    applyPickedValue(batchAdv.drug, closeAdvDrug, value));
-});
-el("batch-adv-browse-features").addEventListener("click", () => {
+    applyPickedValue(batchAdv.drug, closeAdvDrug, value), initialQuery);
+}
+function browseBatchAdvFeatures(initialQuery = "") {
   if (!batchAdv.omicSet.size || !batchAdv.ftype.value) {
     setStatus("batch-adv-status", "Select an omics dataset and feature type first.", true);
     return;
   }
   const scope = featurePickerScope(batchAdv.omicSet, batchAdv.ftype.value);
   chooseFeature("Choose a feature", scope.scope, scope.project, batchAdv.ftype.value,
-    value => applyPickedValue(batchAdv.feature, closeAdvFeature, value));
-});
+    value => applyPickedValue(batchAdv.feature, closeAdvFeature, value), initialQuery);
+}
+el("batch-adv-browse-drugs").addEventListener("click", () => browseBatchAdvDrugs());
+el("batch-adv-browse-features").addEventListener("click", () => browseBatchAdvFeatures());
 
 const eventFeatureTypes = ["mutation_gene", "mutation_site", "fusion"];
 function isEventType(type) { return eventFeatureTypes.includes(type); }
@@ -655,14 +723,20 @@ async function searchCrossFeatures(side, query, signal) {
 const closeCrossDrug = wireSuggestions(crossDrug, (query, signal) =>
   searchCrossFeatures("drug", query, signal), {
   limit: suggestionLimit,
+  defaultSearch: (_query, signal) =>
+    defaultDrugs([...crossState.drug], crossMetric.value, signal),
   empty: "Type a drug name to search the selected datasets.",
-  blocked: () => crossState.drug.size ? "" : "Select at least one drug response dataset."
+  blocked: () => crossState.drug.size ? "" : "Select at least one drug response dataset.",
+  browse: { label: "Browse all drugs", run: query => browseCrossDrugs(query) }
 });
 const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) =>
   searchCrossFeatures("omic", query, signal), {
   limit: suggestionLimit,
+  defaultSearch: (_query, signal) =>
+    defaultFeatures([...crossState.omic], crossType.value, crossMetric.value, signal),
   empty: featureSearchHint,
-  blocked: () => crossState.omic.size ? "" : "Select at least one omics dataset."
+  blocked: () => crossState.omic.size ? "" : "Select at least one omics dataset.",
+  browse: { label: "Browse all features", run: query => browseCrossFeatures(query) }
 });
 
 function countCompatibleCrossPairs() {
@@ -907,25 +981,103 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
   };
 }, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()), true);
 
-wireSuggestions(el("clin-drug"), async query => {
+const clinDrug = el("clin-drug");
+const clinFeature = el("clin-feature");
+
+async function defaultClinicalDrugs() {
   const drugs = await loadClinicalOptions();
-  const search = query.toLowerCase();
-  return drugs.filter(drug => drug.toLowerCase().includes(search)).slice(0, suggestionLimit);
-}, { limit: suggestionLimit, empty: "Type a drug name to search the clinical cohorts." });
-const closeClinicalGene = wireSuggestions(el("clin-feature"), async (query, signal) => {
+  const values = drugs.slice(0, suggestionDefaultLimit);
+  return {
+    values,
+    note: `Showing ${values.length} of ${fmt(drugs.length)} clinical drugs — keep typing to narrow the list.`
+  };
+}
+
+async function searchClinicalFeatures(query, signal) {
   await loadClinicalOptions().catch(() => { /* Use the current tumor filter. */ });
-  const drug = el("clin-drug").value.trim();
+  const drug = clinDrug.value.trim();
   if (!drug || signal.aborted) return [];
   const params = new URLSearchParams({
     drug, tumor_type: el("clin-tumor").value, q: query, limit: suggestionLimit
   });
   const data = await api(`/api/clinical_features?${params}`, { signal });
   return data.features || [];
+}
+
+async function defaultClinicalFeatures(_query, signal) {
+  const drug = clinDrug.value.trim();
+  if (!drug) return { values: [], note: "" };
+  const params = new URLSearchParams({
+    drug, tumor_type: el("clin-tumor").value, q: "",
+    limit: suggestionDefaultLimit
+  });
+  const data = await api(`/api/clinical_features?${params}`, { signal });
+  const values = data.features || [];
+  return {
+    values,
+    note: `Showing ${values.length} of ${fmt(data.total || values.length)} genes measured in these cohorts — keep typing to narrow the list.`
+  };
+}
+
+const closeClinicalDrug = wireSuggestions(clinDrug, async query => {
+  const drugs = await loadClinicalOptions();
+  const search = query.toLowerCase();
+  return drugs.filter(drug => drug.toLowerCase().includes(search)).slice(0, suggestionLimit);
 }, {
   limit: suggestionLimit,
-  empty: "Type a gene name, such as TP53.",
-  blocked: () => el("clin-drug").value.trim() ? "" : "Choose a drug first."
+  defaultSearch: defaultClinicalDrugs,
+  empty: "Type a drug name to search the clinical cohorts.",
+  browse: { label: "Browse all drugs", run: query => browseClinicalDrugs(query) }
 });
+const closeClinicalGene = wireSuggestions(clinFeature, searchClinicalFeatures, {
+  limit: suggestionLimit,
+  defaultSearch: defaultClinicalFeatures,
+  empty: "Type a gene name, such as TP53.",
+  blocked: () => clinDrug.value.trim() ? "" : "Choose a drug first.",
+  browse: { label: "Browse all genes", run: query => browseClinicalFeatures(query) }
+});
+
+function browseClinicalDrugs(initialQuery = "") {
+  openPicker("Choose a drug", "CTRDB clinical cohorts", {
+    fetch: async (query, offset, limit) => {
+      if (!clinicalDrugOptions.length) await loadClinicalOptions();
+      const term = query.toLowerCase();
+      const matched = clinicalDrugOptions.filter(
+        item => item.value.toLowerCase().includes(term));
+      return {
+        total: matched.length,
+        rows: matched.slice(offset, offset + limit).map(item => ({
+          drug: item.value, n: item.n
+        }))
+      };
+    },
+    nameOf: item => item.drug,
+    detailOf: item => `${fmt(item.n)} labelled samples`
+  }, value => applyPickedValue(clinDrug, closeClinicalDrug, value), initialQuery);
+}
+
+function browseClinicalFeatures(initialQuery = "") {
+  const drug = clinDrug.value.trim();
+  if (!drug) {
+    setStatus("clin-status", "Choose a drug first.", true);
+    return;
+  }
+  const tumor = el("clin-tumor").value;
+  const scope = `${drug}${tumor === "all" ? "" : ` · ${tumorLabel(tumor)}`} · CTRDB`;
+  openPicker("Choose a gene", scope, {
+    fetch: (query, offset, limit, signal) => {
+      const params = new URLSearchParams({
+        drug, tumor_type: tumor, q: query, limit, offset
+      });
+      return api(`/api/clinical_features?${params}`, { signal });
+    },
+    nameOf: item => typeof item === "string" ? item : item.feature_id,
+    detailOf: () => "CTRDB gene"
+  }, value => applyPickedValue(clinFeature, closeClinicalGene, value), initialQuery);
+}
+el("clin-browse-drugs").addEventListener("click", () => browseClinicalDrugs());
+el("clin-browse-features").addEventListener("click", () => browseClinicalFeatures());
+
 el("clin-drug").addEventListener("input", closeClinicalGene);
 el("clin-drug").addEventListener("change", closeClinicalGene);
 el("clin-tumor").addEventListener("change", closeClinicalGene);
@@ -1040,11 +1192,18 @@ const searchBatchFeatures = (query, signal, limit) => searchFeatures(
   el("batch-metric").value, query, signal, limit);
 const closeBatchDrug = wireSuggestions(batchDrug, searchBatchDrugs, {
   limit: suggestionLimit,
-  empty: () => drugSearchHint(el("batch-project").value)
+  defaultSearch: (_query, signal) => defaultDrugs(
+    [el("batch-project").value], el("batch-metric").value, signal),
+  empty: () => drugSearchHint(el("batch-project").value),
+  browse: { label: "Browse all drugs", run: query => browseBatchDrugs(query) }
 });
 const closeBatchFeature = wireSuggestions(batchFeature, searchBatchFeatures, {
   limit: suggestionLimit,
-  empty: featureSearchHint
+  defaultSearch: (_query, signal) => defaultFeatures(
+    [el("batch-omic-project").value], el("batch-ftype").value,
+    el("batch-metric").value, signal),
+  empty: featureSearchHint,
+  browse: { label: "Browse all features", run: query => browseBatchFeatures(query) }
 });
 
 function syncBatchAnchor() {
@@ -1316,13 +1475,19 @@ async function searchBatchAdvAnchor(query, signal) {
 
 const closeAdvDrug = wireSuggestions(batchAdv.drug, (q, s) => searchBatchAdvAnchor(q, s), {
   limit: suggestionLimit,
+  defaultSearch: (_query, signal) =>
+    defaultDrugs([...batchAdv.drugSet], batchAdv.metric.value, signal),
   empty: "Type a drug name to search the selected datasets.",
-  blocked: () => batchAdv.drugSet.size ? "" : "Select at least one drug response dataset."
+  blocked: () => batchAdv.drugSet.size ? "" : "Select at least one drug response dataset.",
+  browse: { label: "Browse all drugs", run: query => browseBatchAdvDrugs(query) }
 });
 const closeAdvFeature = wireSuggestions(batchAdv.feature, (q, s) => searchBatchAdvAnchor(q, s), {
   limit: suggestionLimit,
+  defaultSearch: (_query, signal) => defaultFeatures(
+    [...batchAdv.omicSet], batchAdv.ftype.value, batchAdv.metric.value, signal),
   empty: featureSearchHint,
-  blocked: () => batchAdv.omicSet.size ? "" : "Select at least one omics dataset."
+  blocked: () => batchAdv.omicSet.size ? "" : "Select at least one omics dataset.",
+  browse: { label: "Browse all features", run: query => browseBatchAdvFeatures(query) }
 });
 
 function countBatchAdvPairs() {
@@ -1682,12 +1847,12 @@ async function pickerFetch(config) {
   }
 }
 
-function openPicker(title, scopeText, config, onSelect) {
+function openPicker(title, scopeText, config, onSelect, initialQuery = "") {
   picker.title.textContent = title;
   picker.scope.textContent = scopeText;
   picker.onSelect = onSelect;
   picker.offset = 0;
-  picker.search.value = "";
+  picker.search.value = initialQuery;
   picker.root.hidden = false;
   el("picker-title").focus({ preventScroll: true });
   pickerFetch(config);
@@ -1730,6 +1895,9 @@ function drugPickerConfig(project, metric) {
       const params = new URLSearchParams({ q: query, limit, offset });
       params.set("metric", metric || "auc");
       if (project) params.set("project", project);
+      // Browsing a single dataset starts from the drugs measured in the most
+      // samples; typing switches back to a plain text search.
+      if (project && !query) params.set("sort", "prevalence");
       return api(`/api/drugs?${params}`, { signal });
     },
     nameOf: item => item.drug,
@@ -1740,23 +1908,26 @@ function drugPickerConfig(project, metric) {
 }
 
 // Open the drug picker and remember its config for paging/search handlers.
-function chooseDrug(title, scopeText, project, metric, onSelect) {
+function chooseDrug(title, scopeText, project, metric, onSelect, initialQuery = "") {
   const config = drugPickerConfig(project, metric);
-  openPicker(title, scopeText, config, onSelect);
+  openPicker(title, scopeText, config, onSelect, initialQuery);
 }
 
 // Feature catalogue picker, mirroring chooseDrug().
-function chooseFeature(title, scopeText, project, type, onSelect) {
+function chooseFeature(title, scopeText, project, type, onSelect, initialQuery = "") {
   const config = {
     fetch: (query, offset, limit, signal) => {
       const params = new URLSearchParams({ project, feature_type: type,
                                            q: query, limit, offset });
+      // Event catalogues are short and skewed: start with what actually
+      // occurs, not with the alphabetically first gene symbols.
+      if (!query && isEventType(type)) params.set("sort", "prevalence");
       return api(`/api/feature_catalog?${params}`, { signal });
     },
     nameOf: item => typeof item === "string" ? item : item.feature_id,
     detailOf: () => featureLabel(type)
   };
-  openPicker(title, scopeText, config, onSelect);
+  openPicker(title, scopeText, config, onSelect, initialQuery);
 }
 
 // ---- Feature: Drug Feature panel ----
@@ -1791,8 +1962,10 @@ async function searchDrugCatalog(query, metric, limit, signal) {
 const closeDfDrug = wireSuggestions(dfDrug,
   (query, signal) => searchDrugCatalog(query, dfMetricValue(), suggestionLimit, signal), {
     limit: suggestionLimit,
-    defaultSearch: (query, signal) => searchDrugCatalog("", dfMetricValue(), 8, signal),
+    defaultSearch: (_query, signal) =>
+      searchDrugCatalog("", dfMetricValue(), suggestionDefaultLimit, signal),
     empty: "Type a drug name to search across all datasets.",
+    browse: { label: "Browse all drugs", run: query => browseDrugFeature(query) },
     onPick: value => { dfDrugPicked = { name: value, metric: dfMetricValue() }; }
   });
 
@@ -1806,7 +1979,7 @@ async function resolveDrug(text, metric) {
 }
 
 // Bind the Browse all link on the Drug Feature form.
-el("df-browse-drugs").addEventListener("click", () => {
+function browseDrugFeature(initialQuery = "") {
   chooseDrug("Choose a drug",
     `Across all drug-response datasets · ${metricLabel(dfMetricValue())}`,
     null, dfMetricValue(), value => {
@@ -1815,8 +1988,9 @@ el("df-browse-drugs").addEventListener("click", () => {
       closeDfDrug();
       dfDrug.dispatchEvent(new Event("change", { bubbles: true }));
       runDrugFeature();
-    });
-});
+    }, initialQuery);
+}
+el("df-browse-drugs").addEventListener("click", () => browseDrugFeature());
 
 function dfModelOptions() {
   const types = [...new Set(projects.map(p => p.dataset_type).filter(Boolean))].sort();

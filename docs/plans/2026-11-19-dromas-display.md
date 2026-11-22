@@ -701,3 +701,48 @@ pooled ρ=-0.098，p=6.66e-8）全部跑通；`devtools::test()` 120 文件 0 �
 
 **明确不做**：ComBat（sva 依赖重，与逐队列 AUC meta 收益重叠）；
 CTRDB 进 Pair/Batch/跨数据集模式（它没有细胞系药敏）。
+
+## 追加：所有 drug/feature 搜索框统一为可发现的选择器（2026-11-22）
+
+**用户要求**：Drug feature 的 Drug 框空白时会列出一批药，Pair 等页面没有；
+而且弹层底部那句 "Showing 8 of 56,475 drugs" 只能看，不能点进
+"Browse all drugs"。
+
+**盘点（改前）**：`wireSuggestions()` 只有 `df-drug` 传了 `defaultSearch`。
+Pair / Pair Advanced / Batch / Batch Advanced 的 drug 与 feature 框空白时只有
+一句提示；Clinical 两个框连外部 Browse 按钮都没有。弹层底部只有状态文字，
+没有任何浏览入口。
+
+**改动**：
+
+- `suggestions.js`：弹层底部新增 `Browse all … →` 按钮。点击时带着当前输入
+  的关键词关闭弹层、打开同一个 picker（`openPicker(..., initialQuery)`），
+  所以"输入 pac → 弹层只剩 Paclitaxel → 点底部 → picker 里仍然是 pac"。
+- `site.js`：其余 10 个 drug/feature 输入框全部补 `defaultSearch` 与 `browse`。
+  - 单数据集 drug：`/api/drugs?project=…&sort=prevalence`，按该数据集里
+    **有测量值的样本数**排序；NCI60 这种 5 万药的表也不会退化成字母序。
+  - 多数据集 drug：`/api/drugs?projects=A,B,…`，按"被其中几个数据集测量"排序。
+    一次请求完成，不再每个数据集各扫一遍。
+  - feature：矩阵类型按目录顺序取前 8 个；mutation/fusion 事件类型按
+    **事件出现频率**取前 8 个（GDSC 的 TP53、KRAS…），因为事件表只有
+    观测到的行，字母序没有意义。
+  - Clinical：drug 用 34 个临床药的样本数排序；gene 用当前 drug + tumor
+    过滤后的队列基因目录。新增 `Browse all drugs` / `Browse all genes`
+    两个按钮，picker 直接调 CTRDB 接口并支持分页。
+- 后端：`dromas_api_drug_catalog()` 新增 `projects`（多数据集池）与
+  `sort="prevalence"`；`dromas_api_features()` / `dromas_api_feature_catalog()`
+  新增 `sort="prevalence"`（只对事件类型生效）；`dromas_api_clinical_features()`
+  新增 `offset` 与 `total`，供 picker 翻页。
+- `index.html`：suggestions.js/site.js 的 cache-busting 版本号同步更新。
+
+**验收**：
+- 11 个输入框空白时都能列出真实候选，且底部都有可点击的 Browse all 入口。
+- Pair（CCLE）：`Lapatinib, TKI258, … Paclitaxel`，状态
+  `Showing 8 of 24 drugs measured in CCLE`；feature 为 `A1BG, A1CF, …`。
+- Pair Advanced（16 个数据集）：一次 `projects=` 请求约 0.3 s 返回
+  `Paclitaxel, Bortezomib, …`，不再 16 个请求串行。
+- Batch 事件类型：`TTN, TP53, MUC16, …`，状态 `Most frequent gene mutations`。
+- Clinical：drug 框 `Showing 8 of 34 clinical drugs`；gene 框
+  `Showing 8 of 36,419 genes measured in these cohorts`；picker 实测可翻页、
+  点选后回填并触发分析。
+- 浏览器实测无 console error；`devtools::test()` 0 失败。

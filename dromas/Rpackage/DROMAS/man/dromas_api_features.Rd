@@ -11,7 +11,8 @@ dromas_api_features(
   metric = "auc",
   query = NULL,
   limit = 1000L,
-  match_response = FALSE
+  match_response = FALSE,
+  sort = c("name", "prevalence")
 )
 }
 \arguments{
@@ -30,6 +31,11 @@ matches appear first.}
 
 \item{match_response}{Resolve omics tables by the selected drug response
 table's sample overlap when the project has no table of its own.}
+
+\item{sort}{\code{"name"} (default) or \code{"prevalence"}. Prevalence orders an event
+type by how many samples carry the event, which is what an empty typeahead
+should suggest; matrix types have a value for every sample, so the order
+stays alphabetical there.}
 }
 \value{
 A list with \code{features} (character vector) and \code{n}.

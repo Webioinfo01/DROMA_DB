@@ -10,7 +10,8 @@ dromas_api_feature_catalog(
   feature_type = "mRNA",
   query = NULL,
   limit = 100L,
-  offset = 0L
+  offset = 0L,
+  sort = c("name", "prevalence")
 )
 }
 \arguments{
@@ -25,6 +26,10 @@ dromas_api_feature_catalog(
 \item{limit}{Maximum number of ids.}
 
 \item{offset}{Ids to skip.}
+
+\item{sort}{\code{"name"} (default) or \code{"prevalence"}. Prevalence only affects
+event types with an empty query: the picker then starts with the events
+that occur in the most samples instead of the alphabetically first ids.}
 }
 \value{
 A list with \code{status}, \code{total}, \code{features} and \code{has_more}.

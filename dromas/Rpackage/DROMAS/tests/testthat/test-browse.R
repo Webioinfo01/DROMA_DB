@@ -47,6 +47,102 @@ test_that("drug catalog respects project and metric scope", {
                 vapply(ic50_only$drugs, function(d) d$drug, character(1)))
 })
 
+test_that("drug catalog can order an empty project scope by prevalence", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # An empty typeahead should suggest the drugs measured in the most samples,
+  # not the alphabetically first ones.
+  top <- dromas_api_drug_catalog(con, project = "CCLE", metric = "auc",
+                                 limit = 8, sort = "prevalence")
+  expect_identical(length(top$drugs), 8L)
+  measured <- vapply(top$drugs, function(d) d$n_measured, integer(1))
+  expect_true(all(diff(measured) <= 0L))
+  names <- vapply(top$drugs, function(d) d$drug, character(1))
+  alphabetical <- dromas_api_drug_catalog(con, project = "CCLE",
+                                          metric = "auc", limit = 8)
+  expect_false(identical(names, vapply(alphabetical$drugs,
+                                       function(d) d$drug, character(1))))
+  expect_true("Paclitaxel" %in% names)
+
+  # A query is still a text search; prevalence must not override matches.
+  filtered <- dromas_api_drug_catalog(con, project = "CCLE", metric = "auc",
+                                      query = "pacli", limit = 8,
+                                      sort = "prevalence")
+  expect_identical(vapply(filtered$drugs, function(d) d$drug, character(1)),
+                   "Paclitaxel")
+})
+
+test_that("event feature search can order an empty query by prevalence", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  top <- dromas_api_features(con, "GDSC2", "mutation_gene", limit = 5,
+                             sort = "prevalence")
+  # TP53 is the most frequently mutated gene in the GDSC panel
+  expect_identical(top$features[[1]], "TP53")
+  # matrix features keep their alphabetical catalogue order
+  mrna <- dromas_api_features(con, "CCLE", "mRNA", limit = 3,
+                              sort = "prevalence")
+  expect_identical(unlist(mrna$features), c("A1BG", "A1CF", "A2M"))
+  # typing still ranks exact/prefix matches first
+  typed <- dromas_api_features(con, "GDSC2", "mutation_gene", query = "BRAF",
+                               limit = 5, sort = "prevalence")
+  expect_identical(typed$features[[1]], "BRAF")
+})
+
+test_that("clinical feature search reports a catalogue total and pages", {
+  skip_if_no_db()
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  first <- dromas_api_clinical_features(con, ctrdb, "Paclitaxel",
+                                        limit = 5, offset = 0)
+  second <- dromas_api_clinical_features(con, ctrdb, "Paclitaxel",
+                                         limit = 5, offset = 5)
+  expect_identical(first$status, "ok")
+  expect_gt(first$total, 1000L)
+  expect_identical(first$n, 5L)
+  expect_false(any(unlist(first$features) %in% unlist(second$features)))
+
+  hit <- dromas_api_clinical_features(con, ctrdb, "Paclitaxel",
+                                      query = "CACNA1H", limit = 5)
+  expect_identical(hit$features[[1]], "CACNA1H")
+})
+
+test_that("drug catalog can pool a selection of datasets", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  pooled <- dromas_api_drug_catalog(con, projects = c("CCLE", "GDSC2"),
+                                    metric = "auc", limit = 8)
+  expect_identical(pooled$status, "ok")
+  expect_identical(length(pooled$drugs), 8L)
+  expect_identical(pooled$scope$projects, c("CCLE", "GDSC2"))
+  n_projects <- vapply(pooled$drugs, function(d) d$n_projects, integer(1))
+  expect_true(all(n_projects <= 2L))
+  expect_true(all(diff(n_projects) <= 0L))
+  expect_identical(pooled$total, as.integer(length(unique(unlist(lapply(
+    c("CCLE", "GDSC2"), function(project) {
+      vapply(dromas_api_drug_catalog(con, project = project, metric = "auc",
+                                     limit = 500)$drugs,
+             function(d) d$drug, character(1))
+    }
+  ))))))
+
+  # a missing project is an error, not a silently smaller pool
+  expect_error(dromas_api_drug_catalog(con, projects = c("CCLE", "nope")),
+               "have no auc response table")
+})
+
 test_that("drug feature returns per-dataset response values and annotations", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
@@ -143,6 +239,11 @@ test_that("feature catalog pages mRNA and sparse event features", {
   event <- dromas_api_feature_catalog(con, "CCLE", "mutation_gene",
                                       query = "TP53", limit = 5)
   expect_true("TP53" %in% unlist(event$features))
+
+  # The Browse all picker opens on the events that occur most often.
+  event_top <- dromas_api_feature_catalog(con, "GDSC2", "mutation_gene",
+                                          limit = 3, sort = "prevalence")
+  expect_identical(event_top$features[[1]], "TP53")
 })
 
 test_that("table preview resolves a project data type to rows", {
