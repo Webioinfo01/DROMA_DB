@@ -113,5 +113,9 @@ surface). See `../deploy/README.md` for the public deployment topology.
 ## Test
 
 ```bash
+# remote mode (needs a running API)
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
+
+# local mode (spawns its own API; needs the DROMAS R package installed)
+DROMAS_DB=... DROMAS_CTRDB=... .venv/bin/python local_smoke_test.py
 ```
