@@ -9,10 +9,19 @@ requests and formats responses; all statistics and figures are produced by the
 | Tool | Purpose |
 |---|---|
 | `list_projects()` | projects, dataset type, sample/drug counts, metrics, omics layers |
+| `list_metrics(project)` | the drug sensitivity metrics of one project and their direction |
+| `list_tumor_types(project)` | tumor types annotated in one project |
+| `list_features(project, feature_type, query, limit)` | gene / protein / event id search |
+| `list_clinical_options()` | drugs and tumor types available in the CTRDB clinical layer |
 | `database_coverage()` | database-wide counts: deduplicated samples, drugs, response samples, datasets |
-| `list_features(project, feature_type, query, limit)` | gene / protein / drug id search |
+| `drug_catalog(query, project, metric, limit, offset, sort)` | drug name search with per-dataset counts |
+| `drug_response_profile(drug, metric, project, tumor_type, data_type)` | one drug's response distribution per dataset + distribution figure |
+| `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA |
+| `search_annotations(kind, query, project, tumor_type, limit, offset)` | sample or drug annotation lookup |
 | `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots |
+| `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: every drug dataset x every omics dataset + grid & forest plots |
 | `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, top_n)` | F group: genome-wide screen + volcano plot |
+| `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair |
 | `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB cohort validation + ROC & box plots |
 
 ## Metric semantics
@@ -24,26 +33,65 @@ sensitivity.** `log10_ic50` also reports censoring flags (`none`, `right`,
 `left`, `interp`, `extrapolated_high`, `conflict`); the adapter keeps every
 pair by default so a truncated IC50 is never silently treated as measured.
 
+## Two modes
+
+The server picks its backend from the environment:
+
+| Mode | Trigger | Behaviour |
+|---|---|---|
+| **Local** (default) | `DROMAS_API_URL` unset | The server starts the plumber API itself on a loopback port (the DROMAS R package must be installed) and stops it on exit. Nothing else to launch. |
+| **Remote** | `DROMAS_API_URL` set | The server talks to an existing API (your server, or a colleague's). |
+
+Both modes expose the same 15 tools.
+
 ## Run locally
 
 ```bash
-# 1) API (from the repository root)
-DROMAS_DB=$PWD/Input/droma.sqlite \
-DROMAS_CTRDB=$PWD/Input/ctrdb.sqlite \
-DROMAS_PORT=8000 \
-Rscript dromas/Rpackage/DROMAS/inst/api/plumber.R
-
-# 2) MCP adapter
+# One-time setup
 cd dromas/mcp
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+```
+
+Local mode — the MCP server starts the API by itself:
+
+```bash
+DROMAS_DB=$PWD/../../Input/droma.sqlite \
+DROMAS_CTRDB=$PWD/../../Input/ctrdb.sqlite \
+DROMAS_MCP_TRANSPORT=stdio \
+.venv/bin/python server.py
+```
+
+Remote mode — point it at a running API:
+
+```bash
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
 ```
 
-The MCP endpoint is `http://127.0.0.1:8001/mcp` (streamable HTTP). Set
-`DROMAS_MCP_TRANSPORT=stdio` for stdio-based clients.
+The MCP endpoint in remote mode is `http://127.0.0.1:8001/mcp` (streamable
+HTTP). Set `DROMAS_MCP_TRANSPORT=stdio` for stdio-based clients.
 
 ## Client configuration
+
+Local (stdio, no service to start):
+
+```json
+{
+  "mcpServers": {
+    "dromas": {
+      "command": "/abs/path/dromas/mcp/.venv/bin/python",
+      "args": ["server.py"],
+      "env": {
+        "DROMAS_MCP_TRANSPORT": "stdio",
+        "DROMAS_DB": "/abs/path/Input/droma.sqlite",
+        "DROMAS_CTRDB": "/abs/path/Input/ctrdb.sqlite"
+      }
+    }
+  }
+}
+```
+
+Remote (HTTP):
 
 ```json
 {
@@ -54,6 +102,13 @@ The MCP endpoint is `http://127.0.0.1:8001/mcp` (streamable HTTP). Set
   }
 }
 ```
+
+## Authentication
+
+Set `DROMAS_API_KEY` to require a shared secret. The server then sends
+`Authorization: Bearer <key>` to the API and rejects inbound calls that
+carry no valid key (stdio clients are unaffected — they have no network
+surface). See `../deploy/README.md` for the public deployment topology.
 
 ## Test
 

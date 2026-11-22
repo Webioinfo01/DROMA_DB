@@ -22,19 +22,26 @@ so nothing is web-only or MCP-only:
 |---|---|---|---|---|
 | Inventory: projects, metrics, feature types | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
 | Search genes / drugs / features | suggestion dropdowns | `dromas_api_features()` | `GET /api/features` | `list_features` |
-| Drug catalogue (search, browse all, metric-scoped) | Drug pickers | `dromas_api_drug_catalog()` | `GET /api/drugs` (`metric=` scopes it) | — |
+| Drug catalogue (search, browse all, metric-scoped) | Drug pickers | `dromas_api_drug_catalog()` | `GET /api/drugs` (`metric=` scopes it) | `drug_catalog` |
 | Tumor types per project | Tumor type dropdown | `dromas_api_tumor_types()` | `GET /api/tumor_types` | `list_tumor_types` |
 | Model type facet (cell line / organoid / xenograft / culture) | Model type dropdown | `projects.dataset_type` | `GET /api/projects` | `list_projects` |
 | Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
 | E: one drug x one feature + scatter/forest figures | Pair analysis tab | `analyzeDrugOmicPair()` + `plotCorrelation()` / `createForestPlot()` | `POST /api/pair` | `drug_omic_pair` |
+| E+: cross-dataset pairing (every drug dataset x every omics dataset) | Cross-dataset tab | `analyzeDrugOmicCross()` | `POST /api/cross` | `cross_dataset_pair` |
 | F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
 | F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
 | F: screen the anchor across many dataset pairs | Batch screen Advanced tab | `batchScreenAdvanced()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
+| Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
+| Library overview figures (coverage, counts, sample/drug overlap, MOA) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` | `GET /api/inventory_plot` | `library_overview` |
+| Sample / drug annotation lookup | Browse Data tab | `dromas_api_annotations()` | `GET /api/annotations` | `search_annotations` |
 
 Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
+
+`GET /api/table_preview` is a test/debug endpoint and is deliberately not
+exposed to any user interface.
 
 The web interface is served from `inst/web/` and uses the discovery endpoints
 to populate selectors and dataset counts. For programmers,
