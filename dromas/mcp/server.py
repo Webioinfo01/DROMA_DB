@@ -21,6 +21,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 
 API_URL = os.environ.get("DROMAS_API_URL", "http://127.0.0.1:8000").rstrip("/")
+API_KEY = os.environ.get("DROMAS_API_KEY", "")
 TIMEOUT = float(os.environ.get("DROMAS_API_TIMEOUT", "600"))
 
 mcp = FastMCP(
@@ -34,15 +35,43 @@ mcp = FastMCP(
     ),
 )
 
+# Inbound shared-secret auth for the remote (http) mode, mirroring the
+# plumber filter. Loopback/stdio clients are not HTTP-exposed, so the
+# middleware only matters when the server is reachable over the network.
+if API_KEY:
+    from fastmcp.exceptions import ToolError as _McpToolError
+    from fastmcp.server.dependencies import get_http_request
+    from fastmcp.server.middleware import Middleware, MiddlewareContext
+
+    class _AuthMiddleware(Middleware):
+        def on_request(self, context: MiddlewareContext, call_next):
+            try:
+                request = get_http_request()
+            except RuntimeError:
+                request = None  # stdio/memory transports have none
+            if request is not None:
+                token = (request.headers.get("authorization") or "")
+                token = token.removeprefix("Bearer ").strip()
+                if token != API_KEY:
+                    raise _McpToolError("401 unauthorized")
+            return call_next(context)
+
+    mcp.add_middleware(_AuthMiddleware())
+
 
 # trust_env=False: the API is an internal service; never route it through
 # HTTP(S)_PROXY / ALL_PROXY from the host environment.
 _client = httpx.Client(timeout=TIMEOUT, trust_env=False)
 
 
+def _headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {API_KEY}"} if API_KEY else {}
+
+
 def _get(path: str, params: dict[str, Any] | None = None) -> dict:
     try:
-        response = _client.get(f"{API_URL}{path}", params=params)
+        response = _client.get(f"{API_URL}{path}", params=params,
+                               headers=_headers())
     except httpx.HTTPError as exc:
         raise ToolError(f"DROMAS API unreachable at {API_URL}: {exc}") from exc
     return _decode(response)
@@ -50,7 +79,8 @@ def _get(path: str, params: dict[str, Any] | None = None) -> dict:
 
 def _post(path: str, payload: dict[str, Any]) -> dict:
     try:
-        response = _client.post(f"{API_URL}{path}", json=payload)
+        response = _client.post(f"{API_URL}{path}", json=payload,
+                                headers=_headers())
     except httpx.HTTPError as exc:
         raise ToolError(f"DROMAS API unreachable at {API_URL}: {exc}") from exc
     return _decode(response)

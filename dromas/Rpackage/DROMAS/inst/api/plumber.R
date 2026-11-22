@@ -89,6 +89,25 @@ ctrdb <- if (nzchar(.ctrdb_path) && file.exists(.ctrdb_path)) {
 pr <- plumber::pr()
 pr <- plumber::pr_set_serializer(pr, .serializer())
 
+# Shared-secret auth. Enabled only when DROMAS_API_KEY is set; loopback
+# requests are always allowed so the local MCP mode and health checks keep
+# working without configuration. A reverse proxy on the same host can
+# forward or inject the Authorization header for the web page.
+.api_key <- Sys.getenv("DROMAS_API_KEY", unset = "")
+if (nzchar(.api_key)) {
+  `%||%` <- function(a, b) if (is.null(a)) b else a
+  pr <- plumber::pr_filter(pr, "auth", function(req, res) {
+    remote <- req$HTTP_HOST %||% ""
+    host_only <- sub(":[0-9]+$", "", remote)
+    loopback <- tolower(host_only) %in% c("localhost", "127.0.0.1", "[::1]")
+    if (loopback) return(forward())
+    auth <- req$HTTP_AUTHORIZATION %||% ""
+    if (identical(auth, paste("Bearer", .api_key))) return(forward())
+    res$status <- 401L
+    list(error = "401 unauthorized")
+  })
+}
+
 pr <- plumber::pr_get(pr, "/api/health", function(res) {
   .handle(res, dromas_api_health(con, .db_path))
 })
