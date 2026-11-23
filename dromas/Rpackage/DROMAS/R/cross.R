@@ -7,17 +7,403 @@
 # a `skipped` table instead of aborting the run.
 #
 # The work is split in two so the advanced batch screen can share it:
-#   .dromas_cross_setup()  loads what does not depend on the feature (drug
-#                          vectors, omics matrices, the sample matching of
-#                          every combination) once;
+#   .dromas_cross_setup()  loads what does not depend on the screened items
+#                          (the anchor vector, the screen matrix, the sample
+#                          matching of every combination) once;
 #   .dromas_cross_stats()  computes the per-combination Spearman statistics
-#                          for one or many features with one vectorised cor()
-#                          per combination.
-# One feature therefore costs the same whether it reaches the statistics
+#                          for one or many rows with one vectorised cor() per
+#                          combination.
+# One association therefore costs the same whether it reaches the statistics
 # through analyzeDrugOmicCross() or through the batch screen, and a screen
 # over 18k features costs one cor() per combination, not one query per
 # feature.
+#
+# Roles, not sides: each combination pairs an *anchor* vector (the fixed drug
+# or feature) with a *screen* matrix (whose rows are what is being
+# screened). For a feature screen the anchor is a drug vector and the screen
+# is an omics matrix; for a drug screen it is the other way round. The
+# combinations keep their `drug_project` / `omic_project` labels either way.
 
+#' Per-project sample annotation used for tumor-type filtering
+#' @noRd
+.dromas_project_anno <- function(con, project) {
+  DBI::dbGetQuery(
+    con,
+    paste0("SELECT SampleID, HarmonizedIdentifier, TumorType ",
+           "FROM sample_anno WHERE ProjectID = ?"),
+    params = list(project)
+  )
+}
+
+#' Keep only samples whose annotated tumor type is requested
+#' @noRd
+.dromas_filter_tumor_type <- function(con, project, samples, tumor_type) {
+  if (is.null(tumor_type) || length(tumor_type) == 0L ||
+      identical(tumor_type, "all")) {
+    return(samples)
+  }
+  anno <- .dromas_project_anno(con, project)
+  .dromas_tumor_samples(anno, samples, tumor_type)
+}
+
+.dromas_tumor_samples <- function(anno, samples, tumor_type) {
+  harmonized <- anno$HarmonizedIdentifier[match(samples, anno$SampleID)]
+  harmonized[is.na(harmonized)] <- samples[is.na(harmonized)]
+
+  keep <- anno$TumorType %in% tumor_type
+  keep_ids <- unique(c(
+    anno$HarmonizedIdentifier[keep],
+    anno$SampleID[keep]
+  ))
+  keep_ids <- keep_ids[!is.na(keep_ids) & nzchar(keep_ids)]
+  samples[harmonized %in% keep_ids]
+}
+
+.dromas_filter_pair_samples <- function(con, project, matched, tumor_type) {
+  keep <- .dromas_filter_tumor_type(con, project, matched$b, tumor_type)
+  matched[matched$b %in% keep, , drop = FALSE]
+}
+
+.dromas_pair_values <- function(expr, drug_all, matched) {
+  x <- stats::setNames(as.numeric(expr[1, matched$a]), matched$a)
+  y <- drug_all[matched$b]
+  keep <- is.finite(x) & is.finite(y)
+  censor <- attr(drug_all, "censor")
+  list(expression = x[keep], drug = y[keep], samples = matched$a[keep],
+       censor = censor[matched$b[keep]])
+}
+
+.dromas_pair_varies <- function(values) {
+  length(unique(values$expression)) > 1L && length(unique(values$drug)) > 1L
+}
+
+.dromas_pair_result <- function(values, project, dataset_type, omics,
+                                 metric, zscore) {
+  x <- values$expression
+  y <- values$drug
+  if (isTRUE(zscore)) {
+    s <- stats::sd(x)
+    x <- if (is.finite(s) && s > 0) (x - mean(x)) / s else rep(0, length(x))
+  }
+  test <- suppressWarnings(stats::cor.test(x, y, method = "spearman"))
+  list(project = project, dataset_type = dataset_type, table = omics$table,
+       omics_project = omics$project, effect = unname(test$estimate),
+       p_value = test$p.value, n_samples = length(x), expression = x, drug = y,
+       samples = values$samples, censor = values$censor, drug_metric = metric)
+}
+
+#' Analyse one drug x feature pair in one project
+#' @noRd
+.dromas_pair_one <- function(con, project, feature, drug, feature_type,
+                             metric, zscore, min_samples, censor_filter,
+                             tumor_type, omic_project = NULL) {
+  drug_table <- dromas_resolve_table(con, project, type = "drug",
+                                     metric = metric)
+  drug_all <- dromas_load_drug(con, project, drug, metric = metric,
+                               censor_filter = censor_filter)
+
+  omics <- if (is.null(omic_project)) {
+    dromas_resolve_omics_table(
+      con, project, feature_type, samples = names(drug_all)
+    )
+  } else {
+    list(
+      table = dromas_matrix_table(con, omic_project, feature_type),
+      project = omic_project
+    )
+  }
+  matched <- dromas_match_samples(con, omics$table, drug_table)
+  if (nrow(matched) < min_samples) {
+    stop("Only ", nrow(matched), " matched samples for ", project,
+         " / ", feature_type, " / ", drug,
+         " (min_samples = ", min_samples, ")", call. = FALSE)
+  }
+  matched <- .dromas_filter_pair_samples(con, project, matched, tumor_type)
+  if (nrow(matched) < min_samples) {
+    stop("Only ", nrow(matched), " matched samples after tumor filtering",
+         " (min_samples = ", min_samples, ")", call. = FALSE)
+  }
+
+  expr <- dromas_load_matrix(con, omics$table, features = feature, samples = matched$a)
+  values <- .dromas_pair_values(expr, drug_all, matched)
+  n <- length(values$samples)
+  if (n < min_samples) {
+    stop("Only ", n, " complete pairs for ", project, " / ", feature,
+         " / ", drug, " (min_samples = ", min_samples, ")", call. = FALSE)
+  }
+
+  project_info <- dromas_project_info(con, project)
+  .dromas_pair_result(values, project, project_info$dataset_type[[1]],
+                      omics, metric, zscore)
+}
+
+#' Load one anchor vector per project
+#'
+#' `features` names the rows to keep on the screen side; `NULL` loads every
+#' row. A single-id cross run reads one row, a batch screen reads its
+#' feature subset once and tests every row out of memory.
+#' @noRd
+.dromas_cross_sources <- function(con, projects, kind = c("drug_vector",
+                                                          "drug_matrix",
+                                                          "omic_vector",
+                                                          "omic_matrix"),
+                                  anchor, feature_type, metric,
+                                  censor_filter = "all", features = NULL) {
+  kind <- match.arg(kind)
+  stats::setNames(lapply(projects, function(project) {
+    tryCatch({
+      if (kind == "drug_vector") {
+        table <- dromas_resolve_table(con, project, metric = metric)
+        list(project = project, table = table,
+             columns = .dromas_sample_columns(con, table),
+             dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
+             values = dromas_load_drug(con, project, anchor, metric = metric,
+                                       censor_filter = censor_filter))
+      } else if (kind == "drug_matrix") {
+        table <- dromas_resolve_table(con, project, metric = metric)
+        list(project = project, table = table,
+             columns = .dromas_sample_columns(con, table),
+             dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
+             values = dromas_load_matrix(con, table, features = features))
+      } else if (kind == "omic_vector") {
+        table <- dromas_matrix_table(con, project, feature_type)
+        m <- dromas_load_matrix(con, table, features = anchor)
+        if (nrow(m) == 0L) stop("Feature not found: ", anchor, call. = FALSE)
+        list(project = project, table = table,
+             columns = .dromas_sample_columns(con, table),
+             dataset_type = NULL,
+             values = stats::setNames(as.numeric(m[1, ]), colnames(m)))
+      } else {
+        table <- dromas_matrix_table(con, project, feature_type)
+        list(project = project, table = table,
+             columns = .dromas_sample_columns(con, table),
+             dataset_type = NULL,
+             values = dromas_load_matrix(con, table, features = features))
+      }
+    }, error = identity)
+  }), projects)
+}
+
+#' Resolve the sample matching of every drug x omics combination
+#'
+#' Nothing here depends on the screened rows, so a batch screen pays it
+#' once. A combination that cannot be analysed keeps `problem` and drops its
+#' matched columns. The tumor filter always applies to the drug side's
+#' samples, whichever role the drug side has.
+#' @noRd
+.dromas_cross_matched <- function(con, direction, drug_projects,
+                                  omic_projects, anchor_sources,
+                                  screen_sources, tumor_type, min_samples) {
+  aliases <- dromas_sample_aliases(con)
+  combos <- expand.grid(
+    drug_project = drug_projects,
+    omic_project = omic_projects,
+    stringsAsFactors = FALSE
+  )
+  lapply(seq_len(nrow(combos)), function(i) {
+    dp <- combos$drug_project[[i]]
+    op <- combos$omic_project[[i]]
+    key <- paste(dp, op, sep = " \u00d7 ")
+    if (identical(direction, "features")) {
+      anchor_project <- dp
+      screen_project <- op
+    } else {
+      anchor_project <- op
+      screen_project <- dp
+    }
+    anchor <- anchor_sources[[anchor_project]]
+    screen <- screen_sources[[screen_project]]
+    drug_source <- if (identical(direction, "features")) anchor else screen
+    problem <- NULL
+    n_matched <- NA_integer_
+    matched <- NULL
+    if (inherits(anchor, "error")) {
+      problem <- conditionMessage(anchor)
+    } else if (inherits(screen, "error")) {
+      problem <- conditionMessage(screen)
+    } else {
+      matched <- .dromas_match_sample_columns(
+        colnames(screen$values), anchor$columns, aliases
+      )
+      # the tumor filter reads the drug project's annotation, so it always
+      # applies to the drug side's sample names
+      if (identical(direction, "features")) {
+        matched <- .dromas_filter_pair_samples(con, dp, matched, tumor_type)
+      } else {
+        keep <- .dromas_filter_tumor_type(con, dp, matched$a, tumor_type)
+        matched <- matched[matched$a %in% keep, , drop = FALSE]
+      }
+      n_matched <- nrow(matched)
+      if (n_matched < min_samples) {
+        problem <- paste0("Only ", n_matched, " matched samples")
+        matched <- NULL
+      }
+    }
+    list(key = key, drug_project = dp, omic_project = op,
+         anchor_project = anchor_project, screen_project = screen_project,
+         dataset_type = if (inherits(drug_source, "error")) NULL else
+           drug_source$dataset_type,
+         table = if (inherits(screen, "error")) NULL else screen$table,
+         n_matched = n_matched,
+         a = if (is.null(matched)) NULL else matched$a,
+         b = if (is.null(matched)) NULL else matched$b,
+         problem = problem)
+  })
+}
+
+#' Everything a cross run needs before any row is tested
+#'
+#' @param direction `"features"` (fix a drug, screen omics features) or
+#'   `"drugs"` (fix a feature, screen drugs).
+#' @param anchor The fixed drug name or feature id.
+#' @param features Screen rows to keep per screen project: `NULL` loads
+#'   every row, a character vector is used for every screen project, and a
+#'   named list gives each project its own rows.
+#' @return A list with the anchor and screen sources, the resolved
+#'   combinations and the run's settings.
+#' @noRd
+.dromas_cross_setup <- function(con, direction = c("features", "drugs"),
+                                drug_projects, omic_projects, anchor,
+                                feature_type = "mRNA", metric = "auc",
+                                censor_filter = "all", tumor_type = "all",
+                                min_samples = 3L, features = NULL) {
+  direction <- match.arg(direction)
+  if (identical(direction, "features")) {
+    anchor_sources <- .dromas_cross_sources(
+      con, drug_projects, "drug_vector", anchor, feature_type, metric,
+      censor_filter
+    )
+    screen_sources <- .dromas_cross_sources(
+      con, omic_projects, "omic_matrix", anchor, feature_type, metric,
+      features = features
+    )
+  } else {
+    anchor_sources <- .dromas_cross_sources(
+      con, omic_projects, "omic_vector", anchor, feature_type, metric
+    )
+    screen_sources <- .dromas_cross_sources(
+      con, drug_projects, "drug_matrix", anchor, feature_type, metric,
+      censor_filter, features = features
+    )
+  }
+  list(direction = direction, anchor = anchor, metric = metric,
+       anchor_sources = anchor_sources, screen_sources = screen_sources,
+       combos = .dromas_cross_matched(
+         con, direction, drug_projects, omic_projects, anchor_sources,
+         screen_sources, tumor_type, min_samples
+       ),
+       min_samples = min_samples)
+}
+
+#' Complete pairs per screen row for one combination
+#'
+#' Restricts the combination's screen sub-matrix and anchor vector to the
+#' samples with a finite anchor value, then counts, per row, the samples
+#' that also have a finite screen value. Non-finite screen values are set to
+#' NA so `cor(use = "pairwise.complete.obs")` skips exactly those pairs.
+#' @return A list with `sub` (rows x samples, NA where missing),
+#'   `anchor_values` and `n` (complete pairs per row).
+#' @noRd
+.dromas_combo_pairs <- function(setup, combo) {
+  anchor <- setup$anchor_sources[[combo$anchor_project]]$values
+  screen <- setup$screen_sources[[combo$screen_project]]$values
+  anchor_values <- anchor[combo$b]
+  sub <- screen[, combo$a, drop = FALSE]
+  keep <- is.finite(anchor_values)
+  sub <- sub[, keep, drop = FALSE]
+  anchor_values <- anchor_values[keep]
+  sub[!is.finite(sub)] <- NA
+  list(sub = sub, anchor_values = anchor_values, n = rowSums(!is.na(sub)))
+}
+
+#' Spearman statistics of every loaded row against the anchor
+#'
+#' One `cor()` call per combination computes the whole row axis at once,
+#' the vectorised route batchFindSignificantFeatures() takes. The p-value
+#' reproduces cor.test()'s own branch (exact for tie-free ranks, t
+#' approximation otherwise) via [.dromas_spearman_p()]. A row is dropped
+#' from a combination when it has fewer than `min_samples` complete pairs,
+#' is constant there (no correlation), or when the anchor itself is constant
+#' across the kept samples.
+#'
+#' @param setup A setup from [.dromas_cross_setup()].
+#' @param combos The combinations to test; defaults to every combination of
+#'   the setup that could be matched.
+#' @return A data.frame with one row per testable (combination, screen row):
+#'   `study`, `drug_project`, `omics_project`, `dataset_type`, `feature_id`,
+#'   `effect`, `p`, `n`.
+#' @noRd
+.dromas_cross_stats <- function(setup, combos = NULL) {
+  if (is.null(combos)) combos <- setup$combos
+  rows <- Filter(Negate(is.null), lapply(combos, .dromas_cross_combo_stats, setup))
+  if (length(rows)) {
+    do.call(rbind, rows)
+  } else {
+    data.frame(
+      study = character(0), drug_project = character(0),
+      omics_project = character(0), dataset_type = character(0),
+      feature_id = character(0), effect = numeric(0), p = numeric(0),
+      n = integer(0), stringsAsFactors = FALSE
+    )
+  }
+}
+
+#' Spearman statistics of every row in one combination
+#'
+#' Returns `NULL` when the combination has a `problem`, or when nothing in
+#' it can be tested (a constant anchor, or no row with enough complete
+#' pairs or a varying vector).
+#' @noRd
+.dromas_cross_combo_stats <- function(setup, combo) {
+  if (!is.null(combo$problem)) return(NULL)
+  pairs <- .dromas_combo_pairs(setup, combo)
+  # the anchor must vary; the pair workflow skips a constant one
+  if (length(unique(pairs$anchor_values)) < 2L) return(NULL)
+  ok <- pairs$n >= setup$min_samples & pairs$n > 2
+  if (!any(ok)) return(NULL)
+  sub <- pairs$sub[ok, , drop = FALSE]
+  n <- pairs$n[ok]
+  rho <- suppressWarnings(stats::cor(
+    t(sub), pairs$anchor_values, method = "spearman",
+    use = "pairwise.complete.obs"
+  ))
+  rho <- as.numeric(rho)
+  # rho is NA for a constant row; the pair workflow rejects a constant
+  # vector, so drop the NA rows here too
+  ok <- is.finite(rho)
+  if (!any(ok)) return(NULL)
+  sub <- sub[ok, , drop = FALSE]
+  n <- n[ok]
+  rho <- rho[ok]
+  data.frame(
+    study = combo$key,
+    drug_project = combo$drug_project,
+    omics_project = combo$omic_project,
+    dataset_type = combo$dataset_type,
+    feature_id = rownames(sub),
+    effect = rho,
+    p = .dromas_spearman_p(rho, n, .dromas_any_ties(sub, pairs$anchor_values)),
+    n = as.integer(n),
+    stringsAsFactors = FALSE
+  )
+}
+
+#' The single-row statistics of one combination, as a one-row list
+#' @noRd
+.dromas_cross_one <- function(setup, combo) {
+  stat <- .dromas_cross_combo_stats(setup, combo)
+  if (is.null(stat) || !nrow(stat)) return(NULL)
+  lapply(stat[1, ], function(column) column[[1]])
+}
+
+#' Empty skipped-combinations table
+#' @noRd
+.dromas_skipped_frame <- function() {
+  data.frame(
+    drug_project = character(0), omic_project = character(0),
+    n_matched = integer(0), reason = character(0), stringsAsFactors = FALSE
+  )
+}
 
 #' Analyse every drug-dataset x omic-dataset combination
 #'
@@ -58,8 +444,9 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
   }
 
   setup <- .dromas_cross_setup(
-    con, drug_projects, omic_projects, drug, feature_type, metric,
-    censor_filter, tumor_type, min_samples, features = feature
+    con, "features", drug_projects, omic_projects, drug,
+    feature_type, metric, censor_filter, tumor_type, min_samples,
+    features = feature
   )
 
   rows <- list()
@@ -83,10 +470,10 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     # The per-combination values behind the scatter panel. The pair workflow
     # z-scores the expression before it draws; Spearman is rank-based, so the
     # z-score moves the plotted axis but not rho.
-    omics <- setup$omic_sources[[combo$omic_project]]
-    response <- setup$drug_sources[[combo$drug_project]]
     values <- .dromas_pair_values(
-      omics$values, response$values, data.frame(a = combo$a, b = combo$b)
+      setup$screen_sources[[combo$screen_project]]$values,
+      setup$anchor_sources[[combo$anchor_project]]$values,
+      data.frame(a = combo$a, b = combo$b)
     )
     if (isTRUE(zscore)) {
       s <- stats::sd(values$expression)
@@ -127,240 +514,6 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     skipped = skipped,
     plots = NULL
   )
-}
-
-#' Empty skipped-combinations table
-#' @noRd
-.dromas_skipped_frame <- function() {
-  data.frame(
-    drug_project = character(0), omic_project = character(0),
-    n_matched = integer(0), reason = character(0), stringsAsFactors = FALSE
-  )
-}
-
-#' Load the drug vector of every response dataset
-#' @noRd
-.dromas_cross_drug_sources <- function(con, drug_projects, drug, metric,
-                                       censor_filter) {
-  stats::setNames(lapply(drug_projects, function(project) {
-    tryCatch({
-      table <- dromas_resolve_table(con, project, metric = metric)
-      list(columns = .dromas_sample_columns(con, table),
-           dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
-           values = dromas_load_drug(con, project, drug, metric = metric,
-                                     censor_filter = censor_filter))
-    }, error = identity)
-  }), drug_projects)
-}
-
-#' Load the omics matrix of every omics dataset
-#'
-#' @param features Feature ids to keep; `NULL` loads every row. A single-id
-#'   cross run reads one row, a batch screen passes `NULL` once and slices
-#'   every feature out of memory.
-#' @noRd
-.dromas_cross_omic_sources <- function(con, omic_projects, feature_type,
-                                       features = NULL) {
-  stats::setNames(lapply(omic_projects, function(project) {
-    tryCatch({
-      table <- dromas_matrix_table(con, project, feature_type)
-      list(project = project, table = table,
-           values = dromas_load_matrix(con, table, features = features))
-    }, error = identity)
-  }), omic_projects)
-}
-
-#' Resolve the sample matching of every drug x omics combination
-#'
-#' Nothing here depends on the feature, so a batch screen pays it once. A
-#' combination that cannot be analysed keeps `problem` and drops its
-#' matched columns.
-#' @noRd
-.dromas_cross_matched <- function(con, drug_sources, omic_sources,
-                                  tumor_type, min_samples) {
-  aliases <- dromas_sample_aliases(con)
-  combos <- expand.grid(
-    drug_project = names(drug_sources),
-    omic_project = names(omic_sources),
-    stringsAsFactors = FALSE
-  )
-  lapply(seq_len(nrow(combos)), function(i) {
-    dp <- combos$drug_project[[i]]
-    op <- combos$omic_project[[i]]
-    key <- paste(dp, op, sep = " \u00d7 ")
-    response <- drug_sources[[dp]]
-    omics <- omic_sources[[op]]
-    problem <- NULL
-    n_matched <- NA_integer_
-    matched <- NULL
-    if (inherits(response, "error")) {
-      problem <- conditionMessage(response)
-    } else if (inherits(omics, "error")) {
-      problem <- conditionMessage(omics)
-    } else {
-      matched <- .dromas_match_sample_columns(
-        colnames(omics$values), response$columns, aliases
-      )
-      matched <- .dromas_filter_pair_samples(con, dp, matched, tumor_type)
-      n_matched <- nrow(matched)
-      if (n_matched < min_samples) {
-        problem <- paste0("Only ", n_matched, " matched samples")
-        matched <- NULL
-      }
-    }
-    list(key = key, drug_project = dp, omic_project = op,
-         dataset_type = if (inherits(response, "error")) NULL else response$dataset_type,
-         table = if (inherits(omics, "error")) NULL else omics$table,
-         n_matched = n_matched,
-         a = if (is.null(matched)) NULL else matched$a,
-         b = if (is.null(matched)) NULL else matched$b,
-         problem = problem)
-  })
-}
-
-#' Everything a cross run needs before any feature is tested
-#'
-#' @param features Feature ids to load from the omics matrices; `NULL`
-#'   loads every row (the batch screen), a single id loads one row (the
-#'   pair workflow).
-#' @return A list with the drug and omics sources, the resolved combinations
-#'   and the run's settings.
-#' @noRd
-.dromas_cross_setup <- function(con, drug_projects, omic_projects, drug,
-                                feature_type, metric, censor_filter,
-                                tumor_type, min_samples, features = NULL) {
-  drug_sources <- .dromas_cross_drug_sources(
-    con, drug_projects, drug, metric, censor_filter
-  )
-  omic_sources <- .dromas_cross_omic_sources(
-    con, omic_projects, feature_type, features
-  )
-  list(drug = drug, metric = metric, drug_sources = drug_sources,
-       omic_sources = omic_sources,
-       combos = .dromas_cross_matched(con, drug_sources, omic_sources,
-                                      tumor_type, min_samples),
-       min_samples = min_samples)
-}
-
-#' Complete pairs per feature for one combination
-#'
-#' Restricts the combination's omics sub-matrix and drug vector to the
-#' samples with a finite drug value, then counts, per feature, the rows that
-#' also have a finite omics value. Non-finite omics values are set to NA so
-#' `cor(use = "pairwise.complete.obs")` skips exactly those pairs.
-#' @return A list with `sub` (features x samples, NA where missing),
-#'   `drug_values` and `n` (complete pairs per feature).
-#' @noRd
-.dromas_combo_pairs <- function(setup, combo) {
-  response <- setup$drug_sources[[combo$drug_project]]
-  omics <- setup$omic_sources[[combo$omic_project]]
-  drug_values <- response$values[combo$b]
-  sub <- omics$values[, combo$a, drop = FALSE]
-  keep <- is.finite(drug_values)
-  sub <- sub[, keep, drop = FALSE]
-  drug_values <- drug_values[keep]
-  sub[!is.finite(sub)] <- NA
-  list(sub = sub, drug_values = drug_values, n = rowSums(!is.na(sub)))
-}
-
-#' Spearman statistics of every loaded feature against the anchor
-#'
-#' One `cor()` call per combination computes the whole feature axis at once,
-#' the vectorised route batchFindSignificantFeatures() takes; the p-value is
-#' the t approximation on n - 2 degrees of freedom, which is what
-#' `cor.test(method = "spearman")` reports. A feature is dropped from a
-#' combination when it has fewer than `min_samples` complete pairs, a
-#' constant vector there (no correlation), or when the drug vector itself
-#' is constant across the kept samples.
-#'
-#' @param setup A setup from [.dromas_cross_setup()].
-#' @param combos The combinations to test; defaults to every combination of
-#'   the setup that could be matched.
-#' @return A data.frame with one row per testable (combination, feature):
-#'   `study`, `drug_project`, `omics_project`, `dataset_type`, `feature_id`,
-#'   `effect`, `p`, `n`.
-#' @noRd
-.dromas_cross_stats <- function(setup, combos = NULL) {
-  if (is.null(combos)) combos <- setup$combos
-  rows <- Filter(Negate(is.null), lapply(combos, .dromas_cross_combo_stats, setup))
-  if (length(rows)) {
-    do.call(rbind, rows)
-  } else {
-    data.frame(
-      study = character(0), drug_project = character(0),
-      omics_project = character(0), dataset_type = character(0),
-      feature_id = character(0), effect = numeric(0), p = numeric(0),
-      n = integer(0), stringsAsFactors = FALSE
-    )
-  }
-}
-
-#' Whether any tested vector has tied ranks
-#'
-#' cor.test() falls back to the t approximation as soon as either vector has
-#' ties, per test. Here the drug vector is shared but is paired with a
-#' different sample subset per feature (missing omics values), so both sides
-#' are checked per feature, on that feature's complete pairs: ties in the
-#' expression values, or ties in the drug values among the paired samples.
-#' @param sub Features x samples, NA where missing.
-#' @param drug_values The drug vector, one value per column of `sub`, all
-#'   finite.
-#' @return A logical vector, one per row of `sub`.
-#' @noRd
-.dromas_any_ties <- function(sub, drug_values) {
-  vapply(seq_len(nrow(sub)), function(i) {
-    present <- !is.na(sub[i, ])
-    anyDuplicated(sub[i, present]) > 0L ||
-      anyDuplicated(drug_values[present]) > 0L
-  }, logical(1))
-}
-
-#' Spearman statistics of every feature in one combination
-#'
-#' Returns `NULL` when the combination has a `problem`, or when nothing in
-#' it can be tested (a constant drug vector, or no feature with enough
-#' complete pairs or a varying vector).
-#' @noRd
-.dromas_cross_combo_stats <- function(setup, combo) {
-  if (!is.null(combo$problem)) return(NULL)
-  pairs <- .dromas_combo_pairs(setup, combo)
-  # the drug vector must vary; the pair workflow skips a constant one
-  if (length(unique(pairs$drug_values)) < 2L) return(NULL)
-  ok <- pairs$n >= setup$min_samples & pairs$n > 2
-  if (!any(ok)) return(NULL)
-  sub <- pairs$sub[ok, , drop = FALSE]
-  n <- pairs$n[ok]
-  rho <- suppressWarnings(stats::cor(
-    t(sub), pairs$drug_values, method = "spearman",
-    use = "pairwise.complete.obs"
-  ))
-  rho <- as.numeric(rho)
-  # rho is NA for a constant feature; the pair workflow rejects a constant
-  # vector, so drop the NA rows here too
-  ok <- is.finite(rho)
-  if (!any(ok)) return(NULL)
-  sub <- sub[ok, , drop = FALSE]
-  n <- n[ok]
-  rho <- rho[ok]
-  data.frame(
-    study = combo$key,
-    drug_project = combo$drug_project,
-    omics_project = combo$omic_project,
-    dataset_type = combo$dataset_type,
-    feature_id = rownames(sub),
-    effect = rho,
-    p = .dromas_spearman_p(rho, n, .dromas_any_ties(sub, pairs$drug_values)),
-    n = as.integer(n),
-    stringsAsFactors = FALSE
-  )
-}
-
-#' The single-feature statistics of one combination, as a one-row list
-#' @noRd
-.dromas_cross_one <- function(setup, combo) {
-  stat <- .dromas_cross_combo_stats(setup, combo)
-  if (is.null(stat) || !nrow(stat)) return(NULL)
-  lapply(stat[1, ], function(column) column[[1]])
 }
 
 #' Projects that store the requested drug metric

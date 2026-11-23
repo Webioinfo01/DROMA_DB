@@ -95,9 +95,11 @@ batchScreen <- function(con, direction = c("features", "drugs"),
   rho <- rho[ok]
   n <- n[ok]
   feature_ids <- rownames(screen)[ok]
+  screen <- screen[ok, , drop = FALSE]
 
-  tstat <- rho * sqrt((n - 2) / pmax(1 - rho^2, .Machine$double.eps))
-  p <- 2 * stats::pt(-abs(tstat), df = n - 2)
+  # The same p-value the pair page reports: exact when the paired ranks are
+  # tie-free, the t approximation otherwise (see cor.test()).
+  p <- .dromas_spearman_p(rho, n, .dromas_any_ties(screen, anchor))
   data <- data.frame(
     feature_id = feature_ids,
     effect_size = rho,

@@ -36,3 +36,23 @@
   }
   p
 }
+
+#' Whether any tested vector has tied ranks
+#'
+#' cor.test() falls back to the t approximation as soon as either vector has
+#' ties, per test. A screen pairs one anchor with many feature rows over
+#' different sample subsets (missing values differ per row), so both sides
+#' are checked per row, on that row's complete pairs: ties among the
+#' feature values, or ties in the anchor values among the paired samples.
+#' @param sub Features x samples, NA where missing.
+#' @param anchor_values The anchor vector, one value per column of `sub`,
+#'   all finite.
+#' @return A logical vector, one per row of `sub`.
+#' @noRd
+.dromas_any_ties <- function(sub, anchor_values) {
+  vapply(seq_len(nrow(sub)), function(i) {
+    present <- !is.na(sub[i, ])
+    anyDuplicated(sub[i, present]) > 0L ||
+      anyDuplicated(anchor_values[present]) > 0L
+  }, logical(1))
+}
