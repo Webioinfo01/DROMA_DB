@@ -60,6 +60,53 @@ test_that("plotMetaVolcano() colours by direction and labels both tails", {
   }, logical(1))
   tiny_sig <- tiny$data[tiny$data$group != "NS", ]
   expect_lte(nrow(tiny$layers[[which(tiny_repel)]]$data), nrow(tiny_sig))
+
+  # annotated points wear a hollow ring; the ring sits on the labelled rows
+  ring <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && !is.null(l$data) &&
+      identical(l$aes_params$shape, 21)
+  }, p$layers)
+  expect_length(ring, 1L)
+  expect_identical(ring[[1]]$data$feature_id, labelled$feature_id)
+  expect_true(is.na(ring[[1]]$aes_params$fill))
+  expect_gt(ring[[1]]$aes_params$stroke, 0)
+})
+
+test_that("a single significant point is labelled once, not twice", {
+  # Both tails of the label selection pick the same row when only one point
+  # passes the thresholds; the old rbind drew two labels for it.
+  screen <- data.frame(
+    feature_id = c("AAAS", "A2M", "A2ML1", "B2M"),
+    effect_size = c(-0.4, 0.1, 0.05, 0.02),
+    p_value = c(0.001, 0.4, 0.6, 0.8),
+    stringsAsFactors = FALSE
+  )
+  p <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.2)
+  repel <- vapply(p$layers, function(l) inherits(l$geom, "GeomTextRepel"),
+                  logical(1))
+  labelled <- p$layers[[which(repel)]]$data
+  expect_equal(nrow(labelled), 1L)
+  expect_identical(labelled$feature_id, "AAAS")
+})
+
+test_that("createForestPlot() writes the pooled estimate at the bottom", {
+  stats <- data.frame(
+    study = c("A x B", "C x D", "E x F"),
+    effect = c(0.30, 0.45, 0.20),
+    p = c(0.01, 0.02, 0.20),
+    n = c(100L, 80L, 60L),
+    stringsAsFactors = FALSE
+  )
+  p <- createForestPlot(stats)
+  expect_match(p$labels$caption, "^Pooled Spearman rho = ")
+  expect_match(p$labels$caption, "95% CI")
+  expect_match(p$labels$caption, "; p ")
+  expect_false(grepl("pooled effect", p$labels$subtitle))
+
+  # one dataset: no CI to quote, but the pooled number is still printed
+  single <- createForestPlot(stats[1, , drop = FALSE])
+  expect_match(single$labels$caption, "Pooled Spearman rho")
+  expect_false(grepl("95% CI", single$labels$caption))
 })
 
 test_that("plotClinicalDrugResponseRoc() and plotGroupComparison() work", {

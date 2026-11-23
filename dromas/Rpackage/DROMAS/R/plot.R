@@ -31,6 +31,8 @@ NULL
       panel = "transparent",
       text = "#F0F8F1",
       muted = "#C2D9CB",
+      # Ring around annotated volcano points; stays visible on the plate.
+      ring = "#F0F8F1",
       grid = "#3C5A4E",
       point = "#9BC9B8",
       accent = "#F0F8F1",
@@ -49,6 +51,7 @@ NULL
       panel = "white",
       text = "grey20",
       muted = "grey30",
+      ring = "grey10",
       grid = "grey92",
       point = "#2C6E9B",
       accent = "#B23A48",
@@ -87,11 +90,15 @@ NULL
         axis.ticks = ggplot2::element_line(colour = pal$muted),
         plot.title = ggplot2::element_text(face = "bold", size = 14,
                                            colour = pal$text),
-        plot.subtitle = ggplot2::element_text(size = 10.5, colour = pal$muted)
+        plot.subtitle = ggplot2::element_text(size = 10.5, colour = pal$muted),
+        plot.caption = ggplot2::element_text(size = 9, colour = pal$muted,
+                                             hjust = 0)
       )
     if (compact) {
       theme <- theme + ggplot2::theme(
         plot.subtitle = ggplot2::element_text(size = 8.5, colour = pal$muted),
+        plot.caption = ggplot2::element_text(size = 7.5, colour = pal$muted,
+                                             hjust = 0),
         axis.title = ggplot2::element_text(size = 9),
         plot.margin = ggplot2::margin(4, 6, 4, 6)
       )
@@ -102,11 +109,15 @@ NULL
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
       plot.title = ggplot2::element_text(face = "bold", size = 12),
-      plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30")
+      plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30"),
+      plot.caption = ggplot2::element_text(size = 8.5, colour = "grey30",
+                                           hjust = 0)
     )
   if (compact) {
     theme <- theme + ggplot2::theme(
       plot.subtitle = ggplot2::element_text(size = 7.5, colour = "grey30"),
+      plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30",
+                                           hjust = 0),
       axis.title = ggplot2::element_text(size = 8),
       plot.margin = ggplot2::margin(4, 6, 4, 6)
     )
@@ -543,8 +554,7 @@ createForestPlot <- function(x, meta = NULL,
       )
   }
 
-  subtitle <- sprintf("%d dataset(s); pooled effect = %.3f (p = %.3g)",
-                      nrow(df), meta$effect_size, meta$p_value)
+  subtitle <- sprintf("%d dataset(s)", nrow(df))
   if (!is.null(meta) && is.finite(meta$i2)) {
     subtitle <- paste0(subtitle,
                        sprintf("\nI2 = %.0f%%, tau2 = %.4g",
@@ -556,9 +566,29 @@ createForestPlot <- function(x, meta = NULL,
                                meta$pi_lower, meta$pi_upper))
   }
 
+  # The pooled estimate belongs at the figure's foot, where every reader
+  # looks for the headline number; the subtitle keeps the study count and
+  # heterogeneity, which describe the combination rather than the answer.
+  caption <- NULL
+  if (!is.null(meta) && is.finite(meta$effect_size)) {
+    ci <- if (is.finite(meta$ci_lower) && is.finite(meta$ci_upper)) {
+      sprintf(" (95%% CI %.3f to %.3f)", meta$ci_lower, meta$ci_upper)
+    } else {
+      ""
+    }
+    p_text <- if (is.finite(meta$p_value)) {
+      format.pval(meta$p_value, digits = 2, eps = 0.001)
+    } else {
+      "NA"
+    }
+    if (!startsWith(p_text, "<")) p_text <- paste0("= ", p_text)
+    caption <- sprintf("Pooled %s = %.3f%s; p %s", effect_label,
+                       meta$effect_size, ci, p_text)
+  }
+
   p +
     ggplot2::labs(x = effect_label, y = NULL, title = title,
-                  subtitle = subtitle) +
+                  subtitle = subtitle, caption = caption) +
     .dromas_theme(surface = surface)
 }
 
@@ -609,8 +639,14 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   labelled <- if (nrow(sig) == 0L) {
     sig
   } else {
-    rbind(utils::head(sig[order(sig$effect_size), , drop = FALSE], label_top),
-          utils::head(sig[order(-sig$effect_size), , drop = FALSE], label_top))
+    tails <- rbind(
+      utils::head(sig[order(sig$effect_size), , drop = FALSE], label_top),
+      utils::head(sig[order(-sig$effect_size), , drop = FALSE], label_top)
+    )
+    # With fewer significant points than 2 * label_top both tails pick the
+    # same rows and the label is drawn twice (once with a leader, once
+    # without); one row per feature.
+    tails[!duplicated(tails$feature_id), , drop = FALSE]
   }
 
   effect_note <- if (effect_threshold > 0) {
@@ -632,6 +668,15 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
     ggplot2::geom_hline(yintercept = -log10(p_threshold),
                         linetype = "dashed", colour = pal$muted,
                         linewidth = 0.4) +
+    # A hollow ring around each labelled point: it separates the annotated
+    # hits from the unlabelled cloud without changing the fill that encodes
+    # direction.
+    ggplot2::geom_point(
+      data = labelled,
+      ggplot2::aes(x = .data$effect_size, y = .data$log_p),
+      shape = 21, fill = NA, colour = pal$ring, stroke = 0.7, size = 3.6,
+      show.legend = FALSE
+    ) +
     ggrepel::geom_text_repel(
       data = labelled,
       ggplot2::aes(label = .data$feature_id),
