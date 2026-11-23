@@ -76,6 +76,12 @@ ctrdb <- if (nzchar(.ctrdb_path) && file.exists(.ctrdb_path)) {
 # JSON with scalars unboxed and full numeric precision (p-values matter)
 .serializer <- function() {
   function(val, req, res, errorHandler) {
+    # The web page is served as raw HTML, not as a JSON string.
+    if (inherits(val, "dromas_html")) {
+      res$setHeader("Content-Type", "text/html; charset=utf-8")
+      res$body <- as.character(val)
+      return(res)
+    }
     tryCatch({
       json <- jsonlite::toJSON(val, auto_unbox = TRUE, null = "null",
                                na = "null", digits = NA)
@@ -89,13 +95,14 @@ ctrdb <- if (nzchar(.ctrdb_path) && file.exists(.ctrdb_path)) {
 pr <- plumber::pr()
 pr <- plumber::pr_set_serializer(pr, .serializer())
 
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
 # Shared-secret auth. Enabled only when DROMAS_API_KEY is set; loopback
 # requests are always allowed so the local MCP mode and health checks keep
 # working without configuration. A reverse proxy on the same host can
 # forward or inject the Authorization header for the web page.
 .api_key <- Sys.getenv("DROMAS_API_KEY", unset = "")
 if (nzchar(.api_key)) {
-  `%||%` <- function(a, b) if (is.null(a)) b else a
   pr <- plumber::pr_filter(pr, "auth", function(req, res) {
     # Loopback is decided by the TCP peer address, never by headers: a
     # remote client can forge "Host: 127.0.0.1" and must not get the
@@ -278,8 +285,44 @@ pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
   })
 })
 
-web_dir <- system.file("web", package = "DROMAS")
+# ---- web assets --------------------------------------------------------
+#
+# The page must never mix an old script with a new page. Two rules make
+# that automatic:
+#
+#   1. index.html is served by this script, not by the static mount, and
+#      every asset reference gets "?v=<content hash>" rewritten at request
+#      time. Editing site.js changes its hash, hence its URL, so the
+#      browser downloads the new file instead of reusing the cached one.
+#      No manual version bump is needed after an edit.
+#   2. The HTML is sent with no-store and the assets with no-cache, so a
+#      reload always revalidates them.
+#
+# DROMAS_WEB_DIR points the static files at a source checkout instead of the
+# installed package, so a local edit of site.js/site.css is live on the next
+# reload without reinstalling the package. Unset (the default, and the only
+# option in the container) serves the installed copy.
+web_dir <- Sys.getenv("DROMAS_WEB_DIR", unset = "")
+if (!nzchar(web_dir) || !dir.exists(web_dir)) {
+  web_dir <- system.file("web", package = "DROMAS")
+}
 if (nzchar(web_dir) && dir.exists(web_dir)) {
+  pr <- plumber::pr_get(pr, "/", function(res) {
+    html <- paste(readLines(file.path(web_dir, "index.html"), warn = FALSE),
+                  collapse = "\n")
+    res$setHeader("Cache-Control", "no-store")
+    structure(dromas_stamp_asset_versions(html, web_dir),
+              class = "dromas_html")
+  })
+  pr <- plumber::pr_filter(pr, "freshness", function(req, res) {
+    path <- tolower(as.character(req$PATH_INFO %||% ""))
+    if (grepl("\\.(css|js|webp|png|svg|woff2?)$", path)) {
+      res$setHeader("Cache-Control", "no-cache")
+    } else {
+      res$setHeader("Cache-Control", "no-store")
+    }
+    forward()
+  })
   pr <- plumber::pr_static(pr, "/", web_dir)
 }
 

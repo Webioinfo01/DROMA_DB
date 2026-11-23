@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 
+import httpx
 from fastmcp import Client
 
 os.environ.setdefault("DROMAS_API_URL", "http://127.0.0.1:8787")
@@ -187,6 +189,15 @@ async def main() -> None:
             },
         )
         assert _count_images(dark) >= 1
+
+        # The web page stamps its assets with content hashes, so a reload
+        # never runs an old script against a new page (see
+        # dromas_stamp_asset_versions).
+        web = httpx.get(f"{os.environ['DROMAS_API_URL'].rstrip('/')}/",
+                        timeout=10).text
+        assets = re.findall(r'(?:src|href)="([^"]+\.(?:js|css))\?v=([^"&]*)"', web)
+        assert len(assets) >= 3, assets
+        assert all(re.fullmatch(r"[0-9a-f]{12}", token) for _, token in assets), assets
     print("MCP smoke test passed: 15 tools, discovery + browse + pair/batch/advanced/clinical with images")
 
 

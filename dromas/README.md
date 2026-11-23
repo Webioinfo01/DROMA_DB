@@ -225,6 +225,23 @@ later, one request at a time, with `could not find function ...`.
 
 Docker: see `deploy/README.md` (`docker compose up -d --build`).
 
+### Seeing a web change immediately
+
+The page is served with per-asset content hashes (`site.js?v=<hash>`) and
+`Cache-Control: no-store`, so a reload always runs against the current
+files — there is no version string to bump by hand after editing a page.
+
+Two levels of "current", depending on what changed:
+
+| Change | What to do |
+|---|---|
+| `site.js`, `site.css`, `index.html` | nothing, if the API was started with `DROMAS_WEB_DIR` pointing at `dromas/Rpackage/DROMAS/inst/web`; otherwise reinstall the package |
+| R package code (`R/*.R`, API endpoints) | `R CMD INSTALL --no-docs dromas/Rpackage/DROMAS`, then restart the API |
+
+`DROMAS_WEB_DIR` serves the static files straight from the source tree, so
+editing a page and reloading is enough. The installed copy is used when the
+variable is unset (the container has no source tree).
+
 ## Drug sensitivity metrics
 
 | metric | table | scale | direction |
