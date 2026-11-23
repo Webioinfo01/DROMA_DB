@@ -30,10 +30,24 @@
 
 - `site.js` 的 batch 结果止步于火山图 + 一张结果表；`top_n` 25（单库）/
   100（Advanced）只是显示上限，排名本身是全量的。
-- Advanced batch 已改为跨数据集池化，一特征一行（`9521fe7`）。
+- Advanced batch 已池化：`batchScreenAdvanced()` 走
+  `dromas_meta_concon_many()`，一特征一行（pooled rho / p / q /
+  n_datasets / n_total / I²），跳过组合进 `skipped`。
+- 四个分析（pair / cross / batch / batch_advanced）都有 `min_samples`
+  （默认 3），web 有输入框、MCP 工具有参数。
+- web 结果表 `pagedDetails(rows, columns, label, pageSize = 10, filename,
+  rowAction)`：自带 CSV 下载；`rowAction` 每行一个动作按钮，Advanced
+  batch 的「Inspect →」（`openAdvancedHitInCross`）已经实现「带上下文
+  跳到另一面板并自动开跑」。图侧同理：`showCrossPlots(…, options.figure)`
+  支持 `dataRequest` / `file` 懒取数与 SVG/CSV 下载（`plot_data: false`
+  默认不随响应携带）。
 - 组学解析接缝：`dromas_resolve_omics_table()` → `dromas_matrix_table()` →
-  `dromas_load_matrix()`。
-- 现有 GMT：`h.all.v2025.1` / `h.all.v2026.1`（各 50 集合，48K）、
+  `dromas_load_matrix()`；feature type 枚举在
+  `.dromas_screenable_feature_types()` / `.dromas_available_feature_types()`
+  （CMP 分支已合并，`196b262`）。
+- 现有 GMT 由 `Input/scripts/make_msigdb_gmt.R` 从 `msigdbr` 生成
+  （官方格式，逐集合核对过：KEGG legacy 186/186、GO BP 7538/7538）：
+  `h.all.v2025.1` / `h.all.v2026.1`（各 50 集合，48K）、
   `c2.cp.kegg_legacy.v2026.1`（186，128K）、`c2.cp.reactome.v2026.1`
   （1,839，880K）、`c5.go.bp`（7,538，5.1M）、`c5.go.cc`（1,080）、
   `c5.go.mf`（1,872）。
@@ -98,8 +112,11 @@ SET_NAME<TAB>description<TAB>GENE1<TAB>GENE2...
 ### 5.2 统计口径
 
 - **GSEA**：排名 = `sign(effect_size) × -log10(p_value)`，并列时按
-  `-|effect_size|` 排序。`direction = features` 下正 NES 表示该集合富集于
-  「表达高 → 耐药」一端。非有限值剔除，少于 10 个基因报错。
+  `-|effect_size|` 排序。单库 batch 的 `effect_size` 是 Spearman ρ；
+  Advanced batch 是池化 rho（`dromas_meta_concon_many` 口径，与
+  cross 的 meta 同源），排名直接用它。`direction = features` 下正 NES
+  表示该集合富集于「表达高 → 耐药」一端。非有限值剔除，少于 10 个基因
+  报错。
 - **ORA**：genes = 本次筛选中通过阈值的基因（与结果表「显著」口径一致）；
   universe = 该次筛选实际检验且通过质控的全部基因（不是全基因组、不是
   用户手填）。粘贴入口没有筛选背景，universe 回退为集合内全部基因，并在
@@ -112,7 +129,7 @@ SET_NAME<TAB>description<TAB>GENE1<TAB>GENE2...
             "drug_project": "CCLE", "omics_project": "CCLE",
             "drug": "Paclitaxel", "metric": "auc",
             "feature_type": "mRNA", "p_threshold": 0.05,
-            "effect_threshold": 0.2},
+            "effect_threshold": 0.2, "min_samples": 3},
  "collection": "h.all.v2026.1.Hs", "method": "both"}
 ```
 
@@ -139,7 +156,9 @@ SET_NAME<TAB>description<TAB>GENE1<TAB>GENE2...
 - `POST /api/enrich` 支持两种 source：
   - `screen`：传回筛选参数，服务端复用同一 engine 重算排名；进程内 LRU
     缓存最近 2 份排名（`feature_id / effect_size / p_value`）。避免 web
-    依赖被 `top_n` 截断的表。
+    依赖被 `top_n` 截断的表。缓存键含全部影响排名的参数：direction、
+    drug/feature、drug_project(s)、omic_project(s)、feature_type、metric、
+    `min_samples`、`max_features`、tumor_type。
   - `list`：直接给排名数组或基因数组 + universe，供粘贴入口与 MCP 使用。
 - 富集本身毫秒级；缓存只解决重算，不改变统计口径。
 
@@ -266,13 +285,16 @@ Gene set collection   [ HALLMARK · 50 sets          ▾ ]   [＋ Add…]
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- 块内没有任何需要重选的参数：数据集、药、metric、阈值、universe 全部
-  来自产生这张结果的筛选。
+- 块内没有任何需要重选的参数：数据集、药、metric、阈值、min_samples、
+  universe 全部来自产生这张结果的筛选。
 - ORA 卡带「粘贴基因列表」链接，供外部列表使用；粘贴后 universe 回退为
   集合内全部基因并在 meta 标注。
-- 结果原地展开：NES lollipop / ORA dotplot + 表；每行可展开
-  leading-edge / 成员基因；带药物上下文时每行有「Open in Pair →」，
-  切到 pathway + 该集合 + 该 set，药物与数据集已预选。
+- 结果原地展开：NES lollipop / ORA dotplot + 表；图沿用
+  `showCrossPlots(…, options.figure)` 的下载约定（SVG/CSV、懒取数）。
+  表用 `pagedDetails(…, rowAction)`：每行「Inspect →」跳 pathway Pair，
+  复用 Advanced batch 现成的 `openAdvancedHitInCross` 模式（带上下文
+  填表单并自动开跑）；行展开显示 leading-edge / 成员基因。
+  带药物上下文时该动作预选药物、数据集、集合与 set。
 - 筛选方向为 drugs 或 feature_type 为 pathway 时，整块不渲染。
 
 ### 8.4 Pathway feature type
@@ -289,6 +311,12 @@ Feature       [ Search gene sets (EMT, apoptosis…) ]
 ```
 
 - 选项只在「该 omics project 有 mRNA 表」时出现，沿用「列出来的都能算」。
+  pathway 枚举加在 API 层，不进 `.dromas_screenable_feature_types()`
+  （那是数据库物理表枚举）。
+- 选择器出现在 `data-pair-mode-panel`（single / cross）与
+  `data-batch-mode-panel`（single / advanced）四张表单的 omics 组里，
+  与 `pair-ftype` / `cross-ftype` / `batch-ftype` / `batch-adv-ftype`
+  联动：切到 pathway 时 Feature 字段变 Gene set 搜索。
 - 首次用某 project 的 GSVA 时，状态区显示
   `Computing pathway scores for CCLE (first use of this dataset)…`；
   之后再选即时返回。
@@ -320,6 +348,8 @@ Feature       [ Search gene sets (EMT, apoptosis…) ]
 
 - Dockerfile：构建时把 `Input/others/gene/msigdb` 复制进镜像（或挂 volume），
   用户集合目录挂 volume。
+- 内置集合用 `Input/scripts/make_msigdb_gmt.R` 从 `msigdbr` 再生成
+  （官方格式，脚本自检逐集合一致），升级 MSigDB 版本走同一脚本。
 - 许可：MSigDB 为 CC BY 4.0，需保留归属；`KEGG_LEGACY` / `KEGG_MEDICUS`
   子集有额外条款。`dromas/README.md` 与 `deploy/README.md` 各补一段。
 
@@ -330,7 +360,7 @@ Feature       [ Search gene sets (EMT, apoptosis…) ]
 | 单元 | GMT 解析（空行、重复集合、字段不足、行号）；三种手输模式；集合名冲突；大小上限；LRU 命中 |
 | 单元 | GSVA 形状与 meta（`skip_if_not_installed("GSVA")`）；匹配丢弃统计 |
 | 单元 | GSEA 方向（构造集合在排名顶端 → 正 NES）；ORA universe；命中过少报错 |
-| API | `/api/genesets` CRUD（临时目录）；`/api/enrich` 的 screen source 与 batch 结果同源同值；pathway pair 等于手工 GSVA + Spearman |
+| API | `/api/genesets` CRUD（临时目录）；`/api/enrich` 的 screen source 与 batch 结果同源同值（含 min_samples）；pathway pair 等于手工 GSVA + Spearman |
 | MCP | smoke 覆盖四个新工具与 pathway 参数 |
 | Web | 手工清单：上传、手输、删除、pathway 首次计算状态、接续块隐藏条件 |
 
