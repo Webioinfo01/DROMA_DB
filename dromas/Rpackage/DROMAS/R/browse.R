@@ -501,23 +501,24 @@ dromas_api_table_preview <- function(con, project, data_type,
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param view Which figure: `"matrix"`, `"counts"`, `"sample_overlap"`,
-#'   `"drug_overlap"`, or `"moa"`.
+#'   `"drug_overlap"`, `"moa"`, or `"tumor_type"`.
 #' @param top Intersections or categories to show, where applicable.
 #' @return A list with `status`, `view` and `plot` (base64 PNG).
 #' @export
 dromas_api_inventory_plot <- function(con, view,
                                       top = 15L) {
   view <- match.arg(view, c("matrix", "counts", "sample_overlap",
-                            "drug_overlap", "moa"))
+                            "drug_overlap", "moa", "tumor_type"))
   sizes <- list(matrix = c(9, 7.5), counts = c(9, 6),
                 sample_overlap = c(9, 5.5), drug_overlap = c(9, 5.5),
-                moa = c(9, 5.5))
+                moa = c(9, 5.5), tumor_type = c(9, 6))
   plot <- switch(view,
     matrix = plotInventoryMatrix(con),
     counts = plotInventoryCounts(con),
     sample_overlap = plotSampleOverlap(con, top = top),
     drug_overlap = plotDrugOverlap(con, top = top),
-    moa = plotDrugMoa(con, top = top)
+    moa = plotDrugMoa(con, top = top),
+    tumor_type = plotInventoryTumorTypes(con)
   )
   size <- sizes[[view]]
   list(status = "ok", view = view,

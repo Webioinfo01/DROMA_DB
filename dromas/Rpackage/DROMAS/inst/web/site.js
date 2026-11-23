@@ -2869,23 +2869,30 @@ const inventoryCache = new Map();
 
 async function loadInventoryFigure(view) {
   if (inventoryCache.has(view)) return inventoryCache.get(view);
-  setStatus("inventory-status", view === "matrix"
-    ? "Loading coverage matrix…"
-    : "Loading counts figure…");
+  const loading = {
+    matrix: "Loading coverage matrix…",
+    counts: "Loading counts figure…",
+    tumor_type: "Loading tumor type landscape…"
+  };
+  setStatus("inventory-status", loading[view] || "Loading figure…");
   const data = await api(`/api/inventory_plot?view=${view}`);
   inventoryCache.set(view, data);
   setStatus("inventory-status", "");
   return data;
 }
 
+const INVENTORY_CAPTIONS = {
+  matrix: "Screenable matrices, sparse event tables and uncollected types per dataset",
+  counts: "Models and drug names per dataset, log scale (NCI60 lists 54,773 compound names)",
+  tumor_type: "Unique models per tumor type, grouped by organ system (Cellosaurus-deduplicated)"
+};
+
 async function showInventoryFigure(view) {
   const holder = el("inventory-plots");
   try {
     const data = await loadInventoryFigure(view);
     holder.innerHTML = figures({ plot: data.plot }, {
-      plot: view === "matrix"
-        ? "Screenable matrices, sparse event tables and uncollected types per dataset"
-        : "Models and drug names per dataset, log scale (NCI60 lists 54,773 compound names)"
+      plot: INVENTORY_CAPTIONS[view] || view
     });
     el("inventory-note").hidden = view !== "matrix";
     if (view === "matrix") {

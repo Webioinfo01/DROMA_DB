@@ -10,7 +10,7 @@ dromas_api_inventory_plot(con, view, top = 15L)
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
 
 \item{view}{Which figure: \code{"matrix"}, \code{"counts"}, \code{"sample_overlap"},
-\code{"drug_overlap"}, or \code{"moa"}.}
+\code{"drug_overlap"}, \code{"moa"}, or \code{"tumor_type"}.}
 
 \item{top}{Intersections or categories to show, where applicable.}
 }

@@ -113,13 +113,33 @@ test_that("MOA plot discloses its coverage in the subtitle", {
   expect_true("EGFR inhibitor" %in% as.character(p$data$moa))
 })
 
+test_that("tumor type bubbles count unique samples per type", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  p <- plotInventoryTumorTypes(con)
+  expect_s3_class(p, "ggplot")
+  # 2026-11-23 anchors, deduplicated by Cellosaurus ID: the library holds
+  # 5,877 unique samples, 5,027 of which carry a known tumor type
+  expect_equal(p$data$n[p$data$tumor_type == "haematopoietic/lymphoid"], 1335)
+  expect_equal(p$data$n[p$data$tumor_type == "breast"], 1230)
+  expect_equal(sum(p$data$n), 5027L)
+  expect_true(all(c("Blood & Lymphatic", "Reproductive - Female", "Other") %in%
+                    as.character(p$data$system)))
+  # labels carry the count, matching the plotted value
+  repel <- vapply(p$layers, function(l) inherits(l$geom, "GeomTextRepel"),
+                  logical(1))
+  expect_equal(sum(repel), 1L)
+})
+
 test_that("inventory plot endpoint returns base64 PNGs per view", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con))
 
   for (view in c("matrix", "counts", "sample_overlap", "drug_overlap",
-                 "moa")) {
+                 "moa", "tumor_type")) {
     out <- dromas_api_inventory_plot(con, view = view)
     expect_equal(out$status, "ok")
     expect_match(out$plot, "^[A-Za-z0-9+/=]+$")

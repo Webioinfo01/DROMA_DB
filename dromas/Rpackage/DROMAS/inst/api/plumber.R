@@ -144,7 +144,7 @@ pr <- plumber::pr_get(pr, "/api/drug_feature",
 pr <- plumber::pr_get(pr, "/api/inventory_plot",
                       function(res, view = c("matrix", "counts",
                                              "sample_overlap", "drug_overlap",
-                                             "moa"),
+                                             "moa", "tumor_type"),
                                 top = 15L) {
   .handle(res, dromas_api_inventory_plot(con, view = view,
                                          top = as.integer(top)))

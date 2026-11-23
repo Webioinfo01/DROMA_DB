@@ -58,7 +58,7 @@ so nothing is web-only or MCP-only:
 | F: screen the anchor across many dataset pairs | Batch screen Advanced tab | `batchScreenAdvanced()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
-| Library overview figures (coverage, counts, sample/drug overlap, MOA) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` | `GET /api/inventory_plot` | `library_overview` |
+| Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
 | Sample / drug annotation lookup | Browse Data tab | `dromas_api_annotations()` | `GET /api/annotations` | `search_annotations` |
 
 Conventions shared by all three: drug metrics are `auc` (default) and

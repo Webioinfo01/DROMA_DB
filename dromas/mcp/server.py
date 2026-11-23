@@ -485,7 +485,9 @@ def library_overview(
         view: "matrix" (project x feature-type coverage, default),
             "counts" (log-scale sample/drug counts), "sample_overlap"
             (UpSet of shared samples), "drug_overlap" (UpSet of shared
-            drugs), or "moa" (mechanism-of-action landscape).
+            drugs), "moa" (mechanism-of-action landscape), or
+            "tumor_type" (tumor types by organ system, unique samples,
+            Cellosaurus-deduplicated).
         top: intersections or categories to show, where applicable.
     """
     data = _get("/api/inventory_plot", {"view": view, "top": top})
