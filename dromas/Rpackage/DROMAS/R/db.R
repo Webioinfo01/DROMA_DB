@@ -89,6 +89,23 @@ dromas_disconnect <- function(con) {
 #' }
 #' @export
 dromas_table_project <- function(con, table) {
+  # The projects table cannot change while a read-only connection is open, and
+  # dromas_event_table() asks the same question for every candidate table and
+  # every drug project (about 1,800 times for one pair inventory). Cache the
+  # answer per connection so that scan costs one query per distinct table.
+  key <- paste(.dromas_connection_key(con), table, sep = "::")
+  cached <- .dromas_table_project_cache[[key]]
+  if (!is.null(cached)) return(cached)
+  project <- .dromas_table_project_lookup(con, table)
+  .dromas_table_project_cache[[key]] <- project
+  project
+}
+
+.dromas_table_project_cache <- new.env(parent = emptyenv())
+
+#' Uncached project-of-table lookup
+#' @noRd
+.dromas_table_project_lookup <- function(con, table) {
   # the three CMP projects share the cmp_ prefix
   if (grepl("^cmp_(broad|sanger|pdo)_", table)) {
     return(sub("^(cmp_(broad|sanger|pdo))_.*$", "\\1", table))

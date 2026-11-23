@@ -16,7 +16,9 @@ dromas_api_cross(con, params)
 }
 \value{
 A list with \code{data} (one row per combination), \code{meta}, \code{skipped},
-\code{plots} (base64 images) and \code{plot_data} (the table behind each figure).
+\code{pairs} (per-combination scatter points), \code{plots} (base64 images) and
+\code{plot_data} (the table behind the forest figure; the grid's CSV is
+rebuilt from \code{pairs}).
 }
 \description{
 Every drug-dataset x omic-dataset combination for one drug and one feature.

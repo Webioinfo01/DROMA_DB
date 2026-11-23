@@ -66,7 +66,10 @@ Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
 The same payload carries `plot_data`: the table each figure was drawn from,
-so a downloaded CSV and the picture on screen cannot disagree.
+so a downloaded CSV and the picture on screen cannot disagree. The
+cross-dataset scatter grid is the one exception on the wire: its points
+already travel in `pairs`, so the response does not repeat them in
+`plot_data` and the web rebuilds the grid's CSV from that single copy.
 
 `min_samples` (default 3, the floor Spearman needs) is accepted by the pair,
 cross, batch and advanced-batch surfaces, so a user can demand better-powered

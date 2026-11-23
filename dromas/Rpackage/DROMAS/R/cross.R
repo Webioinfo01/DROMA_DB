@@ -137,57 +137,90 @@
                       omics, metric, zscore)
 }
 
-#' Load one anchor vector per project
+#' Resolve one side of a cross run: table, sample columns and (optionally) values
 #'
 #' `features` names the rows to keep on the screen side; `NULL` loads every
 #' row, a character vector is used for every project, and a named list gives
 #' each project its own rows (a name that is missing loads every row). A
 #' single-id cross run reads one row, a batch screen reads its feature subset
 #' once and tests every row out of memory.
+#'
+#' `samples` restricts a matrix to the sample columns a run actually uses. It
+#' is a named list indexed by project (or a plain vector for every project),
+#' and only the matrix kinds read it. Calling with `load = FALSE` stops after
+#' the table and its column names, which is all the sample matching needs;
+#' [.dromas_cross_setup()] uses that to avoid reading a wide matrix for
+#' combinations it is about to skip.
 #' @noRd
 .dromas_cross_sources <- function(con, projects, kind = c("drug_vector",
                                                           "drug_matrix",
                                                           "omic_vector",
                                                           "omic_matrix"),
                                   anchor, feature_type, metric,
-                                  censor_filter = "all", features = NULL) {
+                                  censor_filter = "all", features = NULL,
+                                  samples = NULL, load = TRUE) {
   kind <- match.arg(kind)
   per_project <- function(project) {
     if (is.list(features)) features[[project]] else features
   }
+  per_samples <- function(project) {
+    if (is.list(samples)) samples[[project]] else samples
+  }
   stats::setNames(lapply(projects, function(project) {
     tryCatch({
-      if (kind == "drug_vector") {
+      if (kind %in% c("drug_vector", "drug_matrix")) {
         table <- dromas_resolve_table(con, project, metric = metric)
-        list(project = project, table = table,
-             columns = .dromas_sample_columns(con, table),
-             dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
-             values = dromas_load_drug(con, project, anchor, metric = metric,
-                                       censor_filter = censor_filter))
-      } else if (kind == "drug_matrix") {
-        table <- dromas_resolve_table(con, project, metric = metric)
-        list(project = project, table = table,
-             columns = .dromas_sample_columns(con, table),
-             dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
-             values = dromas_load_matrix(con, table, features = per_project(project)))
-      } else if (kind == "omic_vector") {
-        table <- dromas_matrix_table(con, project, feature_type)
-        m <- dromas_load_matrix(con, table, features = anchor)
-        if (nrow(m) == 0L) stop("Feature not found: ", anchor, call. = FALSE)
-        list(project = project, table = table,
-             columns = .dromas_sample_columns(con, table),
-             dataset_type = NULL,
-             values = stats::setNames(as.numeric(m[1, ]), colnames(m)))
+        dataset_type <- dromas_project_info(con, project)$dataset_type[[1]]
       } else {
         table <- dromas_matrix_table(con, project, feature_type)
-        list(project = project, table = table,
-             columns = .dromas_sample_columns(con, table),
-             dataset_type = NULL,
-             values = dromas_load_matrix(con, table, features = per_project(project)))
+        dataset_type <- NULL
       }
+      columns <- .dromas_sample_columns(con, table)
+      values <- NULL
+      if (isTRUE(load)) {
+        if (kind == "drug_vector") {
+          values <- dromas_load_drug(con, project, anchor, metric = metric,
+                                     censor_filter = censor_filter)
+        } else if (kind == "omic_vector") {
+          m <- dromas_load_matrix(con, table, features = anchor)
+          if (nrow(m) == 0L) stop("Feature not found: ", anchor, call. = FALSE)
+          values <- stats::setNames(as.numeric(m[1, ]), colnames(m))
+        } else {
+          selected <- per_samples(project)
+          # An empty character vector means "no combination of this project
+          # survived", so there is nothing to read. dromas_load_matrix()
+          # treats length zero as NULL (every column); short-circuit instead.
+          values <- if (is.character(selected) && length(selected) == 0L) {
+            matrix(numeric(0), nrow = 0L, ncol = 0L,
+                   dimnames = list(character(0), character(0)))
+          } else {
+            dromas_load_matrix(con, table, features = per_project(project),
+                               samples = selected)
+          }
+        }
+      }
+      list(project = project, table = table, columns = columns,
+           dataset_type = dataset_type, values = values)
     }, error = identity)
   }), projects)
 }
+
+#' Sample columns the resolved combinations actually read
+#'
+#' One character vector per screen project: the union of the matched sample
+#' columns of its combinations. A project whose combinations were all skipped
+#' maps to `character(0)`.
+#' @noRd
+.dromas_cross_screen_samples <- function(combos, screen_projects) {
+  out <- lapply(screen_projects, function(project) {
+    used <- unlist(lapply(combos, function(combo) {
+      if (identical(combo$screen_project, project)) combo$a
+    }), use.names = FALSE)
+    unique(as.character(used))
+  })
+  stats::setNames(out, screen_projects)
+}
+
 
 #' Resolve the sample matching of every drug x omics combination
 #'
@@ -228,7 +261,7 @@
       problem <- conditionMessage(screen)
     } else {
       matched <- .dromas_match_sample_columns(
-        colnames(screen$values), anchor$columns, aliases
+        screen$columns, anchor$columns, aliases
       )
       # the tumor filter reads the drug project's annotation, so it always
       # applies to the drug side's sample names
@@ -274,30 +307,69 @@
                                 min_samples = 3L, features = NULL) {
   direction <- match.arg(direction)
   if (identical(direction, "features")) {
-    anchor_sources <- .dromas_cross_sources(
-      con, drug_projects, "drug_vector", anchor, feature_type, metric,
-      censor_filter
-    )
-    screen_sources <- .dromas_cross_sources(
-      con, omic_projects, "omic_matrix", anchor, feature_type, metric,
-      features = features
-    )
+    anchor_kind <- "drug_vector"
+    screen_kind <- "omic_matrix"
+    anchor_projects <- drug_projects
+    screen_projects <- omic_projects
   } else {
-    anchor_sources <- .dromas_cross_sources(
-      con, omic_projects, "omic_vector", anchor, feature_type, metric
-    )
-    screen_sources <- .dromas_cross_sources(
-      con, drug_projects, "drug_matrix", anchor, feature_type, metric,
-      censor_filter, features = features
-    )
+    anchor_kind <- "omic_vector"
+    screen_kind <- "drug_matrix"
+    anchor_projects <- omic_projects
+    screen_projects <- drug_projects
   }
+
+  # Pass 1: tables and their sample columns. Matching only needs the column
+  # names, so no matrix is read before we know which combinations survive.
+  anchor_sources <- .dromas_cross_sources(
+    con, anchor_projects, anchor_kind, anchor, feature_type, metric,
+    censor_filter, load = FALSE
+  )
+  screen_sources <- .dromas_cross_sources(
+    con, screen_projects, screen_kind, anchor, feature_type, metric,
+    censor_filter, features = features, load = FALSE
+  )
+  combos <- .dromas_cross_matched(
+    con, direction, drug_projects, omic_projects, anchor_sources,
+    screen_sources, tumor_type, min_samples
+  )
+
+  # Pass 2: values. The anchor is one row per project, so it is loaded in
+  # full; every screen matrix is read with only the sample columns its
+  # combinations use (CCLE_mRNA stores 1,406 columns, one combination reads
+  # about 467 of them).
+  anchor_sources <- .dromas_cross_sources(
+    con, anchor_projects, anchor_kind, anchor, feature_type, metric,
+    censor_filter, load = TRUE
+  )
+  screen_sources <- .dromas_cross_sources(
+    con, screen_projects, screen_kind, anchor, feature_type, metric,
+    censor_filter, features = features,
+    samples = .dromas_cross_screen_samples(combos, screen_projects),
+    load = TRUE
+  )
+
+  # A table that fails to load now invalidates its combinations exactly like a
+  # resolution failure did in pass 1.
+  failed <- c(
+    Filter(function(source) inherits(source, "error"), anchor_sources),
+    Filter(function(source) inherits(source, "error"), screen_sources)
+  )
+  if (length(failed)) {
+    combos <- lapply(combos, function(combo) {
+      failure <- failed[[combo$anchor_project]]
+      if (is.null(failure)) failure <- failed[[combo$screen_project]]
+      if (is.null(failure)) return(combo)
+      combo$problem <- conditionMessage(failure)
+      combo$n_matched <- NA_integer_
+      combo$a <- NULL
+      combo$b <- NULL
+      combo
+    })
+  }
+
   list(direction = direction, anchor = anchor, metric = metric,
        anchor_sources = anchor_sources, screen_sources = screen_sources,
-       combos = .dromas_cross_matched(
-         con, direction, drug_projects, omic_projects, anchor_sources,
-         screen_sources, tumor_type, min_samples
-       ),
-       min_samples = min_samples)
+       combos = combos, min_samples = min_samples)
 }
 
 #' Complete pairs per screen row for one combination

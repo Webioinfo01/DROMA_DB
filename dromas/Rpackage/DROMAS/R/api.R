@@ -368,6 +368,29 @@ dromas_api_features <- function(con, project, type = "mRNA",
 #' @export
 dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   dromas_metric_info(metric)
+  pairs <- .dromas_pair_inventory(con)
+  selected <- Filter(function(pair) {
+    pair$metric == metric && pair$feature_type == feature_type
+  }, pairs)
+  list(status = "ok",
+       drug_projects = as.list(unique(vapply(selected, `[[`, "", "drug_project"))),
+       omic_projects = as.list(unique(vapply(selected, `[[`, "", "omic_project"))),
+       compatible_pairs = pairs)
+}
+
+#' Every compatible drug x omics pairing in the database
+#'
+#' The inventory depends only on the database; `feature_type` and `metric`
+#' only filter it. Building it checks every drug table against every omics
+#' table (about two seconds cold), and the web app asks for the same inventory
+#' from several panels, so it is computed once per connection and the callers
+#' filter the cached list.
+#' @noRd
+.dromas_pair_inventory <- function(con) {
+  key <- .dromas_connection_key(con)
+  cached <- .dromas_pair_inventory_cache[[key]]
+  if (!is.null(cached)) return(cached)
+
   inventory <- dromas_api_projects(con)$projects
   drug_sources <- do.call(rbind, lapply(inventory, function(p) {
     metrics <- unlist(p$metrics)
@@ -403,20 +426,53 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
       .dromas_sample_columns(con, table)
     }), tables)
     aliases <- dromas_sample_aliases(con)
+    event_types <- if (is.null(event_sources)) character(0) else
+      unique(event_sources$type)
     for (project in unique(drug_sources$project)) {
       anno <- .dromas_project_anno(con, project)
       tumors <- sort(unique(anno$TumorType[nzchar(anno$TumorType)]))
+      # Samples per tumor type, resolved once. .dromas_tumor_samples()
+      # repeats the same sample_anno lookup for every dataset pair and every
+      # tumor type; this reduces the pair loop to one %in% per tumor.
+      tumor_ids <- lapply(tumors, function(tumor) {
+        keep <- anno$TumorType %in% tumor
+        ids <- unique(c(anno$HarmonizedIdentifier[keep], anno$SampleID[keep]))
+        ids[!is.na(ids) & nzchar(ids)]
+      })
       for (i in which(drug_sources$project == project)) {
         drug <- drug_sources[i, ]
+        drug_cols <- columns[[drug$table]]
+        # Harmonized id of every drug-side column, falling back to the column
+        # name exactly like .dromas_tumor_samples().
+        drug_harmonized <- anno$HarmonizedIdentifier[
+          match(drug_cols, anno$SampleID)]
+        drug_harmonized[is.na(drug_harmonized)] <-
+          drug_cols[is.na(drug_harmonized)]
+        tumor_mask <- function(samples) {
+          harmonized <- drug_harmonized[match(samples, drug_cols)]
+          harmonized[is.na(harmonized)] <- samples[is.na(harmonized)]
+          vapply(tumor_ids, function(ids) {
+            sum(harmonized %in% ids) >= 3L
+          }, logical(1))
+        }
+        # Event-table resolution depends on the drug table's sample names, so
+        # it is hoisted out of the event loop: one lookup per event type and
+        # drug table instead of one per event-table candidate.
+        event_tables <- if (!length(event_types)) NULL else
+          stats::setNames(lapply(event_types, function(type) {
+            tryCatch(
+              dromas_event_table(con, project, type, samples = drug_cols),
+              error = function(e) NULL
+            )
+          }), event_types)
+        drug_mask <- tumor_mask(drug_cols)
         for (j in seq_len(nrow(omic_sources))) {
           omic <- omic_sources[j, ]
           matched <- .dromas_match_sample_columns(
-            columns[[omic$table]], columns[[drug$table]], aliases
+            columns[[omic$table]], drug_cols, aliases
           )
           if (nrow(matched) < 3L) next
-          has_samples <- vapply(tumors, function(tumor) {
-            length(.dromas_tumor_samples(anno, matched$b, tumor)) >= 3L
-          }, logical(1))
+          has_samples <- tumor_mask(matched$b)
           pairs[[length(pairs) + 1L]] <- list(
             drug_project = project, metric = drug$metric,
             omic_project = omic$project, feature_type = omic$type,
@@ -424,26 +480,19 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
           )
         }
         # event pairings: direct sample-name overlap, family tables preferred
-        if (!is.null(event_sources)) {
-          drug_cols <- columns[[drug$table]]
+        if (!is.null(event_tables)) {
           for (j in seq_len(nrow(event_sources))) {
             event <- event_sources[j, ]
-            table <- tryCatch(
-              dromas_event_table(con, project, event$type, samples = drug_cols),
-              error = function(e) NULL
-            )
+            table <- event_tables[[event$type]]
             if (is.null(table) || table != event$table) next
             overlap <- length(intersect(
               drug_cols, dromas_event_samples(con, table)
             ))
             if (overlap < 3L) next
-            has_samples <- vapply(tumors, function(tumor) {
-              length(.dromas_tumor_samples(anno, drug_cols, tumor)) >= 3L
-            }, logical(1))
             pairs[[length(pairs) + 1L]] <- list(
               drug_project = project, metric = drug$metric,
               omic_project = event$project, feature_type = event$type,
-              n_matched = overlap, tumor_types = as.list(tumors[has_samples]),
+              n_matched = overlap, tumor_types = as.list(tumors[drug_mask]),
               event = TRUE
             )
           }
@@ -452,14 +501,11 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
     }
   }
 
-  selected <- Filter(function(pair) {
-    pair$metric == metric && pair$feature_type == feature_type
-  }, pairs)
-  list(status = "ok",
-       drug_projects = as.list(unique(vapply(selected, `[[`, "", "drug_project"))),
-       omic_projects = as.list(unique(vapply(selected, `[[`, "", "omic_project"))),
-       compatible_pairs = pairs)
+  .dromas_pair_inventory_cache[[key]] <- pairs
+  pairs
 }
+
+.dromas_pair_inventory_cache <- new.env(parent = emptyenv())
 
 .dromas_exact_feature_id <- function(con, table, value) {
   if (is.null(value) || !nzchar(trimws(value))) return(NULL)
@@ -852,7 +898,9 @@ dromas_api_pair <- function(con, params) {
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
 #'   `censor_filter`, `tumor_type`, `format` (`"png"`, `"svg"` or `"pdf"`).
 #' @return A list with `data` (one row per combination), `meta`, `skipped`,
-#'   `plots` (base64 images) and `plot_data` (the table behind each figure).
+#'   `pairs` (per-combination scatter points), `plots` (base64 images) and
+#'   `plot_data` (the table behind the forest figure; the grid's CSV is
+#'   rebuilt from `pairs`).
 #' @export
 dromas_api_cross <- function(con, params) {
   drug <- .dromas_param_chr(params, "drug")
@@ -884,7 +932,7 @@ dromas_api_cross <- function(con, params) {
 
   if (!nrow(res$data)) {
     res$plots <- list(grid = NULL, forest = NULL)
-    res$plot_data <- list(grid = NULL, forest = NULL)
+    res$plot_data <- list(forest = NULL)
     res$status <- "ok"
     return(res)
   }
@@ -899,20 +947,9 @@ dromas_api_cross <- function(con, params) {
   n_panels <- length(res$pairs)
   forest_plot <- if (nrow(res$data) > 1L) createForestPlot(res) else NULL
 
-  # The grid is one panel per dataset combination, so its download is the
-  # concatenation of every panel's points (a single panel would understate
-  # the figure).
-  grid_values <- do.call(rbind, lapply(names(res$pairs), function(nm) {
-    pair <- res$pairs[[nm]]
-    data.frame(
-      dataset = nm,
-      sample = as.character(pair$samples),
-      feature = as.numeric(pair$expression),
-      drug = as.numeric(pair$drug),
-      stringsAsFactors = FALSE
-    )
-  }))
-
+  # The per-dataset scatter points already travel in `pairs`; the grid's CSV
+  # is rebuilt from them by the client instead of sending a second, flattened
+  # copy of the same numbers.
   res$plots <- list(
     grid = dromas_to_base64(
       grid, format = format,
@@ -921,10 +958,7 @@ dromas_api_cross <- function(con, params) {
     ),
     forest = dromas_to_base64(forest_plot, format = format)
   )
-  res$plot_data <- list(
-    grid = grid_values,
-    forest = dromas_plot_data(forest_plot)
-  )
+  res$plot_data <- list(forest = dromas_plot_data(forest_plot))
   res$status <- "ok"
   res
 }
