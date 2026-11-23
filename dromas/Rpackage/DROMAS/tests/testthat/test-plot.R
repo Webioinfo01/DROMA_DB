@@ -86,11 +86,15 @@ test_that("surface = 'dark' changes marks but keeps the light default", {
   light <- plotCorrelation(pairs$A)
   dark <- plotCorrelation(pairs$A, surface = "dark")
 
-  layer_colour <- function(p) {
-    p$layers[[1]]$aes_params$colour %||% NA_character_
+  layer_colour <- function(p, geom) {
+    hit <- Filter(function(l) inherits(l$geom, geom), p$layers)
+    if (!length(hit)) return(NA_character_)
+    hit[[1]]$aes_params$colour %||% NA_character_
   }
-  expect_equal(layer_colour(light), "#2C6E9B")
-  expect_equal(layer_colour(dark), "#9BC9B8")
+  expect_equal(layer_colour(light, "GeomPoint"), "#2C6E9B")
+  expect_equal(layer_colour(dark, "GeomPoint"), "#9BC9B8")
+  # The dark figure is the card style: density contours under the points.
+  expect_equal(layer_colour(dark, "GeomDensity2d"), "#F0F8F1")
 })
 
 test_that("the pair API honours the surface parameter", {

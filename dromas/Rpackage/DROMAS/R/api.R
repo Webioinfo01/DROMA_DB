@@ -412,7 +412,7 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
         }
         # event pairings: direct sample-name overlap, family tables preferred
         if (!is.null(event_sources)) {
-          drug_cols <- .dromas_sample_columns(con, drug$table)
+          drug_cols <- columns[[drug$table]]
           for (j in seq_len(nrow(event_sources))) {
             event <- event_sources[j, ]
             table <- tryCatch(
@@ -690,6 +690,13 @@ dromas_api_pair <- function(con, params) {
       surface = surface
     )
   } else {
+    y_label <- if (surface == "dark") {
+      # The card labels the axis the way the static artwork does: the
+      # drug name plus the scale, not the generic analysis wording.
+      paste(drug, if (identical(res$metric, "auc")) "AUC" else "log10(IC50)")
+    } else {
+      paste0("Drug response (", res$metric, ")")
+    }
     plotCorrelation(
       res$pairs[[1]],
       x_label = if (isTRUE(.dromas_param_lgl(params, "zscore", TRUE))) {
@@ -697,8 +704,8 @@ dromas_api_pair <- function(con, params) {
       } else {
         paste0(feature, " expression")
       },
-      y_label = paste0("Drug response (", res$metric, ")"),
-      title = paste(feature, "vs", drug),
+      y_label = y_label,
+      title = if (surface == "dark") NULL else paste(feature, "vs", drug),
       surface = surface
     )
   }
@@ -711,16 +718,17 @@ dromas_api_pair <- function(con, params) {
   }
 
   bg <- .dromas_surface(surface)$background
-  # The hero card scales the figure down to the card width, so a dark
-  # figure is rendered smaller: the same point size then occupies a larger
-  # share of the image and stays readable after the downscale.
-  dims <- if (surface == "dark") c(5, 3.6) else c(7, 5)
   res$plots <- list(
-    scatter = dromas_to_png_base64(scatter_plot, width = dims[1],
-                                    height = dims[2], bg = bg),
+    # The card slot is close to 2:1, so the dark figure is rendered at the
+    # card's own aspect instead of the analysis page's 7x5.
+    scatter = dromas_to_png_base64(
+      scatter_plot,
+      width = if (surface == "dark") 8 else 7,
+      height = if (surface == "dark") 4.05 else 5,
+      bg = bg
+    ),
     forest = if (nrow(res$data) > 1L) {
-      dromas_to_png_base64(createForestPlot(res, surface = surface),
-                            width = dims[1], height = dims[2], bg = bg)
+      dromas_to_png_base64(createForestPlot(res, surface = surface), bg = bg)
     } else {
       NULL
     }
@@ -755,38 +763,50 @@ dromas_api_pair <- function(con, params) {
     res$meta <- as.list(res$meta[1, ])
   }
 
+  surface <- .dromas_param_chr(params, "surface", "light")
+  event_noun <- if (identical(feature_type, "fusion")) "fusion" else "mutation"
+  axis_label <- if (surface == "dark") {
+    paste(drug, if (identical(res$metric, "auc")) "AUC" else "log10(IC50)")
+  } else {
+    paste0("Drug response (", res$metric, ")")
+  }
+
   group_plot <- if (length(res$pairs) > 1L) {
     plotMultipleEventComparisons(
       res$pairs,
-      y_label = paste0("Drug response (", res$metric, ")"),
+      y_label = axis_label,
       title = paste(feature, "vs", drug),
-      surface = .dromas_param_chr(params, "surface", "light")
+      surface = surface
     )
   } else {
     only <- res$pairs[[1]]
     plotEventComparison(
       only,
-      group_labels = c(paste0("No ", feature, " event"),
-                       paste0(feature, " event")),
-      y_label = paste0("Drug response (", res$metric, ")"),
+      group_labels = c(paste0("No ", feature, " ", event_noun, " recorded"),
+                       paste0(feature, " ", event_noun, " recorded")),
+      y_label = axis_label,
       title = paste(feature, "vs", drug),
       subtitle = sprintf("n = %d + %d (%d not profiled, excluded)",
                          only$n_event, only$n_no_event, only$n_excluded),
-      surface = .dromas_param_chr(params, "surface", "light")
+      surface = surface
     )
   }
 
-  surface <- .dromas_param_chr(params, "surface", "light")
   bg <- .dromas_surface(surface)$background
-  dims <- if (surface == "dark") c(5, 3.6) else c(7, 5)
   res$plots <- list(
-    scatter = dromas_to_png_base64(group_plot, width = dims[1],
-                                   height = dims[2], bg = bg),
+    # The card slot is close to 2:1, so the dark figure is rendered at the
+    # card's own aspect instead of the analysis page's 7x5.
+    scatter = dromas_to_png_base64(
+      group_plot,
+      width = if (surface == "dark") 8 else 7,
+      height = if (surface == "dark") 4.05 else 5,
+      bg = bg
+    ),
     forest = if (nrow(res$data) > 1L) {
       dromas_to_png_base64(createForestPlot(
         res$data, meta = res$meta, effect_label = "Cliff's delta",
         title = "Per-dataset effects", surface = surface
-      ), width = dims[1], height = dims[2], bg = bg)
+      ), bg = bg)
     } else {
       NULL
     }

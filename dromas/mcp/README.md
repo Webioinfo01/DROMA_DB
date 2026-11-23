@@ -37,9 +37,12 @@ pair by default so a truncated IC50 is never silently treated as measured.
 
 Figures returned by the tools are rendered by the R package on a white
 background (`surface: "light"`, the default). `drug_omic_pair` and
-`batch_screen` also accept `surface: "dark"`, which renders the same figure
-with a transparent background and light green marks, for a client that shows
-images on a dark background. The numbers are identical either way.
+`batch_screen` also accept `surface: "dark"`, which renders the figure in the
+front page card's visual language (transparent background, light green
+palette, density contours for a continuous pair, beeswarm + half violin for
+an event pair). The figure carries no title in this mode; the tool's text
+block already names the drug and feature. The numbers are identical either
+way.
 
 ## Two modes
 

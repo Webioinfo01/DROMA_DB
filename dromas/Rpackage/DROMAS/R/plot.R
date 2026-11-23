@@ -107,6 +107,181 @@ NULL
   theme
 }
 
+#' Hero-card theme
+#'
+#' The front page cards have no panel border and no tick marks: the
+#' outermost grid lines double as the axes, and the type is the site's
+#' own. This is the dark-surface counterpart of [.dromas_theme()] and is
+#' what makes a live figure sit inside the card instead of on top of it.
+#'
+#' @param base_size Base font size in points.
+#' @return A ggplot2 theme.
+#' @noRd
+.dromas_hero_theme <- function(base_size = 16) {
+  pal <- .dromas_surface("dark")
+  ggplot2::theme_bw(base_size = base_size) +
+    ggplot2::theme(
+      plot.background = ggplot2::element_rect(fill = "transparent",
+                                              colour = NA),
+      panel.background = ggplot2::element_rect(fill = "transparent",
+                                               colour = NA),
+      panel.border = ggplot2::element_blank(),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.grid.major = ggplot2::element_line(colour = "#47685A",
+                                               linewidth = 0.4),
+      axis.ticks = ggplot2::element_blank(),
+      axis.text = ggplot2::element_text(colour = pal$muted, size = 14),
+      axis.title = ggplot2::element_text(colour = pal$text, size = 17),
+      plot.title = ggplot2::element_blank(),
+      plot.subtitle = ggplot2::element_blank(),
+      legend.position = "none",
+      plot.margin = ggplot2::margin(8, 10, 6, 4)
+    )
+}
+
+#' Reflected kernel density for a bounded response
+#'
+#' AUC is bounded at 0 and 1, so a plain KDE spills past the measured
+#' range and a ceiling (many cell lines at exactly 1.0) becomes a smear.
+#' Mirroring the values at both ends keeps the shape inside the domain,
+#' which is how the hero category card reads.
+#'
+#' @param values Numeric vector.
+#' @return A list with `y` (grid) and `w` (density scaled to [0, 1]).
+#' @noRd
+.dromas_hero_kde <- function(values) {
+  values <- as.numeric(values)
+  values <- values[is.finite(values)]
+  rng <- range(values)
+  if (!is.finite(rng[1]) || diff(rng) <= 0) {
+    return(list(y = rng, w = c(1, 1)))
+  }
+  mirrored <- c(values, 2 * rng[1] - values, 2 * rng[2] - values)
+  d <- stats::density(mirrored, n = 320)
+  keep <- d$x >= rng[1] & d$x <= rng[2]
+  y <- d$x[keep]
+  w <- d$y[keep] / max(d$y[keep])
+  list(y = y, w = w)
+}
+
+#' Hero category panel: beeswarm + half violin + mini box
+#'
+#' Mirrors the front page category card: one column per group, points on
+#' the left of the group centre, a half violin on the right, and a narrow
+#' IQR box with a light median line. Group names and n counts sit below
+#' the panel in the card's own type.
+#'
+#' @param df Data frame with `group` (factor) and `value`.
+#' @param y_label Axis label.
+#' @param groups Group order (levels of `df$group`).
+#' @param tints One tint per group.
+#' @return A ggplot object.
+#' @noRd
+.dromas_hero_event_plot <- function(df, y_label, groups, tints) {
+  pal <- .dromas_surface("dark")
+  centers <- seq_along(groups)
+  rng <- range(df$value)
+  auc_like <- rng[1] >= 0 && rng[2] <= 1
+  ylim <- if (auc_like) c(0, 1.015) else rng + c(-1, 1) * diff(rng) * 0.06
+  breaks <- if (auc_like) {
+    c(0, 0.25, 0.5, 0.75, 1)
+  } else {
+    pretty(rng, 4)
+  }
+
+  p <- ggplot2::ggplot() +
+    ggplot2::scale_x_continuous(limits = c(0.35, length(groups) + 0.65),
+                                expand = c(0, 0)) +
+    ggplot2::scale_y_continuous(breaks = breaks) +
+    ggplot2::coord_cartesian(ylim = ylim, clip = "off") +
+    ggplot2::labs(x = NULL, y = y_label) +
+    .dromas_hero_theme() +
+    ggplot2::theme(
+      panel.grid.major.x = ggplot2::element_blank(),
+      panel.grid.major.y = ggplot2::element_line(colour = "#537263",
+                                                 linewidth = 0.4),
+      axis.line.x = ggplot2::element_line(colour = "#668D7C",
+                                          linewidth = 0.4),
+      axis.line.y = ggplot2::element_line(colour = "#668D7C",
+                                          linewidth = 0.4),
+      axis.text.x = ggplot2::element_blank(),
+      plot.margin = ggplot2::margin(8, 12, 78, 4)
+    )
+
+  label_y <- ylim[1] - diff(ylim) * 0.10
+  long <- any(nchar(groups) > 26)
+  label_size <- if (long) 4.4 else 5.1
+  lines <- vapply(groups, function(g) {
+    length(strwrap(g, width = if (long) 22 else 30))
+  }, integer(1))
+  count_y <- label_y - diff(ylim) * (0.02 + 0.07 * max(lines))
+
+  for (i in seq_along(groups)) {
+    values <- df$value[df$group == groups[[i]]]
+    values <- values[is.finite(values)]
+    if (!length(values)) next
+    tint <- tints[[i]]
+    center <- centers[[i]]
+    k <- .dromas_hero_kde(values)
+    width <- 0.26 * k$w
+    base <- center + 0.045
+
+    # Half violin: a few nested translucent fills (the card stacks them
+    # for a soft edge) plus a brighter outline.
+    n <- length(k$y)
+    for (fraction in seq(0.15, 1, length.out = 8)) {
+      p <- p + ggplot2::geom_polygon(
+        data = data.frame(
+          x = c(rep(base, n), rev(base + fraction * width)),
+          y = c(k$y, rev(k$y))
+        ),
+        ggplot2::aes(x = .data$x, y = .data$y),
+        fill = tint, alpha = 0.018, colour = NA
+      )
+    }
+    p <- p + ggplot2::geom_path(
+      data = data.frame(x = base + width, y = k$y),
+      ggplot2::aes(x = .data$x, y = .data$y),
+      colour = tint, alpha = 0.7, linewidth = 0.4
+    )
+
+    # Beeswarm: the cloud is as wide as the local density, so the points
+    # outline the violin instead of forming a rectangular strip.
+    local <- stats::approx(k$y, k$w, values, rule = 2)$y
+    span <- 0.065 + 0.235 * sqrt(local)
+    set.seed(20261123 + i)
+    x <- center - 0.193 + span * stats::runif(length(values), -0.5, 0.5)
+    p <- p + ggplot2::geom_point(
+      data = data.frame(x = x, y = values),
+      ggplot2::aes(x = .data$x, y = .data$y),
+      colour = tint, alpha = if (length(values) > 100) 0.34 else 0.62,
+      size = if (length(values) > 100) 0.8 else 1.05
+    )
+
+    # Mini box: IQR only, no whiskers, white median line.
+    q <- stats::quantile(values, c(0.25, 0.5, 0.75), names = FALSE)
+    p <- p +
+      ggplot2::annotate("rect", xmin = center - 0.016, xmax = center + 0.042,
+                        ymin = q[[1]], ymax = q[[3]],
+                        fill = tint, alpha = 0.18, colour = tint,
+                        linewidth = 0.4) +
+      ggplot2::annotate("segment", x = center - 0.024, xend = center + 0.05,
+                        y = q[[2]], yend = q[[2]],
+                        colour = pal$text, linewidth = 0.7)
+
+    label <- paste(strwrap(groups[[i]], width = if (long) 22 else 30),
+                   collapse = "\n")
+    p <- p +
+      ggplot2::annotate("text", x = center, y = label_y, label = label,
+                        colour = pal$text, size = label_size,
+                        fontface = "bold", vjust = 1, lineheight = 1.05) +
+      ggplot2::annotate("text", x = center, y = count_y,
+                        label = sprintf("n = %d", length(values)),
+                        colour = tint, size = 4.3, vjust = 1)
+  }
+  p
+}
+
 #' Scatter plot of paired expression and drug response
 #'
 #' @param x Either a list with `expression` and `drug` (one element of
@@ -143,6 +318,31 @@ plotCorrelation <- function(x, y = NULL,
   subtitle <- sprintf("%s rho = %.3f, p = %.3g, n = %d",
                       method, unname(test$estimate), test$p.value,
                       nrow(df))
+
+  if (surface == "dark") {
+    # Front page card: density contours under the points, no in-figure
+    # title or subtitle (the card supplies both in its own type), and the
+    # same outer-grid-lines-as-axes look as the static artwork.
+    rng <- range(df$y)
+    p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+      ggplot2::geom_density_2d(colour = pal$accent, alpha = 0.55,
+                               linewidth = 0.28, bins = 5) +
+      ggplot2::geom_point(colour = pal$point, alpha = 0.5, size = 0.9) +
+      ggplot2::labs(x = x_label, y = y_label) +
+      ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.02)) +
+      .dromas_hero_theme()
+    if (rng[1] >= 0 && rng[2] <= 1) {
+      p <- p + ggplot2::scale_y_continuous(
+        limits = c(0, 1), breaks = c(0, 0.25, 0.5, 0.75, 1),
+        expand = c(0, 0)
+      )
+    } else {
+      p <- p + ggplot2::scale_y_continuous(
+        expand = ggplot2::expansion(mult = 0.02)
+      )
+    }
+    return(p)
+  }
 
   ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
     ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = pal$point) +
@@ -611,6 +811,15 @@ plotEventComparison <- function(x, event_values = NULL,
     df$value[df$group == group_labels[[2]]],
     df$value[df$group == group_labels[[1]]]
   ))
+
+  if (surface == "dark") {
+    # Front page card: two columns with the points, half violin and mini
+    # box of the static artwork; names and n counts below the panel.
+    return(.dromas_hero_event_plot(
+      df, y_label = y_label, groups = group_labels,
+      tints = c("#9BC9B8", "#BDEDBC")
+    ))
+  }
 
   ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
                                    fill = .data$group)) +
