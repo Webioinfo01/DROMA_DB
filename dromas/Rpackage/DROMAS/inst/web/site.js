@@ -282,15 +282,7 @@ function renderDatasets() {
     ].filter(Boolean).join("; ") || null
   }));
   datasetsRowsFull = rows;
-  const view = el("browse-result");
-  const details = document.createElement("details");
-  details.className = "disclosure result-details";
-  details.open = true;
-  details.innerHTML = `<summary><span>Dataset inventory</span>
-      <span class="disclosure-count">${fmt(rows.length)} datasets</span></summary>
-    <div class="result-details-body" data-datasets-body></div>`;
-  const body = details.querySelector("[data-datasets-body]");
-  body.innerHTML = table(rows, [
+  const details = pagedDetails(rows, [
     { key: "project", label: "Dataset" },
     { key: "type", label: "Model type" },
     { key: "samples", label: "Models" },
@@ -298,13 +290,14 @@ function renderDatasets() {
     { key: "drugs", label: "Drug names" },
     { key: "metrics", label: "Sensitivity metrics" },
     { key: "omicsCell", label: "Omics data" }
-  ], "Dataset inventory", "No datasets are available.");
+  ], "Dataset inventory", 20);
+  details.open = true;
   const actions = document.createElement("div");
   actions.className = "form-actions";
   actions.innerHTML = `<button class="button secondary" id="datasets-download" type="button">Download CSV</button>`;
   actions.querySelector("button").addEventListener("click", downloadDatasets);
-  body.append(actions);
-  view.replaceChildren(details);
+  details.querySelector(".result-details-body").prepend(actions);
+  el("browse-result").replaceChildren(details);
   setStatus("browse-status", "");
 }
 
@@ -910,8 +903,7 @@ for (const side of crossSides) {
   });
 }
 
-function pagedDetails(rows, columns, label) {
-  const pageSize = 8;
+function pagedDetails(rows, columns, label, pageSize = 8) {
   const details = document.createElement("details");
   details.className = "disclosure result-details";
   details.innerHTML = `<summary><span>${esc(label)}</span><span class="disclosure-count">${fmt(rows.length)}</span></summary>
@@ -2392,7 +2384,7 @@ function renderDrugFeature(data, drug) {
     html += `<div class="df-detail-body">`;
     html += `<div class="df-detail-actions"><button class="button secondary" type="button" data-df-download="${esc(d.project)}">Download CSV</button>`;
     html += `<button class="button secondary" type="button" data-df-pair="${esc(d.project)}">Open in Pair analysis &rarr;</button></div>`;
-    html += pagedDetails(d.values, cols, `${d.project} samples`, "No annotated samples.");
+    html += pagedDetails(d.values, cols, `${d.project} samples`);
     html += `</div></details>`;
   }
   result.innerHTML = html;
@@ -2897,7 +2889,7 @@ async function showInventoryFigure(view) {
     el("inventory-note").hidden = view !== "matrix";
     if (view === "matrix") {
       el("inventory-note").textContent =
-        "Filled dots show which omics each dataset collects. Sparse event lists are marked (sparse) in the table and CSV; they feed the event analysis rather than the batch screen.";
+        "Sparse event lists are marked (sparse) in the table and CSV; they feed the event analysis rather than the batch screen.";
     }
   } catch (error) {
     setStatus("inventory-status", `Could not load figure. ${error.message}`, true);
