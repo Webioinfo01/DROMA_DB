@@ -1042,7 +1042,9 @@ for (const side of crossSides) {
   });
 }
 
-function pagedDetails(rows, columns, label, pageSize = 8, filename = null) {
+// Ten rows per page: the batch screen's default feature limit is ten, so a
+// default-sized screen fits on one page instead of splitting 8 + 2.
+function pagedDetails(rows, columns, label, pageSize = 10, filename = null) {
   const details = document.createElement("details");
   details.className = "disclosure result-details";
   const safeName = filename || `DROMAS_${label.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
