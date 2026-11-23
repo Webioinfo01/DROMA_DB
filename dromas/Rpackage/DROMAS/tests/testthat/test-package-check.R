@@ -58,6 +58,42 @@ test_that("the package root is located from the script path", {
   expect_identical(.dromas_package_root(tempfile()), "")
 })
 
+test_that("a source checkout is told apart from an installed package", {
+  check_file <- system.file("api", "package-check.R", package = "DROMAS")
+  skip_if_not(file.exists(check_file))
+  source(check_file)
+
+  # installed layout: api/ at the package root and a lazy-load database in R/
+  installed <- tempfile("DROMAS-installed")
+  dir.create(file.path(installed, "R"), recursive = TRUE)
+  dir.create(file.path(installed, "api"))
+  writeLines("Package: DROMAS", file.path(installed, "DESCRIPTION"))
+  writeLines("export(dromas_api_pair)", file.path(installed, "NAMESPACE"))
+  file.create(file.path(installed, "R", "DROMAS.rdb"))
+  installed_script <- file.path(installed, "api", "plumber.R")
+  file.create(installed_script)
+  expect_identical(.dromas_source_checkout_root(installed_script), "")
+
+  # checkout layout: DESCRIPTION, NAMESPACE and R/ scripts, no lazy-load db
+  checkout <- tempfile("DROMAS")
+  dir.create(file.path(checkout, "inst", "api"), recursive = TRUE)
+  dir.create(file.path(checkout, "R"))
+  writeLines("Package: DROMAS", file.path(checkout, "DESCRIPTION"))
+  writeLines("export(dromas_api_pair)", file.path(checkout, "NAMESPACE"))
+  writeLines("f <- function() NULL", file.path(checkout, "R", "api.R"))
+  script <- file.path(checkout, "inst", "api", "plumber.R")
+  file.create(script)
+  expect_identical(.dromas_source_checkout_root(script),
+                   normalizePath(checkout, winslash = "/", mustWork = TRUE))
+
+  # the lazy-load database marks an installed copy even next to a DESCRIPTION
+  file.create(file.path(checkout, "R", "DROMAS.rdb"))
+  expect_identical(.dromas_source_checkout_root(script), "")
+
+  # a script outside a package is neither
+  expect_identical(.dromas_source_checkout_root(tempfile()), "")
+})
+
 test_that("the API refuses to start against a stale installed package", {
   check_file <- system.file("api", "package-check.R", package = "DROMAS")
   skip_if_not(file.exists(check_file))

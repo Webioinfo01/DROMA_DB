@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 # fastmcp's startup banner queries PyPI for a newer release. That outbound
@@ -174,6 +175,26 @@ def _free_port() -> int:
 
 
 def _plumber_script() -> str:
+    """Path to the API entry point the local mode runs.
+
+    In a checkout the source tree wins: `inst/api/plumber.R` loads that tree
+    with pkgload (see the script), so the MCP local mode serves the files on
+    disk instead of an installed copy that may lag. A released MCP adapter
+    has no checkout next to it and falls back to the installed package.
+    `DROMAS_PKG_DIR` points at a checkout explicitly.
+    """
+    override = os.environ.get("DROMAS_PKG_DIR", "")
+    if override:
+        candidate = Path(override) / "inst" / "api" / "plumber.R"
+        if not candidate.is_file():
+            raise SystemExit(
+                f"DROMAS_PKG_DIR={override} does not contain inst/api/plumber.R"
+            )
+        return str(candidate)
+    checkout = Path(__file__).resolve().parents[1] / "Rpackage" / "DROMAS"
+    candidate = checkout / "inst" / "api" / "plumber.R"
+    if candidate.is_file():
+        return str(candidate)
     result = subprocess.run(
         ["Rscript", "-e",
          'cat(normalizePath(system.file("api/plumber.R", package="DROMAS")))'],

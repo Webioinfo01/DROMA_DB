@@ -206,9 +206,11 @@ user needs only the R package, the databases and one stdio config line.
 ## Quick start
 
 ```bash
-# 0) Install the R package
-#    The API serves the *installed* package, so install before starting it.
-R CMD INSTALL --no-docs dromas/Rpackage/DROMAS
+# 0) R package
+#    Started from this checkout, the API loads the source tree itself
+#    (pkgload), so no install is needed to run or change it. A deployment
+#    that ships the package installs this way:
+dromas/scripts/install-r-package.sh
 
 # 1) API + web page
 DROMAS_DB=$PWD/Input/droma.sqlite \
@@ -228,29 +230,32 @@ cd dromas/Rpackage/DROMAS && Rscript -e 'devtools::test()'
 cd dromas/mcp && DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
 ```
 
-The API compares the installed package against the source tree on startup and
-refuses to start when they differ, naming the missing functions and the
-`R CMD INSTALL` command to run. Without that check an outdated install fails
-later, one request at a time, with `could not find function ...`.
+The API resolves the package in two ways. Started from a checkout it loads
+that tree with `pkgload::load_all()`, so the code and the web assets are the
+files on disk and an installed copy cannot shadow them. Started from an
+installed package (the container, or a released MCP adapter) it uses
+`library(DROMAS)` and refuses to start when the install is older than the
+checkout, naming the missing functions and the install command. The MCP local
+mode follows the same rule: it runs the checkout's `inst/api/plumber.R` when
+the adapter sits next to one.
 
 Docker: see `deploy/README.md` (`docker compose up -d --build`).
 
-### Seeing a web change immediately
+### Seeing a web or code change immediately
 
 The page is served with per-asset content hashes (`site.js?v=<hash>`) and
 `Cache-Control: no-store`, so a reload always runs against the current
 files — there is no version string to bump by hand after editing a page.
 
-Two levels of "current", depending on what changed:
+What to do depends on how the API was started:
 
-| Change | What to do |
-|---|---|
-| `site.js`, `site.css`, `index.html` | nothing, if the API was started with `DROMAS_WEB_DIR` pointing at `dromas/Rpackage/DROMAS/inst/web`; otherwise reinstall the package |
-| R package code (`R/*.R`, API endpoints) | `R CMD INSTALL --no-docs dromas/Rpackage/DROMAS`, then restart the API |
+| Change | Started from a checkout | Started from an installed package |
+|---|---|---|
+| `site.js`, `site.css`, `index.html` | reload the page | `dromas/scripts/install-r-package.sh`, then restart |
+| R package code (`R/*.R`, API endpoints) | restart the API | `dromas/scripts/install-r-package.sh`, then restart |
 
-`DROMAS_WEB_DIR` serves the static files straight from the source tree, so
-editing a page and reloading is enough. The installed copy is used when the
-variable is unset (the container has no source tree).
+`DROMAS_WEB_DIR` still overrides the static directory when set. The installed
+copy is what the containers run; they hold no checkout.
 
 ## Drug sensitivity metrics
 

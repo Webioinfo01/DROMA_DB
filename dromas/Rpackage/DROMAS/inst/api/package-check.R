@@ -1,15 +1,18 @@
-# DROMAS API — installed package freshness check
+# DROMAS API — which copy of the package runs, and is it current?
 #
-# The API is started from a source checkout (`Rscript
-# dromas/Rpackage/DROMAS/inst/api/plumber.R`) but `library(DROMAS)` loads the
-# *installed* package. When the installed copy is older than the source
-# tree, the API starts and then fails at request time with
-# "could not find function ..." -- the endpoints that the newer source added
-# simply do not exist in the installed package.
+# Two ways to start the API:
+#   * from a source checkout (`Rscript dromas/Rpackage/DROMAS/inst/api/plumber.R`):
+#     plumber.R loads that checkout with pkgload, so the code and the web
+#     assets are the files on disk and an installed copy cannot shadow them.
+#   * from an installed package (containers, and a released MCP adapter):
+#     `library(DROMAS)` loads the installed copy, so this file checks it
+#     against the source tree before the server starts. An install that is
+#     older than the checkout is refused, because the newer endpoints would
+#     fail one request at a time with "could not find function ...".
 #
 # This file is sourced by plumber.R before the server starts. It is kept
-# separate (and free of side effects) so the check can be unit tested
-# without opening a database.
+# separate (and free of side effects) so it can be unit tested without
+# opening a database.
 
 #' Exported names declared by a package NAMESPACE file
 #'
@@ -92,6 +95,28 @@
     dir <- parent
   }
   ""
+}
+
+#' Is this script running from a package source checkout?
+#'
+#' A source tree holds `DESCRIPTION` plus an `R/` directory of scripts. An
+#' installed package holds the same `DESCRIPTION`, but `R/` is a lazy-load
+#' database (`DROMAS`, `DROMAS.rdb`, `DROMAS.rdx`) instead.
+#'
+#' @param script_file Path to the running `plumber.R`.
+#' @return The checkout root, or `""` when the script runs from an installed
+#'   package (or outside a package).
+#' @noRd
+.dromas_source_checkout_root <- function(script_file) {
+  root <- .dromas_package_root(script_file)
+  if (!nzchar(root)) return("")
+  if (!file.exists(file.path(root, "DESCRIPTION"))) return("")
+  if (!dir.exists(file.path(root, "R"))) return("")
+  if (any(file.exists(file.path(root, "R", c("DROMAS", "DROMAS.rdb",
+                                             "DROMAS.rdx"))))) {
+    return("")
+  }
+  root
 }
 
 #' Check that the running API is not shadowed by an older installed package

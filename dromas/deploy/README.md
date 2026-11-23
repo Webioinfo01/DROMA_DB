@@ -70,6 +70,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
 ```
 
+The API script loads the checkout it lives in, so a copy of the repository
+needs no install step. Run `dromas/scripts/install-r-package.sh` only when
+something runs the *installed* package instead: the containers, or an MCP
+adapter that does not sit next to a checkout.
+
 ## Public deployment (one server, web + MCP)
 
 The same host serves both interfaces; the only difference is which port the

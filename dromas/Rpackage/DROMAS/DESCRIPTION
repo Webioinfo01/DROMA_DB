@@ -29,6 +29,7 @@ Imports:
 Suggests:
     testthat (>= 3.0.0),
     plumber,
+    pkgload,
     httr2,
     jsonlite,
     png

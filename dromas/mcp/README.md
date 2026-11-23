@@ -50,7 +50,7 @@ The server picks its backend from the environment:
 
 | Mode | Trigger | Behaviour |
 |---|---|---|
-| **Local** (default) | `DROMAS_API_URL` unset | The server starts the plumber API itself on a loopback port (the DROMAS R package must be installed) and stops it on exit. Nothing else to launch. |
+| **Local** (default) | `DROMAS_API_URL` unset | The server starts the plumber API itself on a loopback port and stops it on exit. In a checkout it runs that checkout's `inst/api/plumber.R`, which loads the source tree; elsewhere the DROMAS R package must be installed. Nothing else to launch. |
 | **Remote** | `DROMAS_API_URL` set | The server talks to an existing API (your server, or a colleague's). |
 
 Both modes expose the same 15 tools.
@@ -127,6 +127,7 @@ surface). See `../deploy/README.md` for the public deployment topology.
 # remote mode (needs a running API)
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
 
-# local mode (spawns its own API; needs the DROMAS R package installed)
+# local mode (spawns its own API from the checkout, or from the installed
+# package when there is no checkout next to the adapter)
 DROMAS_DB=... DROMAS_CTRDB=... .venv/bin/python local_smoke_test.py
 ```

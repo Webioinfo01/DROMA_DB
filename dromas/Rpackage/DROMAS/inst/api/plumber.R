@@ -4,19 +4,18 @@
 # also importable: sourcing it returns a `plumber` router and only starts the
 # server when run as a script.
 #
+# Package resolution: when this file runs from a source checkout
+# (`<pkg>/inst/api/plumber.R`), the checkout is loaded with pkgload, so both
+# the code and the web assets are the files on disk. Only an installed run --
+# a deployment, or a released MCP adapter -- uses `library(DROMAS)`, and then
+# the freshness check refuses to start against a stale install.
+#
 # Environment:
 #   DROMAS_DB    path to droma.sqlite (default: Input/droma.sqlite or the
 #                package snapshot)
 #   DROMAS_CTRDB path to ctrdb.sqlite
 #   DROMAS_PORT  listen port (default 8000)
 
-suppressPackageStartupMessages({
-  library(DROMAS)
-  library(plumber)
-})
-
-# The API loads the *installed* package, so an outdated install would make
-# the newer endpoints fail at request time. Refuse to start instead.
 .dromas_script_file <- local({
   args <- commandArgs(trailingOnly = FALSE)
   file_arg <- grep("^--file=", args, value = TRUE)
@@ -24,7 +23,26 @@ suppressPackageStartupMessages({
 })
 if (nzchar(.dromas_script_file)) {
   source(file.path(dirname(.dromas_script_file), "package-check.R"))
-  .dromas_check_api_runtime(.dromas_script_file)
+}
+.dromas_source_root <- if (nzchar(.dromas_script_file)) {
+  .dromas_source_checkout_root(.dromas_script_file)
+} else {
+  ""
+}
+
+suppressPackageStartupMessages(library(plumber))
+if (nzchar(.dromas_source_root) && requireNamespace("pkgload", quietly = TRUE)) {
+  pkgload::load_all(.dromas_source_root, quiet = TRUE, export_all = FALSE)
+  message("DROMAS API: running the source checkout at ", .dromas_source_root,
+          " (not the installed package)")
+} else {
+  suppressPackageStartupMessages(library(DROMAS))
+  if (nzchar(.dromas_source_root)) {
+    message("DROMAS API: pkgload is not installed, so the installed package ",
+            "is used; install.packages(\"pkgload\") runs straight from the ",
+            "source checkout instead.")
+  }
+  if (nzchar(.dromas_script_file)) .dromas_check_api_runtime(.dromas_script_file)
 }
 
 .find_default_db <- function() {
@@ -305,7 +323,14 @@ pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
 # option in the container) serves the installed copy.
 web_dir <- Sys.getenv("DROMAS_WEB_DIR", unset = "")
 if (!nzchar(web_dir) || !dir.exists(web_dir)) {
-  web_dir <- system.file("web", package = "DROMAS")
+  # a source checkout serves its own inst/web; pkgload's load_all() only shims
+  # system.file() inside the package namespace, not for this script
+  web_dir <- if (nzchar(.dromas_source_root) &&
+                 dir.exists(file.path(.dromas_source_root, "inst", "web"))) {
+    file.path(.dromas_source_root, "inst", "web")
+  } else {
+    system.file("web", package = "DROMAS")
+  }
 }
 if (nzchar(web_dir) && dir.exists(web_dir)) {
   pr <- plumber::pr_get(pr, "/", function(res) {
