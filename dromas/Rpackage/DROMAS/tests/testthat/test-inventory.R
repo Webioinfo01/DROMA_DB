@@ -31,10 +31,14 @@ test_that("coverage matrix renders one dot per project x feature type", {
   expect_false(is.unsorted(-coverage))
 
   # dots are coloured by dataset type from the hue-separated palette, not
-  # the reference package's four-shade green ramp
-  expect_equal(length(.dromas_dataset_type_colors()), 5L)
-  expect_equal(unname(.dromas_dataset_type_colors()[["PDC"]]), "#2C6E9B")
-  expect_equal(unname(.dromas_dataset_type_colors()[["Clinical"]]), "#B23A48")
+  # the reference package's four-shade green ramp; every type owns a
+  # distinct hue so CellLine and PDO cannot collapse into two greens
+  palette <- .dromas_dataset_type_colors()
+  expect_equal(length(palette), 5L)
+  expect_equal(unname(palette[["PDC"]]), "#2C6E9B")
+  expect_equal(unname(palette[["PDO"]]), "#8a7ba8")
+  expect_equal(unname(palette[["Clinical"]]), "#B23A48")
+  expect_equal(length(unique(unname(palette))), 5L)
 })
 
 test_that("inventory counts use a log axis and disclose NCI60", {

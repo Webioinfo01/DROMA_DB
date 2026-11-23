@@ -47,8 +47,10 @@ plotDrugFeatureDatasets <- function(feature) {
                        vjust = 2.4, size = 2.9, colour = "grey35") +
     ggplot2::coord_flip() +
     ggplot2::scale_fill_manual(
-      values = c(CellLine = "#235e4b", PDC = "#7ba88b", PDO = "#4e8464",
-                 PDX = "#a9c7ae", Clinical = "#c78266"),
+      # One palette for every figure that colours by dataset type; the old
+      # four-green ramp made PDC/PDO/PDX indistinguishable and disagreed
+      # with the coverage matrix.
+      values = .dromas_dataset_type_colors(),
       name = NULL, drop = FALSE
     ) +
     ggplot2::labs(

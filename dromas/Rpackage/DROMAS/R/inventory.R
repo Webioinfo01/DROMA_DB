@@ -17,7 +17,7 @@
 # @return A named character vector.
 # @noRd
 .dromas_dataset_type_colors <- function() {
-  c(CellLine = "#235e4b", PDC = "#2C6E9B", PDO = "#7ba88b",
+  c(CellLine = "#235e4b", PDC = "#2C6E9B", PDO = "#8a7ba8",
     PDX = "#c78266", Clinical = "#B23A48")
 }
 
