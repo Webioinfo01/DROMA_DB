@@ -97,8 +97,9 @@ client talks to.
 
   With the key set, the API requires `Authorization: Bearer <key>` on
   non-loopback requests and the MCP server rejects inbound calls without
-  it. Loopback requests (the MCP → API hop, health checks, the web page
-  served from the same host) are exempt, so the deployment keeps working
+  it. Loopback is decided by the TCP peer address (`REMOTE_ADDR`), never
+  by headers, so a remote client cannot get the exemption by forging
+  `Host: 127.0.0.1`; the MCP → API hop and health checks keep working
   without extra plumbing. An empty key leaves both interfaces open, which
   is the right setting for a private host and the wrong one for the
   public internet.

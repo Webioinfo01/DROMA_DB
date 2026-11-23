@@ -97,10 +97,13 @@ pr <- plumber::pr_set_serializer(pr, .serializer())
 if (nzchar(.api_key)) {
   `%||%` <- function(a, b) if (is.null(a)) b else a
   pr <- plumber::pr_filter(pr, "auth", function(req, res) {
-    remote <- req$HTTP_HOST %||% ""
-    host_only <- sub(":[0-9]+$", "", remote)
-    loopback <- tolower(host_only) %in% c("localhost", "127.0.0.1", "[::1]")
-    if (loopback) return(forward())
+    # Loopback is decided by the TCP peer address, never by headers: a
+    # remote client can forge "Host: 127.0.0.1" and must not get the
+    # exemption. REMOTE_ADDR is the socket's source address.
+    remote <- tolower(as.character(req$REMOTE_ADDR %||% ""))
+    if (remote %in% c("127.0.0.1", "::1", "[::1]", "localhost")) {
+      return(forward())
+    }
     auth <- req$HTTP_AUTHORIZATION %||% ""
     if (identical(auth, paste("Bearer", .api_key))) return(forward())
     res$status <- 401L
