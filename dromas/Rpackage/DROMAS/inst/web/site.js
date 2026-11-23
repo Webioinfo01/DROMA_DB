@@ -159,15 +159,154 @@ function table(rows, columns, label, emptyMessage) {
   </div>`;
 }
 
-function figures(plots, captions) {
+const FIGURE_MIME = {
+  png: "image/png",
+  svg: "image/svg+xml",
+  pdf: "application/pdf"
+};
+
+// Each rendered figure set keeps the callback that can fetch it again in
+// another format. Downloads are one request per click, so the page payload
+// stays one PNG per figure instead of carrying PNG+SVG+PDF at once.
+const figureSets = new Map();
+let figureSetCount = 0;
+
+function rowsCsv(rows, keys = null, labels = null) {
+  if (!rows || !rows.length) return "";
+  const fields = keys || Object.keys(rows[0]);
+  const header = (labels || fields).map(label => `"${String(label).replace(/"/g, '""')}"`).join(",");
+  const lines = [header];
+  for (const row of rows) {
+    lines.push(fields.map(key => {
+      const value = row[key] ?? "";
+      return `"${String(value).replace(/"/g, '""')}"`;
+    }).join(","));
+  }
+  return lines.join("\n");
+}
+
+function downloadBase64(filename, b64, mime) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function figureRows(data, name) {
+  if (!data) return null;
+  if (Array.isArray(data)) return data;
+  return Array.isArray(data[name]) ? data[name] : null;
+}
+
+function figureActions(name, options) {
+  if (!options || !options.file) return "";
+  const formats = ["png", "svg", "pdf"].map(format =>
+    `<button class="button secondary figure-download" type="button" data-figure-name="${esc(name)}" data-figure-format="${format}">${format.toUpperCase()}</button>`).join("");
+  const rows = figureRows(options.data, name);
+  const canData = rows?.length || typeof options.dataRequest === "function";
+  const data = canData
+    ? `<button class="button secondary figure-download" type="button" data-figure-name="${esc(name)}" data-figure-data="1">Data (CSV)</button>`
+    : "";
+  return `<div class="figure-actions" role="group" aria-label="Download figure">
+    ${formats}${data}<span class="figure-status" role="status"></span>
+  </div>`;
+}
+
+function figures(plots, captions, options = {}) {
   const entries = Object.entries(plots || {}).filter(([, value]) => value);
   if (!entries.length) return "";
-  return '<div class="figures">' + entries.map(([name, b64]) => {
+  let setId = "";
+  if (options.file) {
+    setId = `figure-set-${++figureSetCount}`;
+    figureSets.set(setId, options);
+  }
+  const holder = setId ? ` data-figure-set="${setId}"` : "";
+  return `<div class="figures"${holder}>` + entries.map(([name, b64]) => {
     const caption = esc(captions[name] || name);
-    return `<figure><img alt="${caption}" src="data:image/png;base64,${esc(b64)}">
-      <figcaption>${caption}</figcaption></figure>`;
+    return `<figure data-figure-name="${esc(name)}"><img alt="${caption}" src="data:image/png;base64,${esc(b64)}">
+      <figcaption>${caption}</figcaption>${figureActions(name, options)}</figure>`;
   }).join("") + "</div>";
 }
+
+async function downloadFigure(button) {
+  const host = button.closest("[data-figure-set]");
+  const options = host && figureSets.get(host.dataset.figureSet);
+  if (!options) return;
+  const name = button.dataset.figureName || "plot";
+  const actions = button.parentElement;
+  const status = actions.querySelector(".figure-status");
+  const buttons = [...actions.querySelectorAll("button")];
+  const label = button.textContent;
+  buttons.forEach(control => { control.disabled = true; });
+  button.textContent = "Preparing…";
+  try {
+    if (button.dataset.figureData) {
+      let rows = figureRows(options.data, name);
+      if (!rows?.length && options.dataRequest) {
+        rows = figureRows(await options.dataRequest(), name);
+      }
+      if (!rows?.length) throw new Error("This figure has no table to download.");
+      downloadText(`${options.name || "DROMAS"}_${name}.csv`, rowsCsv(rows));
+      if (status) status.textContent = `Saved ${fmt(rows.length)} rows.`;
+    } else {
+      const format = button.dataset.figureFormat;
+      let b64 = await options.file(format, name);
+      if (b64 && typeof b64 === "object") b64 = b64[name];
+      if (!b64) throw new Error("The server did not return this figure.");
+      downloadBase64(`${options.name || "DROMAS"}_${name}.${format}`, b64,
+        FIGURE_MIME[format] || "application/octet-stream");
+      if (status) status.textContent = `Saved ${format.toUpperCase()}.`;
+    }
+  } catch (error) {
+    if (status) status.textContent = `Download failed. ${error.message}`;
+  } finally {
+    buttons.forEach(control => { control.disabled = false; });
+    button.textContent = label;
+  }
+}
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-figure-format], [data-figure-data]");
+  if (button) downloadFigure(button);
+});
+
+// Standalone tables build their download from the rows they already hold,
+// so a table on screen is exactly the table a reader saves.
+const tableSets = new Map();
+let tableSetCount = 0;
+
+function tableBlock(rows, columns, label, emptyMessage, filename) {
+  if (!rows || !rows.length) return table(rows, columns, label, emptyMessage);
+  const id = `table-set-${++tableSetCount}`;
+  tableSets.set(id, { rows, columns, filename });
+  return `<div class="table-block" data-table-set="${id}">
+    <div class="table-actions" role="group" aria-label="Download table">
+      <button class="button secondary" type="button" data-table-download="${id}">Download CSV</button>
+      <span class="figure-status" role="status"></span>
+    </div>
+    ${table(rows, columns, label, emptyMessage)}
+  </div>`;
+}
+
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-table-download]");
+  if (!button) return;
+  const entry = tableSets.get(button.dataset.tableDownload);
+  if (!entry) return;
+  const keys = entry.columns.map(column => column.key);
+  const labels = entry.columns.map(column => column.label);
+  downloadText(`${entry.filename || "DROMAS_table"}.csv`,
+    rowsCsv(entry.rows, keys, labels));
+  const status = button.parentElement.querySelector(".figure-status");
+  if (status) status.textContent = `Saved ${fmt(entry.rows.length)} rows.`;
+});
 
 function fillSelect(node, values, selected, label = value => value) {
   node.replaceChildren(...values.map(value => new Option(label(value), value, false, value === selected)));
@@ -290,7 +429,7 @@ function renderDatasets() {
     { key: "drugs", label: "Drug names" },
     { key: "metrics", label: "Sensitivity metrics" },
     { key: "omicsCell", label: "Omics data" }
-  ], "Dataset inventory", 20);
+  ], "Dataset inventory", 20, false);
   details.open = true;
   const actions = document.createElement("div");
   actions.className = "form-actions";
@@ -903,11 +1042,19 @@ for (const side of crossSides) {
   });
 }
 
-function pagedDetails(rows, columns, label, pageSize = 8) {
+function pagedDetails(rows, columns, label, pageSize = 8, filename = null) {
   const details = document.createElement("details");
   details.className = "disclosure result-details";
+  const safeName = filename || `DROMAS_${label.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
+  const download = rows.length && filename !== false
+    ? `<div class="table-actions" role="group" aria-label="Download table">
+        <button class="button secondary table-download" type="button">Download CSV</button>
+        <span class="figure-status" role="status"></span>
+      </div>`
+    : "";
   details.innerHTML = `<summary><span>${esc(label)}</span><span class="disclosure-count">${fmt(rows.length)}</span></summary>
     <div class="result-details-body">
+      ${download}
       <div class="result-table"></div>
       <div class="table-pagination"${rows.length <= pageSize ? " hidden" : ""}>
         <p class="status" role="status"></p>
@@ -917,7 +1064,17 @@ function pagedDetails(rows, columns, label, pageSize = 8) {
         </div>
       </div>
     </div>`;
-  const [previous, next] = details.querySelectorAll("button");
+  const [previous, next] = details.querySelectorAll(".page-buttons button");
+  const downloadButton = details.querySelector(".table-download");
+  if (downloadButton) {
+    downloadButton.addEventListener("click", () => {
+      downloadText(`${safeName}.csv`,
+        rowsCsv(rows, columns.map(column => column.key),
+          columns.map(column => column.label)));
+      const status = downloadButton.parentElement.querySelector(".figure-status");
+      if (status) status.textContent = `Saved ${fmt(rows.length)} rows.`;
+    });
+  }
   const pageCount = details.querySelector(".status");
   const tableView = details.querySelector(".result-table");
   let offset = 0;
@@ -957,7 +1114,7 @@ function showCrossPlots(result, plots, charts = CROSS_CHARTS, options = {}) {
   </div>` : "";
   viewer.innerHTML = controls + available.map(([key, , caption], index) => `
     <div id="${prefix}-${key}" class="cross-chart"${index ? " hidden" : ""}>
-      ${figures({ [key]: plots[key] }, { [key]: caption })}
+      ${figures({ [key]: plots[key] }, { [key]: caption }, options.figure || {})}
     </div>`).join("");
   const buttons = viewer.querySelectorAll("button");
   const panels = viewer.querySelectorAll(".cross-chart");
@@ -986,7 +1143,7 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
   signal.throwIfAborted();
   crossDrug.value = drug;
   crossFeature.value = feature;
-  const data = await post("/api/cross", {
+  const payload = {
     drug_projects: [...crossState.drug],
     omic_projects: [...crossState.omic],
     drug,
@@ -994,7 +1151,8 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
     feature_type: crossType.value,
     metric: crossMetric.value,
     tumor_type: crossTumor.value
-  }, signal);
+  };
+  const data = await post("/api/cross", payload, signal);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
   const pooled = meta?.n_datasets > 1
     ? ` <span>Pooled ρ ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))})</span>`
@@ -1010,20 +1168,26 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
       <p class="result-counts"><span>${fmt(rows.length)} analyzed · ${fmt(skipped.length)} skipped</span>${pooled}</p>` +
       (rows.length ? "" : `<p class="note">No selected combination had enough usable data. See skip reasons below.</p>`),
     mount(result) {
-      showCrossPlots(result, data.plots);
+      showCrossPlots(result, data.plots, CROSS_CHARTS, {
+        figure: {
+          name: "DROMAS_cross",
+          data: data.plot_data,
+          file: format => post("/api/cross", { ...payload, format }).then(body => body.plots)
+        }
+      });
       if (rows.length) result.append(pagedDetails(rows, [
         { key: "study", label: "Drug × omics" },
         { key: "dataset_type", label: "Model type" },
         { key: "effect", label: "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
         { key: "n", label: "Samples" }
-      ], "Combination results"));
+      ], "Combination results", 8, "DROMAS_cross_results"));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omic_project", label: "Omics dataset" },
         { key: "n_matched", label: "Matched samples" },
         { key: "reason", label: "Reason" }
-      ], "Skipped combinations"));
+      ], "Skipped combinations", 8, "DROMAS_cross_skipped"));
     }
   };
 }, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()), true);
@@ -1178,7 +1342,7 @@ function wireAnalysis(id, progress, analyze, ready = () => true, revealResults =
 }
 
 const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
-  const data = await post("/api/pair", {
+  const payload = {
     project: activePair.drug_project,
     omic_project: activePair.omic_project,
     drug: pairSelection.drug,
@@ -1186,7 +1350,8 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
     feature_type: activePair.feature_type,
     metric: activePair.metric,
     tumor_type: tumorSelect.value
-  }, signal);
+  };
+  const data = await post("/api/pair", payload, signal);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
   const pooled = meta?.n_datasets > 1
     ? `<p class="note"><strong>Pooled effect</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}, ${esc(fmt(meta.n_datasets))} datasets).</p>`
@@ -1219,9 +1384,14 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
     : "";
   return {
     status: data.metric_info?.description || metricLabel(data.metric),
-    content: figures(data.plots, plotCaptions) + note +
-    table(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })),
-      columns, "Pair analysis results", "No matched samples were found.") + pooled
+    content: figures(data.plots, plotCaptions, {
+      name: "DROMAS_pair",
+      data: data.plot_data,
+      file: format => post("/api/pair", { ...payload, format }).then(result => result.plots)
+    }) + note +
+    tableBlock(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })),
+      columns, "Pair analysis results", "No matched samples were found.",
+      "DROMAS_pair_results") + pooled
   };
 }, () => pairSelection?.ready === true, true);
 
@@ -1675,12 +1845,14 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
     metric: el("batch-metric").value,
     p_threshold: Number(el("batch-p").value),
     effect_threshold: Number(el("batch-effect").value),
-    top_n: 25
+    top_n: 25,
+    // The volcano draws every hit; shipping all of them would triple the
+    // page payload. The CSV download re-requests them on demand.
+    plot_data: false
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
   if (maxRaw) payload.max_features = Number(maxRaw);
-  const data = await post("/api/batch", payload, signal);
-  const displayNote = data.data.length < data.n_features
+  const data = await post("/api/batch", payload, signal);  const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
   // Echo the exact combination that ran: the anchor is the one value a reader
   // cannot recover from the table alone.
@@ -1696,7 +1868,15 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
     // plots first, then the collapsible hit table, matching the Cross panel
     mount(result) {
       showCrossPlots(result, data.plots,
-        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]]);
+        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]],
+        { figure: {
+          name: "DROMAS_batch",
+          data: data.plot_data,
+          dataRequest: () => post("/api/batch", { ...payload, plot_data: true })
+            .then(body => body.plot_data),
+          file: format => post("/api/batch", { ...payload, format })
+            .then(body => body.plots)
+        } });
       if (data.data.length) {
         result.append(pagedDetails(data.data, [
           { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
@@ -1705,7 +1885,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
           { key: "q_value", label: "q-value" },
           { key: "n_samples", label: "Samples" },
           { key: "direction", label: "Direction" }
-        ], "Batch screen results"));
+        ], "Batch screen results", 8, "DROMAS_batch_results"));
       }
     }
   };
@@ -1971,7 +2151,8 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
     metric: batchAdv.metric.value,
     p_threshold: Number(el("batch-adv-p").value),
     effect_threshold: Number(el("batch-adv-effect").value),
-    top_n: 100
+    top_n: 100,
+    plot_data: false
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
   if (maxRaw) payload.max_features = Number(maxRaw);
@@ -1988,7 +2169,15 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
     // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
       showCrossPlots(result, data.plots,
-        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]]);
+        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]],
+        { figure: {
+          name: "DROMAS_batch_advanced",
+          data: data.plot_data,
+          dataRequest: () => post("/api/batch_advanced",
+            { ...payload, plot_data: true }).then(body => body.plot_data),
+          file: format => post("/api/batch_advanced", { ...payload, format })
+            .then(body => body.plots)
+        } });
       if (data.data.length) {
         result.append(pagedDetails(data.data, [
           { key: "drug_project", label: "Drug dataset" },
@@ -1998,31 +2187,32 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
           { key: "p_value", label: "p-value" },
           { key: "q_value", label: "q-value" },
           { key: "n_samples", label: "Samples" }
-        ], "Advanced batch results"));
+        ], "Advanced batch results", 8, "DROMAS_batch_advanced_results"));
       }
       if (data.summary?.length) result.append(pagedDetails(data.summary, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omics_project", label: "Omics dataset" },
         { key: "n_features", label: `Screened ${unit}` },
         { key: "n_significant", label: "Significant" }
-      ], "Datasets screened"));
+      ], "Datasets screened", 8, "DROMAS_batch_advanced_datasets"));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omics_project", label: "Omics dataset" },
         { key: "reason", label: "Reason" }
-      ], "Skipped combinations"));
+      ], "Skipped combinations", 8, "DROMAS_batch_advanced_skipped"));
     }
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&
   (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()));
 
 wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
-  const data = await post("/api/clinical", {
+  const payload = {
     drug: el("clin-drug").value.trim(),
     feature: el("clin-feature").value.trim(),
     tumor_type: el("clin-tumor").value || "all",
     normalization: el("clin-norm").value
-  });
+  };
+  const data = await post("/api/clinical", payload);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
   const aucMeta = Array.isArray(data.auc_meta) ? data.auc_meta[0] : data.auc_meta;
   const count = meta.n_datasets;
@@ -2030,13 +2220,14 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
   // of their labelled samples — "partial" rows ARE in the meta above.
   const ledger = Array.isArray(data.sample_ledger) ? data.sample_ledger : [];
   const ledgerTable = ledger.length
-    ? table(ledger, [
+    ? tableBlock(ledger, [
         { key: "cohort", label: "Cohort" },
         { key: "status", label: "Status" },
         { key: "reason", label: "Reason" },
         { key: "n_labelled", label: "Labelled" },
         { key: "n_matched", label: "Matched" }
-      ], "Sample accounting (partial cohorts are still pooled)", "")
+      ], "Sample accounting (partial cohorts are still pooled)", "",
+      "DROMAS_clinical_sample_accounting")
     : "";
   const clinicalCharts = [
     ["forest", "Effect sizes", "Per-cohort AUROC with the meta-pooled estimate"],
@@ -2048,7 +2239,7 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
     : "";
   return {
     status: `Pooled AUROC ${fmt(pooledAuc)} across ${fmt(count)} ${count === 1 ? "cohort" : "cohorts"}.`,
-    content: table(data.data, [
+    content: tableBlock(data.data, [
       { key: "cohort", label: "Cohort" },
       { key: "tumor_type", label: "Tumor type" },
       { key: "effect_size", label: "Cliff's delta", digits: 4 },
@@ -2056,14 +2247,22 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
       { key: "auc", label: "AUROC", digits: 4 },
       { key: "n_response", label: "Responders" },
       { key: "n_non_response", label: "Non-responders" }
-    ], "Clinical validation results", "No matching cohorts were found.") +
+    ], "Clinical validation results", "No matching cohorts were found.",
+      "DROMAS_clinical_results") +
     `<p class="note"><strong>Pooled AUROC</strong> ${esc(fmt(pooledAuc, 4))}${aucNote} — meta-analysis of per-cohort AUCs, not the raw pooled values.</p>` +
     `<p class="note"><strong>Pooled Cliff's delta</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}).</p>` +
     ledgerTable,
     // plots first, matching the Cross panel: figures above the tables
     mount(result) {
-      showCrossPlots(result, data.plots, clinicalCharts,
-        { before: result.querySelector("h3") });
+      showCrossPlots(result, data.plots, clinicalCharts, {
+        before: result.querySelector("h3"),
+        figure: {
+          name: "DROMAS_clinical",
+          data: data.plot_data,
+          file: format => post("/api/clinical", { ...payload, format })
+            .then(body => body.plots)
+        }
+      });
     }
   };
 });
@@ -2361,13 +2560,14 @@ function renderDrugFeature(data, drug) {
     n_measured: d.n_measured
   }));
   let html = `<h3>${esc(drug)} across ${fmt(data.n_datasets)} datasets</h3>`;
-  html += table(summary, [
+  html += tableBlock(summary, [
     { key: "project", label: "Dataset" },
     { key: "dataset_type", label: "Model type" },
     { key: "metric", label: "Metric", digits: 0 },
     { key: "n_measured", label: "Measured samples" },
     { key: "n_samples", label: "Samples" }
-  ], "Response by dataset", "No datasets measured this drug.");
+  ], "Response by dataset", "No datasets measured this drug.",
+  `DROMAS_${drug.replace(/[^A-Za-z0-9_-]/g, "_")}_response_summary`);
 
   for (const d of data.datasets) {
     const cols = [
@@ -2461,6 +2661,11 @@ async function loadDfPlot() {
       view === "datasets"
         ? "Box per dataset, points per sample; stored scale, no cross-dataset normalization"
         : "Within-dataset groups; Kruskal-Wallis p in the caption; small groups hidden"
+    }, {
+      name: "DROMAS_drug_feature",
+      data: data.plot_data,
+      file: format => api(`/api/drug_feature_plot?${key}&format=${format}`)
+        .then(body => body.plot)
     });
   } catch (error) {
     el("df-plot").innerHTML = "";
@@ -2885,6 +3090,11 @@ async function showInventoryFigure(view) {
     const data = await loadInventoryFigure(view);
     holder.innerHTML = figures({ plot: data.plot }, {
       plot: INVENTORY_CAPTIONS[view] || view
+    }, {
+      name: `DROMAS_inventory_${view}`,
+      data: data.plot_data,
+      file: format => api(`/api/inventory_plot?view=${view}&top=15&format=${format}`)
+        .then(body => body.plot)
     });
     el("inventory-note").hidden = view !== "matrix";
     if (view === "matrix") {
@@ -2914,7 +3124,12 @@ async function loadGlobalFigure(cache, key, endpoint, statusEl, plotEl,
     const data = await api(endpoint);
     cache.set(key, data);
     setStatus(statusEl, "");
-    plotEl.innerHTML = figures({ plot: data.plot }, { plot: caption });
+    const view = new URLSearchParams(endpoint.split("?")[1] || "").get("view");
+    plotEl.innerHTML = figures({ plot: data.plot }, { plot: caption }, {
+      name: `DROMAS_${view || "figure"}`,
+      data: data.plot_data,
+      file: format => api(`${endpoint}&format=${format}`).then(body => body.plot)
+    });
   } catch (error) {
     setStatus(statusEl, `Could not load figure. ${error.message}`, true);
   }

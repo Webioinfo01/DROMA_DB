@@ -34,7 +34,7 @@ diverge. Each interface is tuned for its audience:
 | Audience | Entry point | Experience |
 |---|---|---|
 | R user | `library(DROMAS)` | talks to the engine directly; full feature surface, programmable |
-| Browser user | `http://<host>:8000` | all 16 capabilities as interactive pages, zero install |
+| Browser user | `http://<host>:8000` | all 17 capabilities as interactive pages, zero install |
 | AI user, own machine | one stdio MCP config | local mode: the MCP server spawns plumber itself, stops it on exit |
 | AI user, remote | `https://<host>/mcp` + Bearer key | your server computes; the agent only asks |
 
@@ -60,10 +60,13 @@ so nothing is web-only or MCP-only:
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
 | Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
 | Sample / drug annotation lookup | Browse Data tab | `dromas_api_annotations()` | `GET /api/annotations` | `search_annotations` |
+| Figure / table downloads (PNG, SVG, PDF + the data behind the figure) | every figure and result table has a download bar | `dromas_to_base64()`, `dromas_plot_data()` | `format=` on plot endpoints, `plot_data` in the response | figures already arrive as images; no file download |
 
 Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
+The same payload carries `plot_data`: the table each figure was drawn from,
+so a downloaded CSV and the picture on screen cannot disagree.
 
 Figures carry a `surface`: `light` (default, white background) for the
 analysis pages, `dark` for the front page hero plate and for dark-mode
