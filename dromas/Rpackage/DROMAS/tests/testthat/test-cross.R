@@ -77,6 +77,33 @@ test_that("analyzeDrugOmicPair() pins the omics project", {
   expect_equal(res$data$effect, cross$data$effect, tolerance = 1e-12)
 })
 
+test_that("analyzeDrugOmicCross() matches analyzeDrugOmicPair() in every combination", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # The cross engine runs one vectorised cor() per combination; the pair
+  # workflow runs cor.test() per project. The two must agree to numerical
+  # precision in every combination, or the batch screen (which uses the
+  # cross engine) could not be trusted against the pair page.
+  combos <- list(c("CCLE", "CCLE"), c("GDSC2", "CCLE"), c("CCLE", "GDSC"))
+  cross <- analyzeDrugOmicCross(
+    con, drug_projects = unique(vapply(combos, `[`, character(1), 1)),
+    omic_projects = unique(vapply(combos, `[`, character(1), 2)),
+    feature = "CACNA1H", drug = "Paclitaxel", metric = "auc"
+  )
+  for (combo in combos) {
+    key <- paste(combo, collapse = " \u00d7 ")
+    expect_true(key %in% cross$data$study, label = key)
+    pair <- analyzeDrugOmicPair(con, combo[[1]], "CACNA1H", "Paclitaxel",
+                                omic_project = combo[[2]])
+    row <- cross$data[cross$data$study == key, ]
+    expect_equal(row$effect, pair$data$effect[[1]], tolerance = 1e-12)
+    expect_equal(row$p, pair$data$p[[1]], tolerance = 1e-12)
+    expect_identical(row$n, pair$data$n)
+  }
+})
+
 test_that("dromas_meta_concon() reports REML/HK estimates and a prediction interval", {
   stats <- data.frame(
     study = c("A", "B", "C", "D"),
