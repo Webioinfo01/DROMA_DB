@@ -28,7 +28,8 @@ plotCorrelation(
 \item{method}{Correlation method passed to \code{\link[stats:cor.test]{stats::cor.test()}}.}
 
 \item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
-with light marks, for the front page hero plate).}
+with light marks and the front page hero's KDE density bands, for the
+hero plate).}
 }
 \value{
 A ggplot object.

@@ -114,6 +114,11 @@ NULL
 #' own. This is the dark-surface counterpart of [.dromas_theme()] and is
 #' what makes a live figure sit inside the card instead of on top of it.
 #'
+#' The grid, the axis edges and the two-tone axis titles are the static
+#' artwork's own measurements (`#537263` grid, `#668D7C` axis edges, a
+#' near-white y title over a muted x title), shared by the scatter and
+#' the event cards so the two cannot drift apart.
+#'
 #' @param base_size Base font size in points.
 #' @return A ggplot2 theme.
 #' @noRd
@@ -127,16 +132,47 @@ NULL
                                                colour = NA),
       panel.border = ggplot2::element_blank(),
       panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major = ggplot2::element_line(colour = "#47685A",
+      panel.grid.major = ggplot2::element_line(colour = "#537263",
                                                linewidth = 0.4),
       axis.ticks = ggplot2::element_blank(),
       axis.text = ggplot2::element_text(colour = pal$muted, size = 14),
-      axis.title = ggplot2::element_text(colour = pal$text, size = 17),
+      axis.title.y = ggplot2::element_text(colour = pal$text, size = 17),
+      axis.title.x = ggplot2::element_text(colour = pal$muted, size = 17),
+      axis.line.x = ggplot2::element_line(colour = "#668D7C",
+                                          linewidth = 0.7),
+      axis.line.y = ggplot2::element_line(colour = "#668D7C",
+                                          linewidth = 0.7),
       plot.title = ggplot2::element_blank(),
       plot.subtitle = ggplot2::element_blank(),
       legend.position = "none",
       plot.margin = ggplot2::margin(8, 10, 6, 4)
     )
+}
+
+#' Translucent mark colour
+#'
+#' The card artwork layers marks at partial alpha rather than pre-blending
+#' them, so the plate colour shows through. `grDevices::adjustcolor` is
+#' already an Imports dependency; `scales::alpha` is not.
+#'
+#' @param colour Base colour (hex).
+#' @param alpha Alpha in [0, 1].
+#' @return An 8-digit hex colour string.
+#' @noRd
+.dromas_alpha <- function(colour, alpha) {
+  grDevices::adjustcolor(colour, alpha.f = alpha)
+}
+
+#' AUC axis tick labels
+#'
+#' The static card writes the AUC ticks as `0, 0.25, 0.50, 0.75, 1.00`;
+#' ggplot2 would print the origin as `0.00`.
+#'
+#' @param breaks Numeric vector of breaks.
+#' @return Character vector of labels.
+#' @noRd
+.dromas_auc_labels <- function(breaks) {
+  ifelse(breaks == 0, "0", sprintf("%.2f", breaks))
 }
 
 #' Reflected kernel density for a bounded response
@@ -192,18 +228,15 @@ NULL
   p <- ggplot2::ggplot() +
     ggplot2::scale_x_continuous(limits = c(0.35, length(groups) + 0.65),
                                 expand = c(0, 0)) +
-    ggplot2::scale_y_continuous(breaks = breaks) +
+    ggplot2::scale_y_continuous(
+      breaks = breaks,
+      labels = if (auc_like) .dromas_auc_labels else ggplot2::waiver()
+    ) +
     ggplot2::coord_cartesian(ylim = ylim, clip = "off") +
     ggplot2::labs(x = NULL, y = y_label) +
     .dromas_hero_theme() +
     ggplot2::theme(
       panel.grid.major.x = ggplot2::element_blank(),
-      panel.grid.major.y = ggplot2::element_line(colour = "#537263",
-                                                 linewidth = 0.4),
-      axis.line.x = ggplot2::element_line(colour = "#668D7C",
-                                          linewidth = 0.4),
-      axis.line.y = ggplot2::element_line(colour = "#668D7C",
-                                          linewidth = 0.4),
       axis.text.x = ggplot2::element_blank(),
       plot.margin = ggplot2::margin(8, 12, 78, 4)
     )
@@ -292,7 +325,8 @@ NULL
 #' @param title Plot title.
 #' @param method Correlation method passed to [stats::cor.test()].
 #' @param surface `"light"` (white card) or `"dark"` (transparent background
-#'   with light marks, for the front page hero plate).
+#'   with light marks and the front page hero's KDE density bands, for the
+#'   hero plate).
 #' @return A ggplot object.
 #' @export
 plotCorrelation <- function(x, y = NULL,
@@ -320,21 +354,38 @@ plotCorrelation <- function(x, y = NULL,
                       nrow(df))
 
   if (surface == "dark") {
-    # Front page card: density contours under the points, no in-figure
-    # title or subtitle (the card supplies both in its own type), and the
-    # same outer-grid-lines-as-axes look as the static artwork.
+    # Front page card: the static artwork is a 2-D KDE onion -- nested
+    # translucent bands with a thin contour at each band edge, under a
+    # scatter -- so the live figure draws the same thing rather than bare
+    # contour lines, and carries no in-figure title or subtitle (the card
+    # supplies both in its own type).
     rng <- range(df$y)
-    p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-      ggplot2::geom_density_2d(colour = pal$accent, alpha = 0.55,
-                               linewidth = 0.28, bins = 5) +
-      ggplot2::geom_point(colour = pal$point, alpha = 0.5, size = 0.9) +
+    p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y))
+    # Below ~10 points a 2-D KDE is noise, not shape; the card path
+    # rejects thin draws upstream, the analysis path still gets points.
+    if (nrow(df) >= 10L) {
+      p <- p +
+        ggplot2::stat_density_2d(
+          ggplot2::aes(fill = ggplot2::after_stat(level)),
+          geom = "polygon", bins = 9L, n = 200, colour = NA
+        ) +
+        ggplot2::scale_fill_gradient(
+          low = .dromas_alpha(pal$point, 0.03),
+          high = .dromas_alpha(pal$point, 0.5)
+        ) +
+        ggplot2::geom_density_2d(colour = .dromas_alpha(pal$point, 0.65),
+                                 linewidth = 0.45, bins = 9L, n = 200)
+    }
+    p <- p +
+      ggplot2::geom_point(colour = .dromas_alpha(pal$point, 0.35),
+                          size = 1.05) +
       ggplot2::labs(x = x_label, y = y_label) +
       ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.02)) +
       .dromas_hero_theme()
     if (rng[1] >= 0 && rng[2] <= 1) {
       p <- p + ggplot2::scale_y_continuous(
         limits = c(0, 1), breaks = c(0, 0.25, 0.5, 0.75, 1),
-        expand = c(0, 0)
+        labels = .dromas_auc_labels, expand = c(0, 0)
       )
     } else {
       p <- p + ggplot2::scale_y_continuous(

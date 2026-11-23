@@ -92,9 +92,33 @@ test_that("surface = 'dark' changes marks but keeps the light default", {
     hit[[1]]$aes_params$colour %||% NA_character_
   }
   expect_equal(layer_colour(light, "GeomPoint"), "#2C6E9B")
-  expect_equal(layer_colour(dark, "GeomPoint"), "#9BC9B8")
-  # The dark figure is the card style: density contours under the points.
-  expect_equal(layer_colour(dark, "GeomDensity2d"), "#F0F8F1")
+  # The dark figure is the card style: translucent tint marks and the KDE
+  # drawn as nested filled bands with a thin contour at each band edge --
+  # never a white line on the green plate.
+  expect_match(layer_colour(dark, "GeomPoint"), "^#9BC9B8")
+  expect_match(layer_colour(dark, "GeomDensity2d"), "^#9BC9B8")
+  expect_true(any(vapply(dark$layers, function(l) {
+    inherits(l$geom, "GeomPolygon")
+  }, logical(1))))
+})
+
+test_that("the dark card keeps a thin draw as a plain scatter", {
+  # Below the KDE's resolution the bands are noise; the hero path rejects
+  # thin draws upstream, but plotCorrelation() must still draw something.
+  thin <- list(A = list(expression = rnorm(6), drug = rnorm(6)))
+  p <- plotCorrelation(thin$A, surface = "dark")
+  expect_s3_class(p, "ggplot")
+  expect_false(any(vapply(p$layers, function(l) {
+    inherits(l$geom, "GeomPolygon")
+  }, logical(1))))
+  expect_length(Filter(function(l) inherits(l$geom, "GeomPoint"), p$layers), 1L)
+})
+
+test_that("the hero theme draws the card's grid and axis edges", {
+  th <- DROMAS:::.dromas_hero_theme()
+  expect_equal(th$panel.grid.major$colour, "#537263")
+  expect_equal(th$axis.line.x$colour, "#668D7C")
+  expect_equal(th$axis.line.y$colour, "#668D7C")
 })
 
 test_that("the pair API honours the surface parameter", {

@@ -811,3 +811,28 @@ Surprise me 的事件组合直接复用 `/api/pair` 的 `plotEventComparison()`
 
 **正式实现时的落点**：升级 R 包 `plotEventComparison()`（现在是灰底箱线 +
 jitter），不改 API 契约；本模板是视觉规范，不是线上渲染路径。
+
+## 追加：hero 连续卡审美对齐（2026-11-23）
+
+Surprise me 的连续组合走 `plotCorrelation(surface = "dark")`，原实现只画
+`geom_density_2d` 近白细轮廓（bins=5），与静态 hero（ccle-density.webp）的
+「KDE 洋葱色带 + 淡轮廓 + 浅绿点」差距明显：无线框感、白线在深绿底上发炸、
+无轴缘线、网格色与事件卡不一致。本次只动 R 包 `plot.R`，API 契约不变：
+
+- `plotCorrelation(surface="dark")`：`stat_density_2d(geom="polygon")` 9 层
+  填充色带（tint `#9BC9B8`，alpha 0.03→0.50 渐变）+ 同色淡轮廓
+  （alpha 0.65, lw 0.45）+ 点 alpha 0.35 / size 1.05；n < 10 退化为纯散点
+  （hero 路径上游已拒薄图，分析路径仍可出图）。
+- `.dromas_hero_theme()`：网格 `#47685A`→`#537263`（与事件卡、静态卡一致），
+  补轴缘线 `#668D7C`，y 轴标题近白、x 轴标题压暗（静态卡的双色处理）。
+- `.dromas_hero_event_plot()`：删掉与 theme 重复的网格/轴缘覆盖，AUC 刻度
+  改用 `.dromas_auc_labels()`（`0, 0.25, 0.50, 0.75, 1.00`，与静态卡逐字一致，
+  ggplot 默认会写成 `0.00`）。
+- 新增内部工具 `.dromas_alpha()`（`grDevices::adjustcolor`，已在 Imports；
+  不引 `scales`）。
+
+**验收**：mac 实测库内锚点对（CCLE Paclitaxel×CACNA1H n=467；GDSC2
+Dabrafenib×BRAF 63/642/48 与金标准一致），卡片比例 8×4.05 in 渲 PNG 目视
+比对静态 hero；`test-plot.R` 24 pass（新增锚点：填充色带存在、轮廓/点为 tint
+非白、薄图退化、hero theme 网格/轴缘色），全量 `test_dir` 见
+`scratch/hero-figure/test-full.log`。
