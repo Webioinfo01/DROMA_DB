@@ -357,13 +357,27 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
   where <- if (length(clauses)) paste0(" WHERE ", paste(clauses, collapse = " AND ")) else ""
   quoted <- as.character(DBI::dbQuoteIdentifier(con, table))
 
-  total <- DBI::dbGetQuery(
-    con, paste0("SELECT COUNT(*) AS n FROM ", quoted, where), params = params
-  )$n
-  page <- DBI::dbGetQuery(
-    con, paste0("SELECT * FROM ", quoted, where, " LIMIT ? OFFSET ?"),
-    params = c(params, list(limit, offset))
-  )
+  # DBI rejects a parameterised call when the SQL carries no placeholder
+  # ("Query does not require parameters"), which is exactly the unfiltered
+  # "All datasets" case, so the params only travel when they exist.
+  total <- if (length(params)) {
+    DBI::dbGetQuery(
+      con, paste0("SELECT COUNT(*) AS n FROM ", quoted, where), params = params
+    )$n
+  } else {
+    DBI::dbGetQuery(con, paste0("SELECT COUNT(*) AS n FROM ", quoted))$n
+  }
+  page <- if (length(params)) {
+    DBI::dbGetQuery(
+      con, paste0("SELECT * FROM ", quoted, where, " LIMIT ? OFFSET ?"),
+      params = c(params, list(limit, offset))
+    )
+  } else {
+    DBI::dbGetQuery(
+      con, paste0("SELECT * FROM ", quoted, " LIMIT ? OFFSET ?"),
+      params = list(limit, offset)
+    )
+  }
   list(status = "ok", kind = kind, table = table, total = as.integer(total),
        rows = .dromas_rows(page), has_more = (offset + limit) < total)
 }

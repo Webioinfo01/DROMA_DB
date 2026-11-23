@@ -207,6 +207,13 @@ test_that("annotation tables can be searched and paged", {
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
+  # Unfiltered browse: the "All datasets" default view must not trip DBI's
+  # "Query does not require parameters" error on the placeholder-free SQL.
+  unfiltered <- dromas_api_annotations(con, "samples", limit = 10)
+  expect_identical(unfiltered$status, "ok")
+  expect_gt(unfiltered$total, 0L)
+  expect_identical(length(unfiltered$rows), 10L)
+
   samples <- dromas_api_annotations(con, "samples", project = "CCLE",
                                     query = "A549", limit = 10)
   expect_identical(samples$status, "ok")

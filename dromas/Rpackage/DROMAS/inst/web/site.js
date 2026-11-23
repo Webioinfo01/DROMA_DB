@@ -2619,6 +2619,66 @@ async function loadBrowse(kind) {
   }
 }
 
+// The tumour-type select follows the chosen dataset: values come from
+// /api/tumor_types for that dataset, or every dataset's union when browsing
+// all. Cached per dataset so switching back and forth does not refetch.
+const browseTumorCache = new Map();
+
+async function syncBrowseTumorOptions() {
+  const project = el("sa-project").value;
+  const select = el("sa-tumor");
+  if (browseTumorCache.has(project)) {
+    fillBrowseTumorSelect(select, browseTumorCache.get(project));
+    return;
+  }
+  try {
+    const data = project
+      ? await api(`/api/tumor_types?project=${encodeURIComponent(project)}`)
+      : await browseAllTumorTypes();
+    const types = (data.tumor_types || []).map(t => ({ value: t.tumor_type ?? t.value, n: t.n }));
+    browseTumorCache.set(project, types);
+    fillBrowseTumorSelect(select, types);
+  } catch (error) {
+    // A failed option load must not break the table: keep "all" only.
+    fillBrowseTumorSelect(select, []);
+  }
+}
+
+// No single endpoint unions tumour types across datasets, so aggregate the
+// per-dataset counts client-side; each dataset is fetched once and cached.
+async function browseAllTumorTypes() {
+  const names = projects.map(p => p.project_name);
+  const pages = await Promise.all(names.map(name =>
+    api(`/api/tumor_types?project=${encodeURIComponent(name)}`)
+      .then(data => data.tumor_types || [])
+      .catch(() => [])));
+  const totals = new Map();
+  for (const page of pages) {
+    for (const t of page) {
+      totals.set(t.tumor_type, (totals.get(t.tumor_type) || 0) + (t.n || 0));
+    }
+  }
+  return {
+    tumor_types: [...totals.entries()]
+      .map(([tumor_type, n]) => ({ tumor_type, n }))
+      .sort((a, b) => b.n - a.n || (a.tumor_type < b.tumor_type ? -1 : 1))
+  };
+}
+
+function fillBrowseTumorSelect(select, types) {
+  const chosen = select.value;
+  fillSelect(select, ["all", ...types.map(t => t.value)], chosen, value => value === "all" ? "All tumor types" : value);
+  for (const option of select.options) {
+    const hit = types.find(t => t.value === option.value);
+    if (hit) option.textContent = `${hit.value} (${fmt(hit.n)})`;
+  }
+}
+
+el("sa-project").addEventListener("change", () => {
+  browseState.samples.offset = 0;
+  syncBrowseTumorOptions();
+});
+
 // CSV download walks every page so the file holds all matching rows, not just
 // the visible page. The 1000-row page size matches the API's per-request cap.
 async function downloadBrowse(kind) {
