@@ -14,9 +14,11 @@
 #' @noRd
 .dromas_first_feature_ids <- function(con, table, limit) {
   if (is.null(limit)) return(NULL)
-  sql <- sprintf("SELECT feature_id FROM %s LIMIT ?",
+  sql <- sprintf("SELECT feature_id FROM %s",
                  as.character(DBI::dbQuoteIdentifier(con, table)))
-  as.character(DBI::dbGetQuery(con, sql, params = list(as.integer(limit)))$feature_id)
+  if (is.finite(limit)) sql <- paste0(sql, " LIMIT ?")
+  as.character(DBI::dbGetQuery(con, sql,
+                               params = if (is.finite(limit)) list(as.integer(limit)) else NULL)$feature_id)
 }
 
 #' Screen one anchor against every row of the other matrix
@@ -130,15 +132,21 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 
 #' Screen every selected response dataset against every selected omics dataset
 #'
-#' Each combination calls [batchScreen()] and keeps its own results. Pairs that
-#' cannot be analysed are collected in `skipped`, as in
-#' [analyzeDrugOmicCross()].
+#' The combinations are analysed together with the engine behind
+#' [analyzeDrugOmicCross()]: one vectorised correlation per combination gives
+#' the per-dataset statistics of every screened row, which are then pooled
+#' per row with [dromas_meta_concon_many()]. The result therefore has one row
+#' per screened feature, not one per feature and dataset pair, and its pooled
+#' numbers are the ones the pair page shows for that feature.
+#' Combinations that cannot be analysed are collected in `skipped`.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param params A list with `direction`, `drug_projects`, `omic_projects`,
 #'   the anchor (`drug` or `feature`), and the screening settings.
-#' @return A list with one row per screened feature in `data`, one row per
-#'   dataset pair in `summary`, and `skipped`.
+#' @return A list with one row per screened feature in `data` (pooled
+#'   `effect_size`, `p_value`, `q_value`, `n_datasets`, `i2`, ...),
+#'   per-combination statistics in `studies`, one row per analysed dataset
+#'   pair in `summary`, and `skipped`.
 #' @export
 batchScreenAdvanced <- function(con, params) {
   direction <- .dromas_param_chr(params, "direction",
@@ -149,67 +157,124 @@ batchScreenAdvanced <- function(con, params) {
     stop("At least one response and one omics dataset are required",
          call. = FALSE)
   }
-  p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
-  effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
+  adjust_method <- .dromas_param_chr(params, "adjust_method", "BH")
   max_features <- .dromas_param_int(params, "max_features", NULL)
+  min_samples <- .dromas_param_num(params, "min_samples", 3L)
+  feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
+  metric <- .dromas_param_chr(params, "metric", "auc")
+  censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
+  tumor_type <- .dromas_param_chr(params, "tumor_type", "all")
 
-  rows <- list()
-  summaries <- list()
-  skipped <- data.frame(
-    drug_project = character(0), omics_project = character(0),
-    n_features = integer(0), n_significant = integer(0), reason = character(0),
-    stringsAsFactors = FALSE
-  )
-  for (dp in drug_projects) {
-    for (op in omic_projects) {
-      res <- tryCatch(batchScreen(
-        con, direction = direction, drug_project = dp, omics_project = op,
-        drug = .dromas_param_chr(params, "drug"),
-        feature = .dromas_param_chr(params, "feature"),
-        feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
-        metric = .dromas_param_chr(params, "metric", "auc"),
-        min_samples = .dromas_param_num(params, "min_samples", 3L),
-        p_threshold = p_threshold, effect_threshold = effect_threshold,
-        adjust_method = .dromas_param_chr(params, "adjust_method", "BH"),
-        max_features = max_features,
-        censor_filter = .dromas_param_chr(params, "censor_filter", "all")
-      ), error = identity)
-      if (inherits(res, "error")) {
-        skipped <- rbind(skipped, data.frame(
-          drug_project = dp, omics_project = op, n_features = NA_integer_,
-          n_significant = NA_integer_, reason = conditionMessage(res),
-          stringsAsFactors = FALSE
-        ))
-        next
+  if (identical(direction, "features")) {
+    anchor <- .dromas_param_chr(params, "drug")
+    if (is.null(anchor)) stop("'drug' is required for a feature screen",
+                              call. = FALSE)
+  } else {
+    anchor <- .dromas_param_chr(params, "feature")
+    if (is.null(anchor)) stop("'feature' is required for a drug screen",
+                              call. = FALSE)
+  }
+
+  # `max_features` keeps the first rows the screened tables share, so the
+  # feature limit is the number of pooled rows the user sees. The tables
+  # list their features in different orders, so "first N of each" would pool
+  # the union of N-sized sets (10 and 10 can give 11). Only ids are read to
+  # find the shared set; NULL loads every row.
+  feature_ids <- NULL
+  if (!is.null(max_features)) {
+    screen_projects <- if (identical(direction, "features")) omic_projects else drug_projects
+    tables <- lapply(screen_projects, function(p) {
+      if (identical(direction, "features")) {
+        dromas_matrix_table(con, p, feature_type)
+      } else {
+        dromas_resolve_table(con, p, type = "drug", metric = metric)
       }
-      summarized <- res$data
-      summarized$drug_project <- dp
-      summarized$omics_project <- op
-      rows[[paste(dp, op, sep = " / ")]] <- summarized
-      summaries[[paste(dp, op, sep = " / ")]] <- data.frame(
-        drug_project = dp, omics_project = op,
-        n_features = nrow(res$data), n_significant = nrow(res$significant),
+    })
+    shared <- Reduce(intersect, lapply(
+      tables, function(table) .dromas_first_feature_ids(con, table, limit = Inf)
+    ))
+    shared <- head(shared[!is.na(shared)], max_features)
+    feature_ids <- stats::setNames(rep(list(shared), length(screen_projects)),
+                                   screen_projects)
+  }
+  setup <- .dromas_cross_setup(
+    con, direction, drug_projects, omic_projects, anchor,
+    feature_type, metric, censor_filter, tumor_type, min_samples,
+    features = feature_ids
+  )
+
+  skipped <- .dromas_skipped_frame()
+  for (combo in setup$combos) {
+    if (!is.null(combo$problem)) {
+      skipped <- rbind(skipped, data.frame(
+        drug_project = combo$drug_project, omics_project = combo$omic_project,
+        n_matched = as.integer(combo$n_matched), reason = combo$problem,
         stringsAsFactors = FALSE
-      )
+      ))
     }
   }
-  data <- if (length(rows)) {
-    combined <- do.call(rbind, rows)
-    combined[order(combined$p_value), , drop = FALSE]
-  } else data.frame(
-    drug_project = character(0), omics_project = character(0),
-    feature_id = character(0), effect_size = numeric(0), p_value = numeric(0),
-    q_value = numeric(0), n_samples = integer(0), direction = character(0),
-    stringsAsFactors = FALSE
+  rownames(skipped) <- NULL
+
+  stats <- .dromas_cross_stats(
+    setup, Filter(function(c) is.null(c$problem), setup$combos)
   )
+  summary <- .dromas_advanced_summary(stats)
+  if (!nrow(stats)) {
+    data <- .dromas_advanced_empty()
+  } else {
+    data <- dromas_meta_concon_many(stats)
+    # with several combinations, a feature seen in only one has no pooled
+    # estimate to compare with the others (its p is a single-dataset p); it
+    # is dropped rather than ranked against true pooled rows
+    if (nrow(summary) >= 2L) data <- data[data$n_datasets >= 2L, , drop = FALSE]
+    if (nrow(data)) {
+      data$q_value <- stats::p.adjust(data$p_value, method = adjust_method)
+      # total complete pairs behind the pooled estimate, summed over datasets
+      totals <- tapply(stats$n, stats$feature_id, sum)
+      data$n_total <- as.integer(totals[data$feature_id])
+      data <- data[, c("feature_id", "effect_size", "p_value", "q_value",
+                       "n_datasets", "n_total", "ci_lower", "ci_upper",
+                       "pi_lower", "pi_upper", "tau2", "i2", "method",
+                       "direction")]
+    } else {
+      data <- .dromas_advanced_empty()
+    }
+  }
   rownames(data) <- NULL
-  summary <- if (length(summaries)) do.call(rbind, summaries) else data.frame(
-    drug_project = character(0), omics_project = character(0),
-    n_features = integer(0), n_significant = integer(0), stringsAsFactors = FALSE
+  list(direction = direction, data = data, studies = stats, summary = summary,
+       skipped = skipped, feature_type = feature_type, metric = metric,
+       metric_info = dromas_metric_info(metric))
+}
+
+#' Per-combination row counts for the summary table
+#' @noRd
+.dromas_advanced_summary <- function(stats) {
+  if (!nrow(stats)) {
+    return(data.frame(
+      study = character(0), drug_project = character(0),
+      omics_project = character(0), n_features = integer(0),
+      n_significant = integer(0), stringsAsFactors = FALSE
+    ))
+  }
+  rows <- lapply(unique(stats$study), function(key) {
+    s <- stats[stats$study == key, , drop = FALSE]
+    data.frame(
+      study = key, drug_project = s$drug_project[[1]],
+      omics_project = s$omics_project[[1]], n_features = nrow(s),
+      n_significant = sum(s$p <= 0.05), stringsAsFactors = FALSE
+    )
+  })
+  do.call(rbind, rows)
+}
+
+#' Empty advanced result with the full column set
+#' @noRd
+.dromas_advanced_empty <- function() {
+  data.frame(
+    feature_id = character(0), effect_size = numeric(0), p_value = numeric(0),
+    q_value = numeric(0), n_datasets = integer(0), n_total = integer(0),
+    ci_lower = numeric(0), ci_upper = numeric(0), pi_lower = numeric(0),
+    pi_upper = numeric(0), tau2 = numeric(0), i2 = numeric(0),
+    method = character(0), direction = character(0), stringsAsFactors = FALSE
   )
-  metric <- .dromas_param_chr(params, "metric", "auc")
-  list(direction = direction, data = data, summary = summary,
-       skipped = skipped,
-       feature_type = .dromas_param_chr(params, "feature_type", "mRNA"),
-       metric = metric, metric_info = dromas_metric_info(metric))
 }

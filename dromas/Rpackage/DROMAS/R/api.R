@@ -1046,8 +1046,10 @@ dromas_api_batch <- function(con, params) {
 #' @param params Decoded JSON body; see [batchScreenAdvanced()]. `plot_data`
 #'   (default `TRUE`) controls whether the table behind the volcano travels
 #'   with the response.
-#' @return A list with `data` (capped hits), `summary`, `skipped`, a volcano
-#'   image of all retained hits and `plot_data` (the table behind it).
+#' @return A list with `data` (one pooled row per screened feature, capped at
+#'   `top_n`), `studies` (the per-dataset statistics those rows were pooled
+#'   from, capped the same way), `summary`, `skipped`, a volcano image of all
+#'   retained hits and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch_advanced <- function(con, params) {
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
@@ -1057,10 +1059,20 @@ dromas_api_batch_advanced <- function(con, params) {
   volcano <- if (nrow(res$data)) {
     plotMetaVolcano(res$data, p_threshold = p_threshold,
                     effect_threshold = effect_threshold,
-                    title = "Advanced batch screen")
+                    title = if (identical(res$direction, "drugs")) {
+                      "Pooled across datasets: drugs"
+                    } else {
+                      "Pooled across datasets: features"
+                    })
   } else NULL
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
+  shown <- utils::head(res$data, top_n)
+  studies <- if (nrow(res$studies)) {
+    res$studies[res$studies$feature_id %in% shown$feature_id, , drop = FALSE]
+  } else {
+    res$studies
+  }
   list(
     status = "ok",
     mode = "advanced",
@@ -1070,10 +1082,13 @@ dromas_api_batch_advanced <- function(con, params) {
     metric_info = res$metric_info,
     n_features = nrow(res$data),
     n_combinations = nrow(res$summary),
-    n_significant = sum(res$summary$n_significant),
+    n_significant = nrow(getSignificantFeatures(
+      res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
+    )),
     summary = res$summary,
     skipped = res$skipped,
-    data = utils::head(res$data, top_n),
+    data = shown,
+    studies = studies,
     plots = list(volcano = dromas_to_base64(volcano, format = format,
                                             width = 8, height = 5.5)),
     plot_data = if (include_data) {

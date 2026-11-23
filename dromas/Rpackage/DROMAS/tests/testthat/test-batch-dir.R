@@ -40,7 +40,7 @@ test_that("batch screens drugs of one selected response project", {
   expect_gt(nchar(res$plots$volcano), 1000)
 })
 
-test_that("advanced batch screens every matching dataset pair", {
+test_that("advanced batch pools every dataset pair into one row per feature", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
@@ -59,10 +59,52 @@ test_that("advanced batch screens every matching dataset pair", {
   expect_equal(sort(unique(res$summary$omics_project)), c("CCLE", "GDSC"))
   expect_true(all(c("drug_project", "omics_project", "n_features",
                     "n_significant") %in% names(res$summary)))
-  expect_true(all(c("drug_project", "omics_project", "feature_id",
-                    "effect_size", "p_value", "q_value", "n_samples") %in%
-                    names(res$data)))
+
+  # one pooled row per feature; the limit is on shared features, so 10
+  # means 10 rows, not the union of two different "first 10" sets
+  expect_identical(nrow(res$data), 10L)
+  expect_identical(anyDuplicated(res$data$feature_id), 0L)
+  expect_true(all(c("feature_id", "effect_size", "p_value", "q_value",
+                    "n_datasets", "n_total", "ci_lower", "ci_upper", "i2",
+                    "tau2", "method", "direction") %in% names(res$data)))
+  expect_true(all(res$data$n_datasets == 4L))
+  expect_true(all(res$data$method == "fisher_z_reml_hk"))
+  expect_true(all(is.finite(res$data$n_total) & res$data$n_total > 0L))
+  # the per-dataset rows the pooled estimate came from travel with the response
+  expect_true(all(c("study", "feature_id", "effect", "p", "n") %in%
+                    names(res$studies)))
+  expect_identical(nrow(res$studies), 40L)
   expect_gt(nchar(res$plots$volcano), 1000)
+})
+
+test_that("advanced batch rows equal the pair page's pooled estimate", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # the same four combinations, screened and pooled
+  res <- batchScreenAdvanced(con, list(
+    mode = "features",
+    drug_projects = as.list(c("CCLE", "GDSC2")),
+    omic_projects = as.list(c("CCLE", "GDSC")),
+    drug = "Paclitaxel", feature_type = "mRNA", metric = "auc",
+    max_features = 100
+  ))
+  feature <- res$data$feature_id[[1]]
+  row <- res$data[res$data$feature_id == feature, ]
+  cross <- analyzeDrugOmicCross(
+    con, drug_projects = c("CCLE", "GDSC2"), omic_projects = c("CCLE", "GDSC"),
+    feature = feature, drug = "Paclitaxel", feature_type = "mRNA", metric = "auc"
+  )
+  expect_equal(row$effect_size, cross$meta$effect_size, tolerance = 0)
+  expect_equal(row$p_value, cross$meta$p_value, tolerance = 0)
+  expect_identical(row$n_datasets, cross$meta$n_datasets)
+  expect_equal(row$ci_lower, cross$meta$ci_lower, tolerance = 0)
+  expect_equal(row$i2, cross$meta$i2, tolerance = 0)
+  # and each pooled row is the pooling of its own per-dataset rows
+  studies <- res$studies[res$studies$feature_id == feature, ]
+  expect_equal(row$effect_size, dromas_meta_concon(studies)$effect_size,
+               tolerance = 0)
 })
 
 test_that("a drug screen accepts the legacy project name", {

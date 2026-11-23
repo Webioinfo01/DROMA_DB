@@ -140,8 +140,10 @@
 #' Load one anchor vector per project
 #'
 #' `features` names the rows to keep on the screen side; `NULL` loads every
-#' row. A single-id cross run reads one row, a batch screen reads its
-#' feature subset once and tests every row out of memory.
+#' row, a character vector is used for every project, and a named list gives
+#' each project its own rows (a name that is missing loads every row). A
+#' single-id cross run reads one row, a batch screen reads its feature subset
+#' once and tests every row out of memory.
 #' @noRd
 .dromas_cross_sources <- function(con, projects, kind = c("drug_vector",
                                                           "drug_matrix",
@@ -150,6 +152,9 @@
                                   anchor, feature_type, metric,
                                   censor_filter = "all", features = NULL) {
   kind <- match.arg(kind)
+  per_project <- function(project) {
+    if (is.list(features)) features[[project]] else features
+  }
   stats::setNames(lapply(projects, function(project) {
     tryCatch({
       if (kind == "drug_vector") {
@@ -164,7 +169,7 @@
         list(project = project, table = table,
              columns = .dromas_sample_columns(con, table),
              dataset_type = dromas_project_info(con, project)$dataset_type[[1]],
-             values = dromas_load_matrix(con, table, features = features))
+             values = dromas_load_matrix(con, table, features = per_project(project)))
       } else if (kind == "omic_vector") {
         table <- dromas_matrix_table(con, project, feature_type)
         m <- dromas_load_matrix(con, table, features = anchor)
@@ -178,7 +183,7 @@
         list(project = project, table = table,
              columns = .dromas_sample_columns(con, table),
              dataset_type = NULL,
-             values = dromas_load_matrix(con, table, features = features))
+             values = dromas_load_matrix(con, table, features = per_project(project)))
       }
     }, error = identity)
   }), projects)
@@ -335,7 +340,9 @@
 #' @noRd
 .dromas_cross_stats <- function(setup, combos = NULL) {
   if (is.null(combos)) combos <- setup$combos
-  rows <- Filter(Negate(is.null), lapply(combos, .dromas_cross_combo_stats, setup))
+  rows <- Filter(Negate(is.null), lapply(
+    combos, function(combo) .dromas_cross_combo_stats(setup, combo)
+  ))
   if (length(rows)) {
     do.call(rbind, rows)
   } else {
