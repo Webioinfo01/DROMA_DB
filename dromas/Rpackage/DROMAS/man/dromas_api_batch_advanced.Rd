@@ -9,11 +9,13 @@ dromas_api_batch_advanced(con, params)
 \arguments{
 \item{con}{A read-only DROMAS connection.}
 
-\item{params}{Decoded JSON body; see \code{\link[=batchScreenAdvanced]{batchScreenAdvanced()}}.}
+\item{params}{Decoded JSON body; see \code{\link[=batchScreenAdvanced]{batchScreenAdvanced()}}. \code{plot_data}
+(default \code{TRUE}) controls whether the table behind the volcano travels
+with the response.}
 }
 \value{
-A list with \code{data} (capped hits), \code{summary}, \code{skipped} and a volcano
-PNG of all retained hits.
+A list with \code{data} (capped hits), \code{summary}, \code{skipped}, a volcano
+image of all retained hits and \code{plot_data} (the table behind it).
 }
 \description{
 POST /api/batch_advanced handler

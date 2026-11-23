@@ -13,10 +13,12 @@ dromas_api_pair(con, params)
 \code{feature}, \code{feature_type}, \code{metric}, \code{zscore}, \code{min_samples},
 \code{censor_filter}, \code{tumor_type}, \code{omic_project} (optional project that
 provides the omics matrix; enables cross-dataset pairing), \code{surface}
-(\code{"light"} or \code{"dark"}; see \code{\link[=plotCorrelation]{plotCorrelation()}}).}
+(\code{"light"} or \code{"dark"}; see \code{\link[=plotCorrelation]{plotCorrelation()}}), \code{format} (\code{"png"}
+for the page, \code{"svg"} or \code{"pdf"} for a vector download).}
 }
 \value{
-A list with \code{data}, \code{meta}, \code{merged} and \code{plots} (base64 PNGs).
+A list with \code{data}, \code{meta}, \code{merged}, \code{plots} (base64 images in
+the requested format) and \code{plot_data} (the table behind each figure).
 }
 \description{
 POST /api/pair handler

@@ -12,11 +12,11 @@ dromas_api_cross(con, params)
 \item{params}{Decoded JSON body with \code{drug_projects} and \code{omic_projects}
 (string vectors, or \code{"auto"} for every matching dataset), \code{drug},
 \code{feature}, \code{feature_type}, \code{metric}, \code{zscore}, \code{min_samples},
-\code{censor_filter}, \code{tumor_type}.}
+\code{censor_filter}, \code{tumor_type}, \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}).}
 }
 \value{
-A list with \code{data} (one row per combination), \code{meta}, \code{skipped}
-and \code{plots} (grid and forest PNGs).
+A list with \code{data} (one row per combination), \code{meta}, \code{skipped},
+\code{plots} (base64 images) and \code{plot_data} (the table behind each figure).
 }
 \description{
 Every drug-dataset x omic-dataset combination for one drug and one feature.

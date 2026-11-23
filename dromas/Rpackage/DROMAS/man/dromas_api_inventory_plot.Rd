@@ -4,7 +4,7 @@
 \alias{dromas_api_inventory_plot}
 \title{Inventory figures for the Browse Data views}
 \usage{
-dromas_api_inventory_plot(con, view, top = 15L)
+dromas_api_inventory_plot(con, view, top = 15L, format = "png")
 }
 \arguments{
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
@@ -13,9 +13,13 @@ dromas_api_inventory_plot(con, view, top = 15L)
 \code{"drug_overlap"}, \code{"moa"}, or \code{"tumor_type"}.}
 
 \item{top}{Intersections or categories to show, where applicable.}
+
+\item{format}{Image format: \code{"png"} (default, shown on the page), \code{"svg"}
+or \code{"pdf"} (vector downloads).}
 }
 \value{
-A list with \code{status}, \code{view} and \code{plot} (base64 PNG).
+A list with \code{status}, \code{view}, \code{format}, \code{plot} (base64 image) and
+\code{plot_data} (the table the figure was drawn from).
 }
 \description{
 One endpoint per whole-library figure. Every figure is a global fact

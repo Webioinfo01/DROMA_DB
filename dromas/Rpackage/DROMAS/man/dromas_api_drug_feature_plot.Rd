@@ -12,7 +12,8 @@ dromas_api_drug_feature_plot(
   tumor_type = "all",
   data_type = "all",
   view = "datasets",
-  bins = 4L
+  bins = 4L,
+  format = "png"
 )
 }
 \arguments{
@@ -24,9 +25,12 @@ dromas_api_drug_feature_plot(
 \item{view}{\code{"datasets"}, \code{tumor_type}, \code{subtype}, \code{gender} or \code{age}.}
 
 \item{bins}{Quantile bins for \code{view = "age"}.}
+
+\item{format}{Image format: \code{"png"} (default), \code{"svg"} or \code{"pdf"}.}
 }
 \value{
-A list with \code{status}, \code{view} and \code{plot} (base64 PNG).
+A list with \code{status}, \code{view}, \code{format}, \code{plot} (base64 image) and
+\code{plot_data} (the table the figure was drawn from).
 }
 \description{
 \code{view = "datasets"} draws every measuring dataset in one panel. The

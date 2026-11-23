@@ -503,10 +503,15 @@ dromas_api_table_preview <- function(con, project, data_type,
 #' @param view Which figure: `"matrix"`, `"counts"`, `"sample_overlap"`,
 #'   `"drug_overlap"`, `"moa"`, or `"tumor_type"`.
 #' @param top Intersections or categories to show, where applicable.
-#' @return A list with `status`, `view` and `plot` (base64 PNG).
+#' @param format Image format: `"png"` (default, shown on the page), `"svg"`
+#'   or `"pdf"` (vector downloads).
+#' @return A list with `status`, `view`, `format`, `plot` (base64 image) and
+#'   `plot_data` (the table the figure was drawn from).
 #' @export
 dromas_api_inventory_plot <- function(con, view,
-                                      top = 15L) {
+                                      top = 15L,
+                                      format = "png") {
+  format <- .dromas_check_format(format)
   view <- match.arg(view, c("matrix", "counts", "sample_overlap",
                             "drug_overlap", "moa", "tumor_type"))
   sizes <- list(matrix = c(9, 7.5), counts = c(9, 6),
@@ -521,9 +526,10 @@ dromas_api_inventory_plot <- function(con, view,
     tumor_type = plotInventoryTumorTypes(con)
   )
   size <- sizes[[view]]
-  list(status = "ok", view = view,
-       plot = dromas_to_png_base64(plot, width = size[[1]],
-                                   height = size[[2]]))
+  list(status = "ok", view = view, format = format,
+       plot = dromas_to_base64(plot, format = format, width = size[[1]],
+                               height = size[[2]]),
+       plot_data = dromas_plot_data(plot))
 }
 
 #' Response distribution figure for the Drug Feature page
@@ -538,14 +544,18 @@ dromas_api_inventory_plot <- function(con, view,
 #'   [dromas_api_drug_feature()].
 #' @param view `"datasets"`, `tumor_type`, `subtype`, `gender` or `age`.
 #' @param bins Quantile bins for `view = "age"`.
-#' @return A list with `status`, `view` and `plot` (base64 PNG).
+#' @param format Image format: `"png"` (default), `"svg"` or `"pdf"`.
+#' @return A list with `status`, `view`, `format`, `plot` (base64 image) and
+#'   `plot_data` (the table the figure was drawn from).
 #' @export
 dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
                                          project = NULL,
                                          tumor_type = "all",
                                          data_type = "all",
                                          view = "datasets",
-                                         bins = 4L) {
+                                         bins = 4L,
+                                         format = "png") {
+  format <- .dromas_check_format(format)
   view <- match.arg(view, c("datasets", "tumor_type", "subtype",
                             "gender", "age"))
   feature <- dromas_api_drug_feature(
@@ -564,7 +574,9 @@ dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
   }
   height <- if (identical(view, "datasets")) max(5, 0.55 * feature$n_datasets + 2)
             else 5.5
-  list(status = "ok", view = view, project = project,
+  list(status = "ok", view = view, project = project, format = format,
        n_datasets = feature$n_datasets,
-       plot = dromas_to_png_base64(plot, width = 9, height = height))
+       plot = dromas_to_base64(plot, format = format, width = 9,
+                               height = height),
+       plot_data = dromas_plot_data(plot))
 }

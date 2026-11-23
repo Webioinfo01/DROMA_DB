@@ -12,13 +12,14 @@ dromas_api_clinical(con, ctrdb, params)
 \item{ctrdb}{A read-only connection to \code{ctrdb.sqlite}.}
 
 \item{params}{Decoded JSON body with \code{drug}, \code{feature}, \code{tumor_type},
-\code{data_type}, \code{normalization}.}
+\code{data_type}, \code{normalization}, \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}).}
 }
 \value{
 A list with \code{data} (per-cohort stats including \code{auc}), \code{meta}
 (pooled Cliff's delta), \code{auc_meta} (pooled AUC), \code{roc_auc}, \code{sample_ledger}
-(labelled cohorts excluded or only partially represented, and why) and
-\code{plots} (\code{forest} = pooled evidence, \code{cohorts} = per-cohort panels).
+(labelled cohorts excluded or only partially represented, and why),
+\code{plots} (\code{forest} = pooled evidence, \code{cohorts} = per-cohort panels) and
+\code{plot_data} (the table behind each figure).
 }
 \description{
 POST /api/clinical handler

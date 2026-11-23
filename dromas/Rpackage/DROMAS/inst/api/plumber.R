@@ -152,9 +152,10 @@ pr <- plumber::pr_get(pr, "/api/inventory_plot",
                       function(res, view = c("matrix", "counts",
                                              "sample_overlap", "drug_overlap",
                                              "moa", "tumor_type"),
-                                top = 15L) {
+                                top = 15L, format = "png") {
   .handle(res, dromas_api_inventory_plot(con, view = view,
-                                         top = as.integer(top)))
+                                         top = as.integer(top),
+                                         format = format))
 })
 
 pr <- plumber::pr_get(pr, "/api/drug_feature_plot",
@@ -162,11 +163,11 @@ pr <- plumber::pr_get(pr, "/api/drug_feature_plot",
                                 tumor_type = "all", data_type = "all",
                                 view = c("datasets", "tumor_type", "subtype",
                                          "gender", "age"),
-                                bins = 4L) {
+                                bins = 4L, format = "png") {
   .handle(res, dromas_api_drug_feature_plot(
     con, drug, metric = metric, project = project,
     tumor_type = tumor_type, data_type = data_type, view = view,
-    bins = as.integer(bins)
+    bins = as.integer(bins), format = format
   ))
 })
 

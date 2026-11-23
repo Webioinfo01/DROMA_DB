@@ -26,6 +26,19 @@
   as.numeric(value)[[1]]
 }
 
+#' Image format for a download request
+#'
+#' One name for the three delivery formats, validated at the edge so an
+#' unknown value is a 400 rather than a failed render deep inside ggsave.
+#' @noRd
+.dromas_param_format <- function(params, name = "format") {
+  format <- .dromas_param_chr(params, name, "png")
+  if (!format %in% c("png", "svg", "pdf")) {
+    stop("'", name, "' must be 'png', 'svg' or 'pdf'", call. = FALSE)
+  }
+  format
+}
+
 #' Coerce to a single integer, preserving NULL
 #' @noRd
 .dromas_param_int <- function(params, name, default = NULL) {
@@ -640,8 +653,10 @@ dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
 #'   `censor_filter`, `tumor_type`, `omic_project` (optional project that
 #'   provides the omics matrix; enables cross-dataset pairing), `surface`
-#'   (`"light"` or `"dark"`; see [plotCorrelation()]).
-#' @return A list with `data`, `meta`, `merged` and `plots` (base64 PNGs).
+#'   (`"light"` or `"dark"`; see [plotCorrelation()]), `format` (`"png"`
+#'   for the page, `"svg"` or `"pdf"` for a vector download).
+#' @return A list with `data`, `meta`, `merged`, `plots` (base64 images in
+#'   the requested format) and `plot_data` (the table behind each figure).
 #' @export
 dromas_api_pair <- function(con, params) {
   project <- .dromas_param(params, "project")
@@ -662,6 +677,7 @@ dromas_api_pair <- function(con, params) {
   if (!surface %in% c("light", "dark")) {
     stop("'surface' must be 'light' or 'dark'", call. = FALSE)
   }
+  format <- .dromas_param_format(params)
 
   if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
     return(.dromas_api_pair_event(con, params, project, drug, feature,
@@ -718,20 +734,25 @@ dromas_api_pair <- function(con, params) {
   }
 
   bg <- .dromas_surface(surface)$background
+  forest_plot <- if (nrow(res$data) > 1L) {
+    createForestPlot(res, surface = surface)
+  } else {
+    NULL
+  }
   res$plots <- list(
     # The card slot is close to 2:1, so the dark figure is rendered at the
     # card's own aspect instead of the analysis page's 7x5.
-    scatter = dromas_to_png_base64(
-      scatter_plot,
+    scatter = dromas_to_base64(
+      scatter_plot, format = format,
       width = if (surface == "dark") 8 else 7,
       height = if (surface == "dark") 4.05 else 5,
       bg = bg
     ),
-    forest = if (nrow(res$data) > 1L) {
-      dromas_to_png_base64(createForestPlot(res, surface = surface), bg = bg)
-    } else {
-      NULL
-    }
+    forest = dromas_to_base64(forest_plot, format = format, bg = bg)
+  )
+  res$plot_data <- list(
+    scatter = dromas_plot_data(scatter_plot),
+    forest = dromas_plot_data(forest_plot)
   )
   res$status <- "ok"
   res
@@ -793,23 +814,29 @@ dromas_api_pair <- function(con, params) {
   }
 
   bg <- .dromas_surface(surface)$background
+  forest_plot <- if (nrow(res$data) > 1L) {
+    createForestPlot(
+      res$data, meta = res$meta, effect_label = "Cliff's delta",
+      title = "Per-dataset effects", surface = surface
+    )
+  } else {
+    NULL
+  }
+  format <- .dromas_param_format(params)
   res$plots <- list(
     # The card slot is close to 2:1, so the dark figure is rendered at the
     # card's own aspect instead of the analysis page's 7x5.
-    scatter = dromas_to_png_base64(
-      group_plot,
+    scatter = dromas_to_base64(
+      group_plot, format = format,
       width = if (surface == "dark") 8 else 7,
       height = if (surface == "dark") 4.05 else 5,
       bg = bg
     ),
-    forest = if (nrow(res$data) > 1L) {
-      dromas_to_png_base64(createForestPlot(
-        res$data, meta = res$meta, effect_label = "Cliff's delta",
-        title = "Per-dataset effects", surface = surface
-      ), bg = bg)
-    } else {
-      NULL
-    }
+    forest = dromas_to_base64(forest_plot, format = format, bg = bg)
+  )
+  res$plot_data <- list(
+    scatter = dromas_plot_data(group_plot),
+    forest = dromas_plot_data(forest_plot)
   )
   res$status <- "ok"
   res
@@ -823,9 +850,9 @@ dromas_api_pair <- function(con, params) {
 #' @param params Decoded JSON body with `drug_projects` and `omic_projects`
 #'   (string vectors, or `"auto"` for every matching dataset), `drug`,
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
-#'   `censor_filter`, `tumor_type`.
-#' @return A list with `data` (one row per combination), `meta`, `skipped`
-#'   and `plots` (grid and forest PNGs).
+#'   `censor_filter`, `tumor_type`, `format` (`"png"`, `"svg"` or `"pdf"`).
+#' @return A list with `data` (one row per combination), `meta`, `skipped`,
+#'   `plots` (base64 images) and `plot_data` (the table behind each figure).
 #' @export
 dromas_api_cross <- function(con, params) {
   drug <- .dromas_param_chr(params, "drug")
@@ -857,10 +884,12 @@ dromas_api_cross <- function(con, params) {
 
   if (!nrow(res$data)) {
     res$plots <- list(grid = NULL, forest = NULL)
+    res$plot_data <- list(grid = NULL, forest = NULL)
     res$status <- "ok"
     return(res)
   }
 
+  format <- .dromas_param_format(params)
   grid <- plotCrossCombinationGrid(
     res,
     x_label = paste0(feature, " (", res$feature_type, ")"),
@@ -868,19 +897,33 @@ dromas_api_cross <- function(con, params) {
     title = paste(feature, "vs", drug)
   )
   n_panels <- length(res$pairs)
-  grid_png <- dromas_to_png_base64(
-    grid,
-    width = max(7, min(16, 2.8 * ceiling(sqrt(n_panels)))),
-    height = max(5, min(14, 2.5 * ceiling(sqrt(n_panels))))
-  )
+  forest_plot <- if (nrow(res$data) > 1L) createForestPlot(res) else NULL
+
+  # The grid is one panel per dataset combination, so its download is the
+  # concatenation of every panel's points (a single panel would understate
+  # the figure).
+  grid_values <- do.call(rbind, lapply(names(res$pairs), function(nm) {
+    pair <- res$pairs[[nm]]
+    data.frame(
+      dataset = nm,
+      sample = as.character(pair$samples),
+      feature = as.numeric(pair$expression),
+      drug = as.numeric(pair$drug),
+      stringsAsFactors = FALSE
+    )
+  }))
 
   res$plots <- list(
-    grid = grid_png,
-    forest = if (nrow(res$data) > 1L) {
-      dromas_to_png_base64(createForestPlot(res))
-    } else {
-      NULL
-    }
+    grid = dromas_to_base64(
+      grid, format = format,
+      width = max(7, min(16, 2.8 * ceiling(sqrt(n_panels)))),
+      height = max(5, min(14, 2.5 * ceiling(sqrt(n_panels))))
+    ),
+    forest = dromas_to_base64(forest_plot, format = format)
+  )
+  res$plot_data <- list(
+    grid = grid_values,
+    forest = dromas_plot_data(forest_plot)
   )
   res$status <- "ok"
   res
@@ -893,9 +936,13 @@ dromas_api_cross <- function(con, params) {
 #'   and screens omics features; `"drugs"` fixes a feature and screens drugs),
 #'   `drug_project` (legacy name `project`), `omic_project`, the anchor
 #'   (`drug` or `feature`), `feature_type`, `metric`, `p_threshold`,
-#'   `effect_threshold`, `max_features`, `top_n`.
+#'   `effect_threshold`, `max_features`, `top_n`, `format` (`"png"`,
+#'   `"svg"` or `"pdf"`) and `plot_data` (default `TRUE`; set `FALSE` to
+#'   skip the table behind the figure when the screen has tens of thousands
+#'   of rows).
 #' @return A list with `project`, `omics_project` (the source of the feature
-#'   matrix), `data` (top hits), counts and `plots` (volcano PNG).
+#'   matrix), `data` (top hits), counts, `plots` (volcano image) and
+#'   `plot_data` (the table behind it).
 #' @export
 dromas_api_batch <- function(con, params) {
   direction <- .dromas_param_chr(params, "direction",
@@ -964,6 +1011,8 @@ dromas_api_batch <- function(con, params) {
                                paste0(res$drug, " across features")
                              },
                              surface = surface)
+  format <- .dromas_param_format(params)
+  include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
 
   list(
     status = "ok",
@@ -980,17 +1029,25 @@ dromas_api_batch <- function(con, params) {
     n_features = nrow(res$data),
     n_significant = nrow(res$significant),
     data = utils::head(res$data, top_n),
-    plots = list(volcano = dromas_to_png_base64(
-      volcano, width = 7, height = 5, bg = .dromas_surface(surface)$background))
+    plots = list(volcano = dromas_to_base64(
+      volcano, format = format, width = 7, height = 5,
+      bg = .dromas_surface(surface)$background)),
+    plot_data = if (include_data) {
+      list(volcano = dromas_plot_data(volcano))
+    } else {
+      NULL
+    }
   )
 }
 
 #' POST /api/batch_advanced handler
 #'
 #' @param con A read-only DROMAS connection.
-#' @param params Decoded JSON body; see [batchScreenAdvanced()].
-#' @return A list with `data` (capped hits), `summary`, `skipped` and a volcano
-#'   PNG of all retained hits.
+#' @param params Decoded JSON body; see [batchScreenAdvanced()]. `plot_data`
+#'   (default `TRUE`) controls whether the table behind the volcano travels
+#'   with the response.
+#' @return A list with `data` (capped hits), `summary`, `skipped`, a volcano
+#'   image of all retained hits and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch_advanced <- function(con, params) {
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
@@ -1002,6 +1059,8 @@ dromas_api_batch_advanced <- function(con, params) {
                     effect_threshold = effect_threshold,
                     title = "Advanced batch screen")
   } else NULL
+  format <- .dromas_param_format(params)
+  include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   list(
     status = "ok",
     mode = "advanced",
@@ -1015,8 +1074,13 @@ dromas_api_batch_advanced <- function(con, params) {
     summary = res$summary,
     skipped = res$skipped,
     data = utils::head(res$data, top_n),
-    plots = list(volcano = if (is.null(volcano)) NULL else
-      dromas_to_png_base64(volcano, width = 8, height = 5.5))
+    plots = list(volcano = dromas_to_base64(volcano, format = format,
+                                            width = 8, height = 5.5)),
+    plot_data = if (include_data) {
+      list(volcano = dromas_plot_data(volcano))
+    } else {
+      NULL
+    }
   )
 }
 
@@ -1025,11 +1089,12 @@ dromas_api_batch_advanced <- function(con, params) {
 #' @param con A read-only DROMAS connection.
 #' @param ctrdb A read-only connection to `ctrdb.sqlite`.
 #' @param params Decoded JSON body with `drug`, `feature`, `tumor_type`,
-#'   `data_type`, `normalization`.
+#'   `data_type`, `normalization`, `format` (`"png"`, `"svg"` or `"pdf"`).
 #' @return A list with `data` (per-cohort stats including `auc`), `meta`
 #'   (pooled Cliff's delta), `auc_meta` (pooled AUC), `roc_auc`, `sample_ledger`
-#'   (labelled cohorts excluded or only partially represented, and why) and
-#'   `plots` (`forest` = pooled evidence, `cohorts` = per-cohort panels).
+#'   (labelled cohorts excluded or only partially represented, and why),
+#'   `plots` (`forest` = pooled evidence, `cohorts` = per-cohort panels) and
+#'   `plot_data` (the table behind each figure).
 #' @export
 dromas_api_clinical <- function(con, ctrdb, params) {
   drug <- .dromas_param_chr(params, "drug")
@@ -1054,14 +1119,21 @@ dromas_api_clinical <- function(con, ctrdb, params) {
     res$auc_meta <- as.list(res$auc_meta[1, ])
   }
 
+  forest_plot <- plotClinicalAucForest(res)
+  cohorts_plot <- plotClinicalCohorts(res)
+  format <- .dromas_param_format(params)
   res$plots <- list(
     # Tab 1: the pooled evidence (per-cohort AUCs + meta estimate).
     # Tab 2: the same cohorts side by side, one panel each.
-    forest = dromas_to_png_base64(plotClinicalAucForest(res)),
-    cohorts = dromas_to_png_base64(plotClinicalCohorts(res))
+    forest = dromas_to_base64(forest_plot, format = format),
+    cohorts = dromas_to_base64(cohorts_plot, format = format)
+  )
+  res$plot_data <- list(
+    forest = dromas_plot_data(forest_plot),
+    cohorts = dromas_plot_data(cohorts_plot)
   )
   # sample-level rows back the per-cohort panel; they are not worth shipping
-  # over JSON once the figure exists.
+  # over JSON once the figure exists (plot_data carries the plotted subset).
   res$cohort_values <- NULL
   res$status <- "ok"
   res
