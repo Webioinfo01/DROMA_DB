@@ -94,15 +94,15 @@ dromas_api_drug_catalog <- function(con, project = NULL, projects = NULL,
            call. = FALSE)
     }
     table <- as.character(DBI::dbQuoteIdentifier(con, tables[[project]]))
+    fields <- setdiff(DBI::dbListFields(con, tables[[project]]), "feature_id")
+    measured <- paste(sprintf("(%s IS NOT NULL)", vapply(
+      fields, function(field) as.character(DBI::dbQuoteIdentifier(con, field)),
+      character(1)
+    )), collapse = " + ")
     if (identical(sort, "prevalence") && unrestricted) {
       # "Most measured" is the useful meaning of an empty list. Building the
       # non-null count in SQL keeps this to one scan; loading the matrix and
       # ranking in R would move the same cells through R for no reason.
-      fields <- setdiff(DBI::dbListFields(con, tables[[project]]), "feature_id")
-      measured <- paste(sprintf("(%s IS NOT NULL)", vapply(
-        fields, function(field) as.character(DBI::dbQuoteIdentifier(con, field)),
-        character(1)
-      )), collapse = " + ")
       ids <- DBI::dbGetQuery(
         con,
         sprintf("SELECT feature_id FROM %s ORDER BY (%s) DESC, feature_id",
@@ -116,12 +116,31 @@ dromas_api_drug_catalog <- function(con, project = NULL, projects = NULL,
     ids <- ids[nzchar(ids)]
     matched <- ids[.dromas_like_filter(ids, query)]
     total <- length(matched)
-    drugs <- lapply(matched[page_index(total)], function(id) {
-      x <- dromas_load_drug(con, project, id, metric = metric)
+    page <- matched[page_index(total)]
+    # Counting one row at a time meant one full matrix load per drug, which
+    # dominated this endpoint (50 rows = 50 queries). The counts are columns
+    # of the same table, so one aggregate query answers the whole page.
+    n_samples <- length(dromas_resolve_samples(con, tables[[project]], NULL))
+    counts <- if (length(page)) {
+      placeholder <- paste(rep("?", length(page)), collapse = ", ")
+      stats::setNames(
+        DBI::dbGetQuery(
+          con,
+          sprintf("SELECT feature_id, (%s) AS n_measured FROM %s WHERE feature_id IN (%s)",
+                  measured, table, placeholder),
+          params = as.list(page)
+        )[, c("feature_id", "n_measured")],
+        c("feature_id", "n_measured")
+      )
+    } else {
+      data.frame(feature_id = character(0), n_measured = integer(0))
+    }
+    measured_by_id <- stats::setNames(counts$n_measured, counts$feature_id)
+    drugs <- lapply(page, function(id) {
       list(
         drug = id,
-        n_samples = length(x),
-        n_measured = sum(!is.na(x)),
+        n_samples = n_samples,
+        n_measured = as.integer(measured_by_id[[id]]),
         n_projects = 1L,
         projects = list(project)
       )

@@ -49,12 +49,20 @@ dromas_disconnect <- function(con) {
 #' @keywords internal
 #' @noRd
 .dromas_table_names <- function(con) {
+  key <- .dromas_connection_key(con)
+  cached <- .dromas_table_names_cache[[key]]
+  if (!is.null(cached)) return(cached)
   res <- DBI::dbGetQuery(
     con,
     "SELECT name FROM sqlite_master WHERE type = 'table'"
   )
+  # The database is read-only for the lifetime of a connection, so the
+  # table list cannot change underneath the cache.
+  .dromas_table_names_cache[[key]] <- res$name
   res$name
 }
+
+.dromas_table_names_cache <- new.env(parent = emptyenv())
 
 #' Whether a table exists in the database
 #' @noRd
@@ -315,7 +323,17 @@ dromas_sample_aliases <- function(con) {
 #' @return A string identifying the connection.
 #' @noRd
 .dromas_connection_key <- function(con) {
-  address <- tryCatch(DBI::dbGetInfo(con)$addr, error = function(e) NULL)
+  # The file name identifies the database, which is what a cache must key
+  # on. `addr` is NULL for RSQLite, so the old key collapsed every
+  # connection in a process to "default" and a second database reused the
+  # first one's cached answers.
+  info <- tryCatch(DBI::dbGetInfo(con), error = function(e) NULL)
+  dbname <- if (is.null(info)) NULL else info$dbname
+  if (!is.null(dbname) && length(dbname) == 1L && nzchar(dbname) &&
+      !identical(dbname, ":memory:")) {
+    return(as.character(dbname))
+  }
+  address <- if (is.null(info)) NULL else info$addr
   if (is.null(address)) "default" else paste0(as.character(address))
 }
 

@@ -201,6 +201,10 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   line-height: 1.2;
 }
 .hero-figure img, .figures img { display: block; width: 100%; height: auto; }
+.hero-figure img { transition: opacity 180ms ease; }
+/* A roll spends a moment in R; dim the previous card so the click reads as
+   work in progress instead of a frozen page. */
+.hero-figure.is-rolling img { opacity: 0.45; }
 .figure-note { margin-top: 10px; }
 
 /* Surprise me lives on the dark card, so the light-surface button and link

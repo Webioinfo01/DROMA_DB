@@ -28,16 +28,28 @@
 #' @keywords internal
 #' @noRd
 .dromas_table_layout <- function(con, table) {
-  if (!.dromas_table_exists(con, table)) return("other")
-  fields <- DBI::dbListFields(con, table)
-  if ("samples" %in% fields) {
-    return("sparse")
+  key <- paste(.dromas_connection_key(con), table, sep = "::")
+  cached <- .dromas_table_layout_cache[[key]]
+  if (!is.null(cached)) return(cached)
+  layout <- if (!.dromas_table_exists(con, table)) {
+    "other"
+  } else {
+    fields <- DBI::dbListFields(con, table)
+    if ("samples" %in% fields) {
+      "sparse"
+    } else if ("feature_id" %in% fields) {
+      "wide"
+    } else {
+      "other"
+    }
   }
-  if ("feature_id" %in% fields) {
-    return("wide")
-  }
-  "other"
+  # Schema is fixed for the lifetime of a read-only connection, and
+  # dromas_event_table() asks for the same layouts once per drug project.
+  .dromas_table_layout_cache[[key]] <- layout
+  layout
 }
+
+.dromas_table_layout_cache <- new.env(parent = emptyenv())
 
 #' Physical tables backing a feature type for a project
 #'

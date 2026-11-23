@@ -1230,14 +1230,47 @@ async function surpriseCatalog(path, params) {
   return surpriseCatalogs.get(key);
 }
 
+// The two catalog round trips were the slow half of a roll. Pick the pair
+// as soon as the button is hovered or focused and fetch its catalogs then,
+// so the click itself only has to run the analysis. The pre-picked pair is
+// consumed by the click, and re-picked after every roll, so a hover never
+// costs a draw.
+let surpriseNext = null;
+
+function warmSurprise() {
+  if (surpriseRolling || !compatiblePairs.length) return;
+  if (!surpriseNext) surpriseNext = pickSurprisePair();
+  if (!surpriseNext) return;
+  const { drug_project, omic_project, metric, feature_type } = surpriseNext;
+  // Fire and forget: the click awaits the same cached promises.
+  surpriseCatalog("/api/drugs", new URLSearchParams({
+    project: drug_project, metric, sort: "prevalence", limit: SURPRISE_CANDIDATES
+  })).catch(() => {});
+  surpriseCatalog("/api/features", new URLSearchParams({
+    project: omic_project, type: feature_type, metric, limit: SURPRISE_CANDIDATES,
+    ...(isEventType(feature_type) ? { sort: "prevalence" } : {})
+  })).catch(() => {});
+}
+
 function pickOne(values) {
   return values.length ? values[Math.floor(Math.random() * values.length)] : null;
 }
 
+// A roll takes a few hundred milliseconds in R; dim the old card and mark
+// the figure busy so the click reads as work, not as a frozen page.
+function setHeroBusy(busy) {
+  surpriseRolling = busy;
+  el("hero-surprise").disabled = busy;
+  const figure = el("hero-figure");
+  if (figure) {
+    figure.classList.toggle("is-rolling", busy);
+    figure.setAttribute("aria-busy", busy ? "true" : "false");
+  }
+}
+
 async function rollSurprise() {
   if (surpriseRolling) return;
-  surpriseRolling = true;
-  el("hero-surprise").disabled = true;
+  setHeroBusy(true);
   setStatus("hero-status", "Rolling…");
 
   // The page loads the pair pool for the analysis forms at start-up; a click
@@ -1247,14 +1280,15 @@ async function rollSurprise() {
       compatiblePairs = (await api("/api/pair_sides")).compatible_pairs || [];
     } catch (error) {
       setStatus("hero-status", `Could not load compatible datasets. ${error.message}`, true);
-      surpriseRolling = false;
-      el("hero-surprise").disabled = false;
+      setHeroBusy(false);
       return;
     }
   }
 
+  let fallback = null;
   for (let attempt = 1; attempt <= SURPRISE_ATTEMPTS; attempt += 1) {
-    const pair = pickSurprisePair();
+    const pair = attempt === 1 && surpriseNext ? surpriseNext : pickSurprisePair();
+    surpriseNext = null;
     if (!pair) {
       setStatus("hero-status", "No compatible datasets are loaded yet.", true);
       break;
@@ -1283,6 +1317,13 @@ async function rollSurprise() {
         // figure on this card reads as a sheet of paper taped on.
         surface: "dark"
       });
+      // A card needs a readable shape: six dots in one group or an AUC
+      // pinned at 1.0 draws as an empty panel. Keep the last draw so the
+      // user always gets something if every attempt is flat.
+      if (!surpriseDrawReadable(pair, data)) {
+        if (!fallback) fallback = { pair, drug, feature, data };
+        continue;
+      }
       showSurprise(pair, drug, feature, data);
       setStatus("hero-status", "");
       return;
@@ -1292,8 +1333,32 @@ async function rollSurprise() {
       }
     }
   }
+  if (fallback) {
+    showSurprise(fallback.pair, fallback.drug, fallback.feature, fallback.data);
+    setStatus("hero-status", "");
+    return;
+  }
   surpriseRolling = false;
-  el("hero-surprise").disabled = false;
+  setHeroBusy(false);
+}
+
+// Does this draw carry enough variation to read as a card? The two hero
+// templates both rely on shape: an event group needs more than a handful
+// of dots, and a continuous pair needs spread on the response axis.
+function surpriseDrawReadable(pair, data) {
+  const key = Object.keys(data.pairs || {})[0];
+  const block = key ? data.pairs[key] : null;
+  const row = (data.data || [])[0] || {};
+  if (isEventType(pair.feature_type)) {
+    return (row.n_event ?? 0) >= 10;
+  }
+  const values = (block && block.drug || [])
+    .filter(value => typeof value === "number" && Number.isFinite(value))
+    .sort((a, b) => a - b);
+  if (values.length < 20) return false;
+  const at = fraction => values[Math.round(fraction * (values.length - 1))];
+  const distinct = new Set(values.map(value => value.toFixed(2))).size;
+  return distinct >= 6 && at(0.75) - at(0.25) >= 0.03;
 }
 
 function showSurprise(pair, drug, feature, data) {
@@ -1313,8 +1378,15 @@ function showSurprise(pair, drug, feature, data) {
   surprisePair = pair;
   surpriseDrug = drug;
   surpriseFeature = feature;
-  surpriseRolling = false;
-  el("hero-surprise").disabled = false;
+  setHeroBusy(false);
+  // Warm the next draw while the user is looking at this card, so a second
+  // click does not pay the catalog round trips either.
+  surpriseNext = null;
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(warmSurprise, { timeout: 1200 });
+  } else {
+    setTimeout(warmSurprise, 200);
+  }
 }
 
 // Prefill the Single dataset form with the drawn combination and run the
@@ -1344,6 +1416,10 @@ function openSurpriseInPair() {
 }
 
 el("hero-surprise").addEventListener("click", rollSurprise);
+// Hovering or tabbing to the button is the moment the user is likely to
+// click, so draw the pair and fetch its catalogs then.
+el("hero-surprise").addEventListener("pointerenter", warmSurprise);
+el("hero-surprise").addEventListener("focus", warmSurprise);
 el("hero-open").addEventListener("click", openSurpriseInPair);
 
 // Single dataset screen ---------------------------------------------------
@@ -2576,6 +2652,12 @@ function syncBrowseProjectOptions() {
     const chosen = select.value;
     fillSelect(select, ["", ...names], chosen, projectLabelSafe);
   }
+  // Warm one hero draw so the first click does not start from cold.
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(warmSurprise, { timeout: 2000 });
+  } else {
+    setTimeout(warmSurprise, 400);
+  }
 }
 
 // ---- Browse Data whole-library figures ----
@@ -2638,12 +2720,20 @@ async function loadGlobalFigure(cache, key, endpoint, statusEl, plotEl,
   }
 }
 
+const datasetsLoaded = new Map();
 const overlapLoaded = new Map();
 const landscapeLoaded = new Map();
 
 function maybeLoadBrowseFigures(view) {
   // loadGlobalFigure()'s own cache deduplicates; the sets below only mark
   // that a view has been visited so we do not re-request on every hashchange
+  if (view === "datasets" && !datasetsLoaded.has("x")) {
+    datasetsLoaded.set("x", true);
+    // The coverage matrix is the most expensive figure in the app (a few
+    // seconds of R on a single-threaded API). Loading it on the landing
+    // page blocked every other call, including a first Surprise me click.
+    showInventoryFigure("matrix");
+  }
   if (view === "samples" && !overlapLoaded.has("x")) {
     loadGlobalFigure(overlapLoaded, "x",
       "/api/inventory_plot?view=sample_overlap",
@@ -2694,7 +2784,9 @@ function renderNavigation(focus = false) {
   for (const panel of document.querySelectorAll("[data-browse-panel]")) {
     panel.hidden = panel.dataset.browsePanel !== browseView;
   }
-  if (browseView) maybeLoadBrowseFigures(browseView);
+  // Whole-library figures only load when the Browse Data page is actually
+  // shown, not on every route change (see maybeLoadBrowseFigures).
+  if (page === "datasets" && browseView) maybeLoadBrowseFigures(browseView);
   for (const panel of document.querySelectorAll("[data-tool-panel]")) {
     panel.hidden = panel.dataset.toolPanel !== tool;
   }
@@ -2750,6 +2842,6 @@ api("/api/coverage").then(renderCoverage).catch(error => {
 });
 loadClinicalOptions().catch(() => { /* Typed drug and gene values can still be used. */ });
 
-// The datasets view is the app's landing route, so its coverage figure
-// loads eagerly; samples/drugs load lazily on first visit.
-showInventoryFigure("matrix");
+// The datasets view's coverage matrix is loaded on first visit (see
+// maybeLoadBrowseFigures): it is the heaviest figure in the app and must
+// not block the landing page's API calls.
