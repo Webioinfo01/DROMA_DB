@@ -10,7 +10,8 @@ plotCorrelation(
   x_label = "Feature expression",
   y_label = "Drug response",
   title = NULL,
-  method = "spearman"
+  method = "spearman",
+  surface = c("light", "dark")
 )
 }
 \arguments{
@@ -25,6 +26,9 @@ plotCorrelation(
 \item{title}{Plot title.}
 
 \item{method}{Correlation method passed to \code{\link[stats:cor.test]{stats::cor.test()}}.}
+
+\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
+with light marks, for the front page hero plate).}
 }
 \value{
 A ggplot object.

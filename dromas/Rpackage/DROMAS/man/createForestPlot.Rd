@@ -9,7 +9,8 @@ createForestPlot(
   meta = NULL,
   effect_label = "Spearman rho",
   title = "Per-dataset effects",
-  se = NULL
+  se = NULL,
+  surface = c("light", "dark")
 )
 }
 \arguments{
@@ -21,6 +22,9 @@ createForestPlot(
 \item{effect_label}{Axis label for the effect size.}
 
 \item{title}{Plot title.}
+
+\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
+with light marks, for the front page hero plate).}
 }
 \value{
 A ggplot object.

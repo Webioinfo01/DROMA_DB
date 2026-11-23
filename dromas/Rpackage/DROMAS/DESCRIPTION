@@ -28,5 +28,6 @@ Suggests:
     testthat (>= 3.0.0),
     plumber,
     httr2,
-    jsonlite
+    jsonlite,
+    png
 Config/testthat/edition: 3

@@ -7,9 +7,90 @@
 #' @importFrom rlang .data
 NULL
 
+#' Figure surface: light page or dark overlay
+#'
+#' The web page shows most figures on a white card, but the front page
+#' hero sits on a deep green plate. A figure for that plate needs the
+#' opposite treatment: a transparent background so the plate shows
+#' through, light marks and near-white text so they stay legible on it.
+#'
+#' The dark palette is the site's own, mirrored from the CSS custom
+#' properties (`--plot`, `--plot-text`, `--plot-muted`) and the front
+#' page category-card template, so the R package, the static artwork and
+#' the page cannot drift apart.
+#'
+#' @param surface `"light"` (default) or `"dark"`.
+#' @return A list of colours and the matching PNG background.
+#' @noRd
+.dromas_surface <- function(surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  if (surface == "dark") {
+    list(
+      background = "transparent",
+      panel = "transparent",
+      text = "#F0F8F1",
+      muted = "#C2D9CB",
+      grid = "#3C5A4E",
+      point = "#9BC9B8",
+      accent = "#F0F8F1",
+      accent_fill = "#9BC9B8",
+      box_fill = c("#9BC9B8", "#BDEDBC"),
+      box_line = "#C2D9CB",
+      jitter = "#9BC9B8",
+      fit = "#F0F8F1"
+    )
+  } else {
+    list(
+      background = "white",
+      panel = "white",
+      text = "grey20",
+      muted = "grey30",
+      grid = "grey92",
+      point = "#2C6E9B",
+      accent = "#B23A48",
+      accent_fill = "#B23A48",
+      box_fill = c("#6C8EBF", "#B23A48"),
+      box_line = "grey30",
+      jitter = "grey25",
+      fit = "#B23A48"
+    )
+  }
+}
+
 #' Shared plot theme
 #' @noRd
-.dromas_theme <- function(compact = FALSE) {
+.dromas_theme <- function(compact = FALSE, surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
+  if (surface == "dark") {
+    # The hero card scales the figure down to the card width, so the type
+    # has to be larger than on a full-width analysis figure to stay
+    # readable once it is scaled.
+    theme <- ggplot2::theme_bw(base_size = if (compact) 9.5 else 13) +
+      ggplot2::theme(
+        plot.background = ggplot2::element_rect(fill = pal$background,
+                                                colour = NA),
+        panel.background = ggplot2::element_rect(fill = pal$panel,
+                                                 colour = NA),
+        panel.grid.minor = ggplot2::element_blank(),
+        panel.grid.major = ggplot2::element_line(colour = pal$grid,
+                                                 linewidth = 0.3),
+        axis.text = ggplot2::element_text(colour = pal$muted),
+        axis.title = ggplot2::element_text(colour = pal$text),
+        axis.ticks = ggplot2::element_line(colour = pal$muted),
+        plot.title = ggplot2::element_text(face = "bold", size = 14,
+                                           colour = pal$text),
+        plot.subtitle = ggplot2::element_text(size = 10.5, colour = pal$muted)
+      )
+    if (compact) {
+      theme <- theme + ggplot2::theme(
+        plot.subtitle = ggplot2::element_text(size = 8.5, colour = pal$muted),
+        axis.title = ggplot2::element_text(size = 9),
+        plot.margin = ggplot2::margin(4, 6, 4, 6)
+      )
+    }
+    return(theme)
+  }
   theme <- ggplot2::theme_bw(base_size = if (compact) 8 else 11) +
     ggplot2::theme(
       panel.grid.minor = ggplot2::element_blank(),
@@ -35,12 +116,17 @@ NULL
 #' @param x_label,y_label Axis labels.
 #' @param title Plot title.
 #' @param method Correlation method passed to [stats::cor.test()].
+#' @param surface `"light"` (white card) or `"dark"` (transparent background
+#'   with light marks, for the front page hero plate).
 #' @return A ggplot object.
 #' @export
 plotCorrelation <- function(x, y = NULL,
                             x_label = "Feature expression",
                             y_label = "Drug response",
-                            title = NULL, method = "spearman") {
+                            title = NULL, method = "spearman",
+                            surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
   if (is.list(x) && !is.null(x$expression)) {
     pair <- x
     x <- pair$expression
@@ -59,13 +145,13 @@ plotCorrelation <- function(x, y = NULL,
                       nrow(df))
 
   ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-    ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = "#2C6E9B") +
+    ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = pal$point) +
     ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE,
-                         colour = "#B23A48", fill = "#B23A48",
+                         colour = pal$accent, fill = pal$accent_fill,
                          alpha = 0.15, linewidth = 0.8) +
     ggplot2::labs(x = x_label, y = y_label, title = title,
                   subtitle = subtitle) +
-    .dromas_theme()
+    .dromas_theme(surface = surface)
 }
 
 #' Forest plot of per-dataset effects with a pooled estimate
@@ -80,12 +166,17 @@ plotCorrelation <- function(x, y = NULL,
 #' @param meta Optional pooled meta data.frame (defaults to `x$meta`).
 #' @param effect_label Axis label for the effect size.
 #' @param title Plot title.
+#' @param surface `"light"` (white card) or `"dark"` (transparent background
+#'   with light marks, for the front page hero plate).
 #' @return A ggplot object.
 #' @export
 createForestPlot <- function(x, meta = NULL,
                              effect_label = "Spearman rho",
                              title = "Per-dataset effects",
-                             se = NULL) {
+                             se = NULL,
+                             surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
   if (is.list(x) && !is.data.frame(x)) {
     if (is.null(meta)) meta <- x$meta
     x <- x$data
@@ -137,13 +228,13 @@ createForestPlot <- function(x, meta = NULL,
 
   p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
-                        colour = "grey50") +
+                        colour = pal$muted) +
     ggplot2::geom_errorbar(
       ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-      orientation = "y", width = 0.15, colour = "grey35"
+      orientation = "y", width = 0.15, colour = pal$muted
     ) +
     ggplot2::geom_point(ggplot2::aes(x = .data$effect, size = .data$size),
-                        colour = "#2C6E9B") +
+                        colour = pal$point) +
     ggplot2::scale_size_identity()
 
   if (!is.null(meta) && is.finite(meta$effect_size)) {
@@ -160,26 +251,26 @@ createForestPlot <- function(x, meta = NULL,
     }
     p <- p +
       ggplot2::geom_point(data = pooled, ggplot2::aes(x = .data$effect),
-                          shape = 23, size = 3.4, fill = "#B23A48") +
+                          shape = 23, size = 3.4, fill = pal$accent) +
       ggplot2::geom_errorbar(
         data = pooled,
         ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-        orientation = "y", width = 0.12, colour = "#B23A48", linewidth = 0.9
+        orientation = "y", width = 0.12, colour = pal$accent, linewidth = 0.9
       ) +
       ggplot2::geom_hline(yintercept = 0.5, linetype = "dotted",
-                          colour = "grey60")
+                          colour = pal$muted)
   }
 
   if (has_pi) {
     p <- p +
       ggplot2::annotate(
         "segment", x = meta$pi_lower, xend = meta$pi_upper,
-        y = 0.5, yend = 0.5, linetype = "solid", colour = "#B23A48",
+        y = 0.5, yend = 0.5, linetype = "solid", colour = pal$accent,
         linewidth = 2.2, alpha = 0.18
       ) +
       ggplot2::annotate(
         "point", x = c(meta$pi_lower, meta$pi_upper), y = 0.5,
-        shape = 18, size = 2.6, colour = "#B23A48", alpha = 0.45
+        shape = 18, size = 2.6, colour = pal$accent, alpha = 0.45
       )
   }
 
@@ -199,7 +290,7 @@ createForestPlot <- function(x, meta = NULL,
   p +
     ggplot2::labs(x = effect_label, y = NULL, title = title,
                   subtitle = subtitle) +
-    .dromas_theme()
+    .dromas_theme(surface = surface)
 }
 
 #' Volcano plot of a batch screen
@@ -208,10 +299,15 @@ createForestPlot <- function(x, meta = NULL,
 #' @param p_threshold,effect_threshold Thresholds drawn on the plot.
 #' @param label_top Number of top hits to label.
 #' @param title Plot title.
+#' @param surface `"light"` (white card) or `"dark"` (transparent background
+#'   with light marks, for a dark background).
 #' @return A ggplot object.
 #' @export
 plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
-                            label_top = 10, title = "Drug-omic screen") {
+                            label_top = 10, title = "Drug-omic screen",
+                            surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
   if (is.list(x) && !is.data.frame(x)) x <- x$data
   if (is.null(x) || nrow(x) == 0L) {
     stop("plotMetaVolcano() needs a non-empty screening table", call. = FALSE)
@@ -235,23 +331,25 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
                                    y = .data$log_p)) +
     ggplot2::geom_point(ggplot2::aes(colour = .data$significant),
                         alpha = 0.5, size = 1.1) +
-    ggplot2::scale_colour_manual(values = c(`FALSE` = "grey70",
-                                            `TRUE` = "#B23A48"),
-                                 guide = "none") +
+    ggplot2::scale_colour_manual(
+      values = c(`FALSE` = if (surface == "dark") "#4E6F62" else "grey70",
+                 `TRUE` = pal$accent),
+      guide = "none") +
     ggplot2::geom_vline(xintercept = c(-effect_threshold, effect_threshold),
-                        linetype = "dashed", colour = "grey50") +
+                        linetype = "dashed", colour = pal$muted) +
     ggplot2::geom_hline(yintercept = -log10(p_threshold),
-                        linetype = "dashed", colour = "grey50") +
+                        linetype = "dashed", colour = pal$muted) +
     ggplot2::geom_text(data = top,
                        ggplot2::aes(label = .data$feature_id),
-                       size = 2.6, vjust = -0.6, check_overlap = TRUE) +
+                       size = 2.6, vjust = -0.6, check_overlap = TRUE,
+                       colour = pal$text) +
     ggplot2::labs(x = "Effect size (Spearman rho)",
                   y = expression(-log[10](p)),
                   title = title,
                   subtitle = sprintf("%d features; %d pass p <= %.3g",
                                      nrow(df), sum(df$significant),
                                      p_threshold)) +
-    .dromas_theme()
+    .dromas_theme(surface = surface)
 }
 
 #' ROC curve for clinical response classification
@@ -478,13 +576,18 @@ plotGroupComparison <- function(x, yes = NULL,
 #' @param y_label Axis label.
 #' @param title Plot title.
 #' @param subtitle Extra subtitle text.
+#' @param surface `"light"` (white card) or `"dark"` (transparent background
+#'   with light marks, for the front page hero plate).
 #' @return A ggplot object.
 #' @export
 plotEventComparison <- function(x, event_values = NULL,
                                 group_labels = c("No record", "Event"),
                                 y_label = "Drug response",
                                 title = "Event vs drug response",
-                                subtitle = NULL) {
+                                subtitle = NULL,
+                                surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
   if (is.list(x)) {
     no <- x$no_values
     event_values <- x$event_values
@@ -512,16 +615,16 @@ plotEventComparison <- function(x, event_values = NULL,
   ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
                                    fill = .data$group)) +
     ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                          colour = "grey30") +
+                          colour = pal$box_line) +
     ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
-                         colour = "grey25") +
-    ggplot2::scale_fill_manual(values = c("#6C8EBF", "#B23A48"),
+                         colour = pal$jitter) +
+    ggplot2::scale_fill_manual(values = pal$box_fill,
                                guide = "none") +
     ggplot2::labs(x = NULL, y = y_label, title = title,
                   subtitle = paste(c(
                     sprintf("Wilcoxon p = %.3g", test$p.value), subtitle
                   ), collapse = "\n")) +
-    .dromas_theme()
+    .dromas_theme(surface = surface)
 }
 
 #' Multi-panel event comparison grid
@@ -533,7 +636,10 @@ plotEventComparison <- function(x, event_values = NULL,
 #' @return A ggplot object.
 #' @export
 plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
-                                         title = NULL) {
+                                         title = NULL,
+                                         surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
   parts <- lapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
     sub <- sprintf("%s\nCliff's delta = %.3f, p = %.3g, n = %d+%d", nm,
@@ -548,13 +654,13 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
     ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
                                      fill = .data$group)) +
       ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                            colour = "grey30") +
+                            colour = pal$box_line) +
       ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.5,
-                           colour = "grey25") +
-      ggplot2::scale_fill_manual(values = c("#6C8EBF", "#B23A48"),
+                           colour = pal$jitter) +
+      ggplot2::scale_fill_manual(values = pal$box_fill,
                                  guide = "none") +
       ggplot2::labs(subtitle = sub) +
-      .dromas_theme(compact = TRUE)
+      .dromas_theme(compact = TRUE, surface = surface)
   })
   names(parts) <- names(pairs)
 
@@ -576,7 +682,10 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
 #' @export
 plotMultipleCorrelations <- function(pairs, x_label = "Expression",
                                      y_label = "Drug response",
-                                     common_axes = TRUE, nrow = NULL) {
+                                     common_axes = TRUE, nrow = NULL,
+                                     surface = c("light", "dark")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
   df <- do.call(rbind, lapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
     data.frame(dataset = nm,
@@ -596,9 +705,9 @@ plotMultipleCorrelations <- function(pairs, x_label = "Expression",
   }, character(1))
 
   p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-    ggplot2::geom_point(alpha = 0.45, size = 1, colour = "#2C6E9B") +
+    ggplot2::geom_point(alpha = 0.45, size = 1, colour = pal$point) +
     ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
-                         colour = "#B23A48", linewidth = 0.7) +
+                         colour = pal$fit, linewidth = 0.7) +
     ggplot2::facet_wrap(
       ~dataset, scales = if (common_axes) "fixed" else "free",
       nrow = nrow,
@@ -606,7 +715,7 @@ plotMultipleCorrelations <- function(pairs, x_label = "Expression",
                                       default = function(x) x)
     ) +
     ggplot2::labs(x = x_label, y = y_label) +
-    .dromas_theme()
+    .dromas_theme(surface = surface)
   p
 }
 
@@ -662,15 +771,20 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
 #' @param plot A ggplot object.
 #' @param width,height Size in inches.
 #' @param dpi Resolution.
+#' @param bg Background colour, or `"transparent"` for a figure that sits
+#'   on a coloured plate (the front page hero). The plot and panel
+#'   backgrounds must be transparent as well, which is what
+#'   [plotCorrelation()] and friends do for `surface = "dark"`.
 #' @return A single base64-encoded PNG string (no `data:` prefix).
 #' @export
-dromas_to_png_base64 <- function(plot, width = 7, height = 5, dpi = 150) {
+dromas_to_png_base64 <- function(plot, width = 7, height = 5, dpi = 150,
+                                 bg = "white") {
   if (is.null(plot)) {
     return(NULL)
   }
   file <- tempfile(fileext = ".png")
   on.exit(unlink(file), add = TRUE)
   ggplot2::ggsave(file, plot = plot, width = width, height = height,
-                  dpi = dpi, units = "in", bg = "white")
+                  dpi = dpi, units = "in", bg = bg)
   base64enc::base64encode(file)
 }

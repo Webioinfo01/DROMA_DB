@@ -9,7 +9,8 @@ plotMultipleCorrelations(
   x_label = "Expression",
   y_label = "Drug response",
   common_axes = TRUE,
-  nrow = NULL
+  nrow = NULL,
+  surface = c("light", "dark")
 )
 }
 \arguments{

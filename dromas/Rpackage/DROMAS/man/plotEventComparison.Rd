@@ -10,7 +10,8 @@ plotEventComparison(
   group_labels = c("No record", "Event"),
   y_label = "Drug response",
   title = "Event vs drug response",
-  subtitle = NULL
+  subtitle = NULL,
+  surface = c("light", "dark")
 )
 }
 \arguments{
@@ -26,6 +27,9 @@ plotEventComparison(
 \item{title}{Plot title.}
 
 \item{subtitle}{Extra subtitle text.}
+
+\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
+with light marks, for the front page hero plate).}
 }
 \value{
 A ggplot object.

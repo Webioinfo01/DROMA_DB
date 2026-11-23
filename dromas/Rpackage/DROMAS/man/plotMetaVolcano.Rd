@@ -9,7 +9,8 @@ plotMetaVolcano(
   p_threshold = 0.05,
   effect_threshold = 0,
   label_top = 10,
-  title = "Drug-omic screen"
+  title = "Drug-omic screen",
+  surface = c("light", "dark")
 )
 }
 \arguments{
@@ -20,6 +21,9 @@ plotMetaVolcano(
 \item{label_top}{Number of top hits to label.}
 
 \item{title}{Plot title.}
+
+\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
+with light marks, for a dark background).}
 }
 \value{
 A ggplot object.

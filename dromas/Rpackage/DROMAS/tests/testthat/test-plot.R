@@ -61,3 +61,50 @@ test_that("plotMultipleCorrelations() facets several datasets", {
   )
   expect_s3_class(plotMultipleCorrelations(pairs), "ggplot")
 })
+
+test_that("dark surface renders a transparent PNG with light marks", {
+  # The front page hero sits on a deep green plate, so its figure must be
+  # transparent with light marks; a white background would read as a pasted
+  # sheet of paper.
+  df <- data.frame(x = rnorm(40), y = rnorm(40))
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+    ggplot2::geom_point(colour = "#9BC9B8") +
+    DROMAS:::.dromas_theme(surface = "dark")
+  b64 <- dromas_to_png_base64(p, width = 4, height = 3, dpi = 100,
+                              bg = "transparent")
+  raw <- base64enc::base64decode(b64)
+  tmp <- tempfile(fileext = ".png")
+  on.exit(unlink(tmp), add = TRUE)
+  writeBin(raw, tmp)
+  img <- png::readPNG(tmp)
+  expect_equal(dim(img)[3], 4L)          # RGBA: an alpha channel exists
+  expect_lt(min(img[, , 4]), 1)         # corners are transparent
+})
+
+test_that("surface = 'dark' changes marks but keeps the light default", {
+  pairs <- list(A = list(expression = rnorm(30), drug = rnorm(30)))
+  light <- plotCorrelation(pairs$A)
+  dark <- plotCorrelation(pairs$A, surface = "dark")
+
+  layer_colour <- function(p) {
+    p$layers[[1]]$aes_params$colour %||% NA_character_
+  }
+  expect_equal(layer_colour(light), "#2C6E9B")
+  expect_equal(layer_colour(dark), "#9BC9B8")
+})
+
+test_that("the pair API honours the surface parameter", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_pair(con, list(project = "CCLE", drug = "Paclitaxel",
+                                   feature = "CACNA1H", surface = "dark"))
+  raw <- base64enc::base64decode(res$plots$scatter)
+  tmp <- tempfile(fileext = ".png")
+  on.exit(unlink(tmp), add = TRUE)
+  writeBin(raw, tmp)
+  img <- png::readPNG(tmp)
+  expect_equal(dim(img)[3], 4L)
+  expect_lt(min(img[, , 4]), 1)
+})

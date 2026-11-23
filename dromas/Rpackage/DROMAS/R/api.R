@@ -639,7 +639,8 @@ dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
 #' @param params Decoded JSON body with `project` (string or vector), `drug`,
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
 #'   `censor_filter`, `tumor_type`, `omic_project` (optional project that
-#'   provides the omics matrix; enables cross-dataset pairing).
+#'   provides the omics matrix; enables cross-dataset pairing), `surface`
+#'   (`"light"` or `"dark"`; see [plotCorrelation()]).
 #' @return A list with `data`, `meta`, `merged` and `plots` (base64 PNGs).
 #' @export
 dromas_api_pair <- function(con, params) {
@@ -657,6 +658,10 @@ dromas_api_pair <- function(con, params) {
   if (!is.null(omic_project) && !nzchar(omic_project)) omic_project <- NULL
 
   feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
+  surface <- .dromas_param_chr(params, "surface", "light")
+  if (!surface %in% c("light", "dark")) {
+    stop("'surface' must be 'light' or 'dark'", call. = FALSE)
+  }
 
   if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
     return(.dromas_api_pair_event(con, params, project, drug, feature,
@@ -681,7 +686,8 @@ dromas_api_pair <- function(con, params) {
     plotMultipleCorrelations(
       res$pairs,
       x_label = paste0(feature, " (", res$feature_type, ")"),
-      y_label = paste0("Drug response (", res$metric, ")")
+      y_label = paste0("Drug response (", res$metric, ")"),
+      surface = surface
     )
   } else {
     plotCorrelation(
@@ -692,7 +698,8 @@ dromas_api_pair <- function(con, params) {
         paste0(feature, " expression")
       },
       y_label = paste0("Drug response (", res$metric, ")"),
-      title = paste(feature, "vs", drug)
+      title = paste(feature, "vs", drug),
+      surface = surface
     )
   }
 
@@ -703,10 +710,17 @@ dromas_api_pair <- function(con, params) {
     res$merged <- as.list(res$merged[1, ])
   }
 
+  bg <- .dromas_surface(surface)$background
+  # The hero card scales the figure down to the card width, so a dark
+  # figure is rendered smaller: the same point size then occupies a larger
+  # share of the image and stays readable after the downscale.
+  dims <- if (surface == "dark") c(5, 3.6) else c(7, 5)
   res$plots <- list(
-    scatter = dromas_to_png_base64(scatter_plot),
+    scatter = dromas_to_png_base64(scatter_plot, width = dims[1],
+                                    height = dims[2], bg = bg),
     forest = if (nrow(res$data) > 1L) {
-      dromas_to_png_base64(createForestPlot(res))
+      dromas_to_png_base64(createForestPlot(res, surface = surface),
+                            width = dims[1], height = dims[2], bg = bg)
     } else {
       NULL
     }
@@ -745,7 +759,8 @@ dromas_api_pair <- function(con, params) {
     plotMultipleEventComparisons(
       res$pairs,
       y_label = paste0("Drug response (", res$metric, ")"),
-      title = paste(feature, "vs", drug)
+      title = paste(feature, "vs", drug),
+      surface = .dromas_param_chr(params, "surface", "light")
     )
   } else {
     only <- res$pairs[[1]]
@@ -756,17 +771,22 @@ dromas_api_pair <- function(con, params) {
       y_label = paste0("Drug response (", res$metric, ")"),
       title = paste(feature, "vs", drug),
       subtitle = sprintf("n = %d + %d (%d not profiled, excluded)",
-                         only$n_event, only$n_no_event, only$n_excluded)
+                         only$n_event, only$n_no_event, only$n_excluded),
+      surface = .dromas_param_chr(params, "surface", "light")
     )
   }
 
+  surface <- .dromas_param_chr(params, "surface", "light")
+  bg <- .dromas_surface(surface)$background
+  dims <- if (surface == "dark") c(5, 3.6) else c(7, 5)
   res$plots <- list(
-    scatter = dromas_to_png_base64(group_plot),
+    scatter = dromas_to_png_base64(group_plot, width = dims[1],
+                                   height = dims[2], bg = bg),
     forest = if (nrow(res$data) > 1L) {
       dromas_to_png_base64(createForestPlot(
         res$data, meta = res$meta, effect_label = "Cliff's delta",
-        title = "Per-dataset effects"
-      ))
+        title = "Per-dataset effects", surface = surface
+      ), width = dims[1], height = dims[2], bg = bg)
     } else {
       NULL
     }
@@ -912,13 +932,18 @@ dromas_api_batch <- function(con, params) {
   }
 
   top_n <- .dromas_param_int(params, "top_n", 500L)
+  surface <- .dromas_param_chr(params, "surface", "light")
+  if (!surface %in% c("light", "dark")) {
+    stop("'surface' must be 'light' or 'dark'", call. = FALSE)
+  }
   volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
                              effect_threshold = effect_threshold,
                              title = if (identical(direction, "drugs")) {
                                paste0(res$feature, " across drugs")
                              } else {
                                paste0(res$drug, " across features")
-                             })
+                             },
+                             surface = surface)
 
   list(
     status = "ok",
@@ -935,8 +960,8 @@ dromas_api_batch <- function(con, params) {
     n_features = nrow(res$data),
     n_significant = nrow(res$significant),
     data = utils::head(res$data, top_n),
-    plots = list(volcano = dromas_to_png_base64(volcano, width = 7,
-                                               height = 5))
+    plots = list(volcano = dromas_to_png_base64(
+      volcano, width = 7, height = 5, bg = .dromas_surface(surface)$background))
   )
 }
 

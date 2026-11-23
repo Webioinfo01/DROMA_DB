@@ -4,7 +4,12 @@
 \alias{plotMultipleEventComparisons}
 \title{Multi-panel event comparison grid}
 \usage{
-plotMultipleEventComparisons(pairs, y_label = "Drug response", title = NULL)
+plotMultipleEventComparisons(
+  pairs,
+  y_label = "Drug response",
+  title = NULL,
+  surface = c("light", "dark")
+)
 }
 \arguments{
 \item{pairs}{Named list of per-project event results.}
@@ -12,6 +17,9 @@ plotMultipleEventComparisons(pairs, y_label = "Drug response", title = NULL)
 \item{y_label}{Axis label.}
 
 \item{title}{Plot title.}
+
+\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
+with light marks, for the front page hero plate).}
 }
 \value{
 A ggplot object.
