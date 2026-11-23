@@ -261,31 +261,74 @@ function renderCoverage(coverage) {
 // keeping the table's "w/ response" column aligned with the Table 1
 // "# Models" vs "models with a measurement" distinction.
 
+let datasetsRowsFull = [];
+
 function renderDatasets() {
   const rows = projects.map(p => ({
     project: projectLabel(p.project_name),
     type: datasetLabel(p.dataset_type),
     samples: p.sample_count,
-    withResponse: p.n_response_samples || "—",
+    withResponse: p.n_response_samples ?? "—",
     drugs: p.drug_count,
     metrics: (p.metrics || []).map(metricLabel).join(", ") || null,
-    // kept out of the visible table (the coverage matrix figure carries
-    // them) but retained for the CSV export so the file stays complete
+    // One compact column mirroring the coverage matrix's three states:
+    // screenable matrices plain, sparse event tables marked. The CSV
+    // export carries the same list, so the file stays complete.
     omics: (p.feature_types || []).map(featureLabel).join(", ") || null,
-    sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null
+    sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null,
+    omicsCell: [
+      (p.feature_types || []).map(featureLabel).join(", "),
+      (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ")
+    ].filter(Boolean).join("; ") || null
   }));
-  el("browse-result").innerHTML = table(rows, [
+  datasetsRowsFull = rows;
+  const view = el("browse-result");
+  const details = document.createElement("details");
+  details.className = "disclosure result-details";
+  details.open = true;
+  details.innerHTML = `<summary><span>Dataset inventory</span>
+      <span class="disclosure-count">${fmt(rows.length)} datasets</span></summary>
+    <div class="result-details-body" data-datasets-body></div>`;
+  const body = details.querySelector("[data-datasets-body]");
+  body.innerHTML = table(rows, [
     { key: "project", label: "Dataset" },
     { key: "type", label: "Model type" },
     { key: "samples", label: "Models" },
     { key: "withResponse", label: "w/ response" },
     { key: "drugs", label: "Drug names" },
-    { key: "metrics", label: "Sensitivity metrics" }
+    { key: "metrics", label: "Sensitivity metrics" },
+    { key: "omicsCell", label: "Omics data" }
   ], "Dataset inventory", "No datasets are available.");
+  const actions = document.createElement("div");
+  actions.className = "form-actions";
+  actions.innerHTML = `<button class="button secondary" id="datasets-download" type="button">Download CSV</button>`;
+  actions.querySelector("button").addEventListener("click", downloadDatasets);
+  body.append(actions);
+  view.replaceChildren(details);
   setStatus("browse-status", "");
-  datasetsRowsFull = rows;
 }
-let datasetsRowsFull = [];
+
+// Full data travels with the page (omics lists included), so the CSV is
+// built locally — no extra request.
+function downloadDatasets() {
+  const columns = [
+    { key: "project", label: "Dataset" },
+    { key: "type", label: "Model type" },
+    { key: "samples", label: "Models" },
+    { key: "withResponse", label: "w/ response" },
+    { key: "drugs", label: "Drug names" },
+    { key: "metrics", label: "Sensitivity metrics" },
+    { key: "omics", label: "Omics data" },
+    { key: "sparse", label: "Sparse omics" }
+  ];
+  const keys = columns.map(c => c.key);
+  const lines = [columns.map(c => `"${c.label.replace(/"/g, '""')}"`).join(",")];
+  for (const row of datasetsRowsFull) {
+    lines.push(keys.map(k => `"${String(browseColumnValue(row, k)).replace(/"/g, '""')}"`).join(","));
+  }
+  downloadText("DROMAS_datasets.csv", lines.join("\n"));
+  setStatus("browse-status", `Downloaded ${fmt(datasetsRowsFull.length)} datasets.`);
+}
 
 // Batch screens can borrow an omics matrix from another project (GDSC1 uses
 // GDSC_mRNA, NCI60 can use CCLE_cnv). The pair inventory already records
@@ -2543,6 +2586,19 @@ const browseForm = {
       { key: "Gender", label: "Gender" },
       { key: "Age", label: "Age" }
     ],
+    // The visible table stays lean; the CSV additionally carries the
+    // primary/metastatic status that the annotation query already selects.
+    csvColumns: [
+      { key: "SampleID", label: "Sample ID" },
+      { key: "HarmonizedIdentifier", label: "Cellosaurus ID" },
+      { key: "ProjectID", label: "Dataset" },
+      { key: "TumorType", label: "Tumor type" },
+      { key: "MolecularSubtype", label: "Subtype" },
+      { key: "DataType", label: "Model type" },
+      { key: "Gender", label: "Gender" },
+      { key: "Age", label: "Age" },
+      { key: "Primary_Metastasis", label: "Primary/Metastatic" }
+    ],
     params: () => {
       const p = new URLSearchParams({ kind: "samples", limit: 20, offset: browseState.samples.offset });
       if (el("sa-project").value) p.set("project", el("sa-project").value);
@@ -2750,8 +2806,9 @@ async function downloadBrowse(kind) {
       if (!data.has_more || !data.rows.length) break;
       offset += pageSize;
     }
-    const keys = cfg.columns.map(c => c.key);
-    const lines = [keys.map(k => `"${k.replace(/"/g, '""')}"`).join(",")];
+    const keys = (cfg.csvColumns || cfg.columns).map(c => c.key);
+    const labels = (cfg.csvColumns || cfg.columns).map(c => c.label);
+    const lines = [labels.map(k => `"${k.replace(/"/g, '""')}"`).join(",")];
     for (const row of all) {
       lines.push(keys.map(k => `"${String(browseColumnValue(row, k)).replace(/"/g, '""')}"`).join(","));
     }
