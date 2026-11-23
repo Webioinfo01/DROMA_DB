@@ -20,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libjpeg-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN R -q -e 'install.packages(c("DBI","RSQLite","effsize","meta","metafor","ggplot2","ggrepel","patchwork","base64enc","rlang","plumber","jsonlite"), repos="https://cloud.r-project.org")'
+RUN R -q -e 'install.packages(c("DBI","RSQLite","effsize","meta","metafor","ggplot2","ggrepel","patchwork","base64enc","svglite","rlang","plumber","jsonlite"), repos="https://cloud.r-project.org")'
 
 COPY Rpackage/DROMAS /opt/DROMAS
 RUN R CMD INSTALL --no-docs /opt/DROMAS

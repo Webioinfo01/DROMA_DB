@@ -23,6 +23,7 @@ Imports:
     stats,
     grDevices,
     base64enc,
+    svglite,
     rlang,
     utils
 Suggests:

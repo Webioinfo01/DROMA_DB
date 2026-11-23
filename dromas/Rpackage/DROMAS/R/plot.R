@@ -343,6 +343,7 @@ plotCorrelation <- function(x, y = NULL,
                             surface = c("light", "dark")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
+  pair <- NULL
   if (is.list(x) && !is.null(x$expression)) {
     pair <- x
     x <- pair$expression
@@ -354,7 +355,17 @@ plotCorrelation <- function(x, y = NULL,
   }
 
   df <- data.frame(x = as.numeric(x), y = as.numeric(y))
+  if (!is.null(pair$samples) && length(pair$samples) == nrow(df)) {
+    df$sample <- as.character(pair$samples)
+  }
   df <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
+  # What the figure plots, plus the sample id when the pair carries one:
+  # the download is the same points, not a re-query that could disagree.
+  plot_data <- data.frame(feature = df$x, drug = df$y,
+                          stringsAsFactors = FALSE)
+  if (!is.null(df$sample)) {
+    plot_data <- cbind(sample = df$sample, plot_data)
+  }
   test <- suppressWarnings(stats::cor.test(df$x, df$y, method = method))
   subtitle <- sprintf("%s rho = %.3f, p = %.3g, n = %d",
                       method, unname(test$estimate), test$p.value,
@@ -399,17 +410,17 @@ plotCorrelation <- function(x, y = NULL,
         expand = ggplot2::expansion(mult = 0.02)
       )
     }
-    return(p)
+    return(.dromas_with_data(p, plot_data))
   }
 
-  ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
+  .dromas_with_data(ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
     ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = pal$point) +
     ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE,
                          colour = pal$accent, fill = pal$accent_fill,
                          alpha = 0.15, linewidth = 0.8) +
     ggplot2::labs(x = x_label, y = y_label, title = title,
                   subtitle = subtitle) +
-    .dromas_theme(surface = surface)
+    .dromas_theme(surface = surface), plot_data)
 }
 
 #' Forest plot of per-dataset effects with a pooled estimate
@@ -1060,25 +1071,54 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
     ggplot2::labs(x = x_label, y = y_label)
 }
 
+#' Render a ggplot to a base64 image string
+#'
+#' One renderer for every delivery format. PNG is the on-screen default;
+#' SVG and PDF are vector formats for papers and slides, where a rasterised
+#' figure cannot be edited or scaled.
+#'
+#' @param plot A ggplot object.
+#' @param format One of `"png"`, `"svg"` or `"pdf"`.
+#' @param width,height Size in inches.
+#' @param dpi Resolution (raster formats only; ignored by the vector ones).
+#' @param bg Background colour, or `"transparent"` for a figure that sits
+#'   on a coloured plate (the front page hero). The plot and panel
+#'   backgrounds must be transparent as well, which is what
+#'   [plotCorrelation()] and friends do for `surface = "dark"`.
+#' @return A single base64-encoded file (no `data:` prefix), or `NULL` when
+#'   `plot` is `NULL`.
+#' @export
+dromas_to_base64 <- function(plot, format = c("png", "svg", "pdf"),
+                             width = 7, height = 5, dpi = 150, bg = "white") {
+  if (is.null(plot)) {
+    return(NULL)
+  }
+  format <- match.arg(format)
+  file <- tempfile(fileext = paste0(".", format))
+  on.exit(unlink(file), add = TRUE)
+  # The default pdf() device writes single-byte text, so a Greek delta or a
+  # CJK label in a subtitle turns into a "conversion failure" blank.
+  # cairo_pdf embeds UTF-8 fonts; fall back only when cairo is absent.
+  device <- if (identical(format, "pdf") && capabilities("cairo")) {
+    grDevices::cairo_pdf
+  } else {
+    NULL
+  }
+  ggplot2::ggsave(file, plot = plot, width = width, height = height,
+                  dpi = dpi, units = "in", bg = bg, device = device)
+  base64enc::base64encode(file)
+}
+
 #' Render a ggplot to a base64 PNG string
 #'
 #' @param plot A ggplot object.
 #' @param width,height Size in inches.
 #' @param dpi Resolution.
-#' @param bg Background colour, or `"transparent"` for a figure that sits
-#'   on a coloured plate (the front page hero). The plot and panel
-#'   backgrounds must be transparent as well, which is what
-#'   [plotCorrelation()] and friends do for `surface = "dark"`.
+#' @param bg Background colour; see [dromas_to_base64()].
 #' @return A single base64-encoded PNG string (no `data:` prefix).
 #' @export
 dromas_to_png_base64 <- function(plot, width = 7, height = 5, dpi = 150,
                                  bg = "white") {
-  if (is.null(plot)) {
-    return(NULL)
-  }
-  file <- tempfile(fileext = ".png")
-  on.exit(unlink(file), add = TRUE)
-  ggplot2::ggsave(file, plot = plot, width = width, height = height,
-                  dpi = dpi, units = "in", bg = bg)
-  base64enc::base64encode(file)
+  dromas_to_base64(plot, format = "png", width = width, height = height,
+                   dpi = dpi, bg = bg)
 }

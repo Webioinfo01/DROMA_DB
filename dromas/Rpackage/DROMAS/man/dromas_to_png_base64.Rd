@@ -13,10 +13,7 @@ dromas_to_png_base64(plot, width = 7, height = 5, dpi = 150, bg = "white")
 
 \item{dpi}{Resolution.}
 
-\item{bg}{Background colour, or \code{"transparent"} for a figure that sits
-on a coloured plate (the front page hero). The plot and panel
-backgrounds must be transparent as well, which is what
-\code{\link[=plotCorrelation]{plotCorrelation()}} and friends do for \code{surface = "dark"}.}
+\item{bg}{Background colour; see \code{\link[=dromas_to_base64]{dromas_to_base64()}}.}
 }
 \value{
 A single base64-encoded PNG string (no \verb{data:} prefix).

@@ -185,7 +185,9 @@ plotInventoryMatrix <- function(con) {
                      setNames(rep("#4d645b", length(missing)), missing))
   }
 
-  ggplot2::ggplot(cells, ggplot2::aes(.data$project, .data$label)) +
+  # The figure draws every cell (filled and faint); the CSV is that same
+  # table, so a reader can filter "collected" without retyping the matrix.
+  plot <- ggplot2::ggplot(cells, ggplot2::aes(.data$project, .data$label)) +
     ggplot2::geom_point(data = cells[cells$state == "none", , drop = FALSE],
                         colour = "#dde7e0", size = 2.0) +
     ggplot2::geom_point(data = cells[cells$state != "none", , drop = FALSE],
@@ -212,6 +214,14 @@ plotInventoryMatrix <- function(con) {
                                            hjust = 0,
                                            margin = ggplot2::margin(t = 8))
     )
+  .dromas_with_data(plot, data.frame(
+    project = as.character(cells$project),
+    dataset_type = cells$dataset_type,
+    feature_type = cells$feature_type,
+    label = as.character(cells$label),
+    collected = cells$state != "none",
+    stringsAsFactors = FALSE
+  ))
 }
 
 #' Per-dataset model and drug counts, log axis
@@ -587,8 +597,16 @@ plotInventoryTumorTypes <- function(con) {
                    axis.ticks = ggplot2::element_blank(),
                    panel.grid = ggplot2::element_blank(),
                    panel.border = ggplot2::element_blank())
-  patchwork::wrap_plots(list(upper, lower), ncol = 1, heights = c(1.5, 1)) +
+  plot <- patchwork::wrap_plots(list(upper, lower), ncol = 1,
+                                heights = c(1.5, 1)) +
     patchwork::plot_annotation(caption = paste0(
       "Top ", length(combos), " intersections of ", unit, ". ", identity
     ))
+  .dromas_with_data(plot, data.frame(
+    sets = names(combos),
+    count = as.integer(combos),
+    n_sets = vapply(strsplit(names(combos), ";", fixed = TRUE),
+                    length, integer(1)),
+    stringsAsFactors = FALSE
+  ))
 }
