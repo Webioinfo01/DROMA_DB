@@ -176,6 +176,17 @@ async def main() -> None:
         assert abs(clinical_data["roc_auc"] - 0.612) < 0.02
         assert abs(clinical_data["merged_roc_auc"] - 0.669) < 0.01
         assert _count_images(clinical) == 2
+
+        # Figures can be rendered for a dark background: the web front page
+        # needs it and an MCP client may show them in a dark UI.
+        dark = await client.call_tool(
+            "drug_omic_pair",
+            {
+                "project": "CCLE", "drug": "Paclitaxel",
+                "feature": "CACNA1H", "surface": "dark",
+            },
+        )
+        assert _count_images(dark) >= 1
     print("MCP smoke test passed: 15 tools, discovery + browse + pair/batch/advanced/clinical with images")
 
 

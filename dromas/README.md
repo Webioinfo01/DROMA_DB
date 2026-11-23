@@ -40,6 +40,13 @@ Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
 
+Figures carry a `surface`: `light` (default, white background) for the
+analysis pages, `dark` (transparent background with light green marks) for
+the front page hero plate and for dark-mode clients. It is a rendering
+option, not a different analysis — the numbers behind a figure are the same
+either way. The web front page requests `surface: "dark"`, and the MCP
+`drug_omic_pair` / `batch_screen` tools expose it as an argument.
+
 `GET /api/table_preview` is a test/debug endpoint and is deliberately not
 exposed to any user interface.
 

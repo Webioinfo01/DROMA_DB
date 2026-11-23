@@ -164,6 +164,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   padding: 10px 18px;
   border: 1px solid transparent;
   border-radius: var(--radius);
+  /* A <button> keeps the browser's own grey face unless the background is
+     stated. On the dark hero plate that grey box swallows the light text,
+     so every variant sets its own background explicitly. */
+  background: transparent;
+  color: var(--accent);
   font-weight: 650;
   text-decoration: none;
   cursor: pointer;
@@ -201,9 +206,17 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 /* Surprise me lives on the dark card, so the light-surface button and link
    colours need dark-card counterparts. */
 .hero-figure .hero-actions { margin-top: 16px; }
-.hero-figure .button.secondary { border-color: #6f9384; color: var(--plot-text); }
-.hero-figure .button.secondary:hover { background: #ffffff14; }
-.hero-figure .button:disabled { background: #ffffff1f; border-color: #ffffff2e; color: #9db8ab; }
+.hero-figure .button.secondary {
+  border-color: #6f9384;
+  background: #ffffff0f;
+  color: var(--plot-text);
+}
+.hero-figure .button.secondary:hover { background: #ffffff1f; }
+.hero-figure .button:disabled {
+  background: #ffffff1f;
+  border-color: #ffffff2e;
+  color: #9db8ab;
+}
 .hero-figure .hero-open { color: var(--plot-muted); }
 .hero-figure .hero-open:hover { color: var(--plot-text); }
 .hero-status { margin-top: 10px; font-size: 0.86rem; color: var(--plot-muted); }

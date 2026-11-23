@@ -18,9 +18,9 @@ requests and formats responses; all statistics and figures are produced by the
 | `drug_response_profile(drug, metric, project, tumor_type, data_type)` | one drug's response distribution per dataset + distribution figure |
 | `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA |
 | `search_annotations(kind, query, project, tumor_type, limit, offset)` | sample or drug annotation lookup |
-| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots |
+| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots |
 | `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: every drug dataset x every omics dataset + grid & forest plots |
-| `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, top_n)` | F group: genome-wide screen + volcano plot |
+| `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, top_n, surface)` | F group: genome-wide screen + volcano plot |
 | `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair |
 | `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB cohort validation + ROC & box plots |
 
@@ -32,6 +32,14 @@ transform is applied. **For both metrics, lower values mean greater
 sensitivity.** `log10_ic50` also reports censoring flags (`none`, `right`,
 `left`, `interp`, `extrapolated_high`, `conflict`); the adapter keeps every
 pair by default so a truncated IC50 is never silently treated as measured.
+
+## Figure surface
+
+Figures returned by the tools are rendered by the R package on a white
+background (`surface: "light"`, the default). `drug_omic_pair` and
+`batch_screen` also accept `surface: "dark"`, which renders the same figure
+with a transparent background and light green marks, for a client that shows
+images on a dark background. The numbers are identical either way.
 
 ## Two modes
 

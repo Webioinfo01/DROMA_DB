@@ -1277,7 +1277,11 @@ async function rollSurprise() {
       if (!drug || !feature) throw new Error("the drawn datasets list no candidates");
       const data = await post("/api/pair", {
         project: drug_project, omic_project, drug, feature,
-        feature_type, metric, tumor_type: "all"
+        feature_type, metric, tumor_type: "all",
+        // The hero card is a deep green plate, so the figure is rendered
+        // for that surface: transparent background, light marks. A white
+        // figure on this card reads as a sheet of paper taped on.
+        surface: "dark"
       });
       showSurprise(pair, drug, feature, data);
       setStatus("hero-status", "");

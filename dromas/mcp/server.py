@@ -530,6 +530,7 @@ def drug_omic_pair(
     tumor_type: str = "all",
     zscore: bool = True,
     omic_project: str | None = None,
+    surface: str = "light",
 ) -> list[TextContent | ImageContent]:
     """Test one drug against one omics feature (E-group analysis).
 
@@ -559,6 +560,8 @@ def drug_omic_pair(
         omic_project: optional project that provides the omics matrix; set it
             to a project other than `project` for cross-dataset pairing
             (samples matched through harmonized ids). None = auto.
+        surface: "light" (default, white background) or "dark" (transparent
+            background with light marks, for display on a dark background).
     """
     payload: dict[str, Any] = {
         "project": project,
@@ -568,6 +571,7 @@ def drug_omic_pair(
         "feature_type": feature_type,
         "tumor_type": tumor_type,
         "zscore": zscore,
+        "surface": surface,
     }
     if omic_project is not None:
         payload["omic_project"] = omic_project
@@ -653,6 +657,7 @@ def batch_screen(
     effect_threshold: float = 0.0,
     max_features: int | None = None,
     top_n: int = 50,
+    surface: str = "light",
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor against every item of the other side (F-group analysis).
 
@@ -676,6 +681,8 @@ def batch_screen(
         effect_threshold: minimum |effect size| for a hit.
         max_features: optional cap for a quick exploratory run.
         top_n: number of top rows to include in the textual summary.
+        surface: "light" (default, white background) or "dark" (transparent
+            background with light marks, for display on a dark background).
     """
     payload: dict[str, Any] = {
         "project": project,
@@ -685,6 +692,7 @@ def batch_screen(
         "p_threshold": p_threshold,
         "effect_threshold": effect_threshold,
         "top_n": top_n,
+        "surface": surface,
     }
     if direction == "features":
         payload["drug"] = drug
