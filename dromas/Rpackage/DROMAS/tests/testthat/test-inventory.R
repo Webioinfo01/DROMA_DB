@@ -2,19 +2,39 @@
 # These read the real library so the counts double as anchors: the numbers
 # asserted here are quoted on the web pages (5,877 / 2,054 / 845 / 3.4%).
 
-test_that("coverage matrix renders one tile per project x feature type", {
+test_that("coverage matrix renders one dot per project x feature type", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con))
 
   p <- plotInventoryMatrix(con)
-  cells <- ggplot2::layer_data(p)
-  expect_true("state" %in% names(p$data))
+  cells <- p$data
+  expect_true("state" %in% names(cells))
   # CCLE is the widest project: mRNA..proteinms screenable, mutations sparse
-  ccle <- p$data[p$data$project == "CCLE", ]
+  ccle <- cells[cells$project == "CCLE", ]
   expect_true("mRNA" %in% ccle$feature_type[ccle$state == "screenable"])
   expect_true("mutation_gene" %in% ccle$feature_type[ccle$state == "sparse"])
-  expect_gt(nrow(p$data), 20 * 5)  # >20 projects, >5 feature types
+  expect_gt(nrow(cells), 20 * 5)  # >20 projects, >5 feature types
+
+  # the drug response row is back (the paper's coverage figure has one) and
+  # every project with response tables carries it as screenable
+  expect_true("drug" %in% ccle$feature_type)
+  expect_equal(ccle$state[ccle$feature_type == "drug"], "screenable")
+  expect_equal(as.character(ccle$label[ccle$feature_type == "drug"]),
+               "Drug response")
+
+  # rows are ordered by coverage, rarest first: factor level 1 sits at the
+  # bottom, so the covering-project counts decrease along the levels
+  coverage <- vapply(levels(cells$label), function(lab) {
+    sum(cells$label == lab & cells$state != "none")
+  }, integer(1))
+  expect_false(is.unsorted(-coverage))
+
+  # dots are coloured by dataset type from the hue-separated palette, not
+  # the reference package's four-shade green ramp
+  expect_equal(length(.dromas_dataset_type_colors()), 5L)
+  expect_equal(unname(.dromas_dataset_type_colors()[["PDC"]]), "#2C6E9B")
+  expect_equal(unname(.dromas_dataset_type_colors()[["Clinical"]]), "#B23A48")
 })
 
 test_that("inventory counts use a log axis and disclose NCI60", {

@@ -2,7 +2,7 @@
 % Please edit documentation in R/inventory.R
 \name{plotInventoryMatrix}
 \alias{plotInventoryMatrix}
-\title{Project x feature-type coverage matrix}
+\title{Project x feature-type coverage dot matrix}
 \usage{
 plotInventoryMatrix(con)
 }
@@ -13,8 +13,21 @@ plotInventoryMatrix(con)
 A ggplot object.
 }
 \description{
-One row per project (grouped by dataset type), one column per feature
-type, three states: screenable matrix, sparse event table, not collected.
-Sparse tables are counted as present because the event analysis can use
-them; only the screen API cannot.
+One column per project (grouped by dataset type, the richest project
+first inside a group), one row per feature type (ordered by how many
+projects carry it, rarest at the top, drug response at the bottom).
+Every cell carries a dot:
+}
+\details{
+\itemize{
+\item a filled dot in the dataset-type colour is a screenable matrix;
+\item an open dot is a sparse event table -- the event analysis can use it,
+the screen API cannot;
+\item a faint grey dot means the project never collected that type.
+}
+
+The faint grid is the library's possibility space, so the shape of the
+filled pattern answers "what can I actually screen" at a glance. (Form
+follows the DROMA db paper's library-coverage figure; the three states
+are ours and the colours are the site's.)
 }

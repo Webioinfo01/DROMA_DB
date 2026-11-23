@@ -5,6 +5,7 @@
 # ever re-implemented in JavaScript or Python.
 
 #' @importFrom rlang .data
+#' @importFrom ggrepel geom_text_repel
 NULL
 
 #' Figure surface: light page or dark overlay
@@ -34,6 +35,9 @@ NULL
       point = "#9BC9B8",
       accent = "#F0F8F1",
       accent_fill = "#9BC9B8",
+      up = "#F2B3BC",
+      down = "#A9CBE9",
+      ns = "#4E6F62",
       box_fill = c("#9BC9B8", "#BDEDBC"),
       box_line = "#C2D9CB",
       jitter = "#9BC9B8",
@@ -49,6 +53,9 @@ NULL
       point = "#2C6E9B",
       accent = "#B23A48",
       accent_fill = "#B23A48",
+      up = "#B23A48",
+      down = "#2C6E9B",
+      ns = "grey75",
       box_fill = c("#6C8EBF", "#B23A48"),
       box_line = "grey30",
       jitter = "grey25",
@@ -548,14 +555,16 @@ createForestPlot <- function(x, meta = NULL,
 #'
 #' @param x A result of [batchFindSignificantFeatures()] or its `$data`.
 #' @param p_threshold,effect_threshold Thresholds drawn on the plot.
-#' @param label_top Number of top hits to label.
+#' @param label_top Number of most extreme hits to label **per direction**
+#'   (the most positive effects among the significant, and the most
+#'   negative). Fewer significant points label them all.
 #' @param title Plot title.
 #' @param surface `"light"` (white card) or `"dark"` (transparent background
 #'   with light marks, for a dark background).
 #' @return A ggplot object.
 #' @export
 plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
-                            label_top = 10, title = "Drug-omic screen",
+                            label_top = 5, title = "Drug-omic screen",
                             surface = c("light", "dark")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
@@ -573,33 +582,58 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   df <- df[is.finite(df$effect_size) & is.finite(df$p_value) &
              df$p_value > 0, , drop = FALSE]
   df$log_p <- -log10(df$p_value)
-  df$significant <- df$p_value <= p_threshold &
-    abs(df$effect_size) >= effect_threshold
+  df$group <- ifelse(
+    df$p_value <= p_threshold & df$effect_size >= effect_threshold, "Up",
+    ifelse(df$p_value <= p_threshold & df$effect_size <= -effect_threshold,
+           "Down", "NS"))
+  df$group <- factor(df$group, levels = c("Up", "Down", "NS"))
+  n_up <- sum(df$group == "Up")
+  n_down <- sum(df$group == "Down")
 
-  top <- utils::head(df[order(df$p_value), , drop = FALSE], label_top)
+  # Label the tails, not the smallest p-values: the most negative effects
+  # among the significant points and the most positive ones. A p-value
+  # ranking buries the direction story in the middle of the cloud.
+  # (reference: DROMA_R plotMetaVolcano, top_label_each)
+  sig <- df[df$group != "NS", , drop = FALSE]
+  labelled <- if (nrow(sig) == 0L) {
+    sig
+  } else {
+    rbind(utils::head(sig[order(sig$effect_size), , drop = FALSE], label_top),
+          utils::head(sig[order(-sig$effect_size), , drop = FALSE], label_top))
+  }
+
+  effect_note <- if (effect_threshold > 0) {
+    sprintf(" & |rho| >= %.3g", effect_threshold)
+  } else {
+    ""
+  }
 
   ggplot2::ggplot(df, ggplot2::aes(x = .data$effect_size,
                                    y = .data$log_p)) +
-    ggplot2::geom_point(ggplot2::aes(colour = .data$significant),
-                        alpha = 0.5, size = 1.1) +
+    ggplot2::geom_point(ggplot2::aes(colour = .data$group),
+                        alpha = 0.55, size = 2.3) +
     ggplot2::scale_colour_manual(
-      values = c(`FALSE` = if (surface == "dark") "#4E6F62" else "grey70",
-                 `TRUE` = pal$accent),
+      values = c(Up = pal$up, Down = pal$down, NS = pal$ns),
       guide = "none") +
     ggplot2::geom_vline(xintercept = c(-effect_threshold, effect_threshold),
-                        linetype = "dashed", colour = pal$muted) +
+                        linetype = "dashed", colour = pal$muted,
+                        linewidth = 0.4) +
     ggplot2::geom_hline(yintercept = -log10(p_threshold),
-                        linetype = "dashed", colour = pal$muted) +
-    ggplot2::geom_text(data = top,
-                       ggplot2::aes(label = .data$feature_id),
-                       size = 2.6, vjust = -0.6, check_overlap = TRUE,
-                       colour = pal$text) +
+                        linetype = "dashed", colour = pal$muted,
+                        linewidth = 0.4) +
+    ggrepel::geom_text_repel(
+      data = labelled,
+      ggplot2::aes(label = .data$feature_id),
+      size = 3.4, colour = pal$text, seed = 1L, force = 8,
+      max.overlaps = 20, box.padding = 0.45, point.padding = 0.3,
+      min.segment.length = 0.5, segment.colour = pal$muted,
+      segment.size = 0.3) +
     ggplot2::labs(x = "Effect size (Spearman rho)",
                   y = expression(-log[10](p)),
                   title = title,
-                  subtitle = sprintf("%d features; %d pass p <= %.3g",
-                                     nrow(df), sum(df$significant),
-                                     p_threshold)) +
+                  subtitle = sprintf("%d features; %d up, %d down pass p <= %.3g%s",
+                                     nrow(df), n_up, n_down, p_threshold,
+                                     effect_note)) +
     .dromas_theme(surface = surface)
 }
 

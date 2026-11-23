@@ -8,7 +8,7 @@ plotMetaVolcano(
   x,
   p_threshold = 0.05,
   effect_threshold = 0,
-  label_top = 10,
+  label_top = 5,
   title = "Drug-omic screen",
   surface = c("light", "dark")
 )
@@ -18,7 +18,9 @@ plotMetaVolcano(
 
 \item{p_threshold, effect_threshold}{Thresholds drawn on the plot.}
 
-\item{label_top}{Number of top hits to label.}
+\item{label_top}{Number of most extreme hits to label \strong{per direction}
+(the most positive effects among the significant, and the most
+negative). Fewer significant points label them all.}
 
 \item{title}{Plot title.}
 

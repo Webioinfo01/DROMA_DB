@@ -26,7 +26,7 @@ test_that("createForestPlot() draws per-dataset effects and a pooled point", {
   expect_s3_class(createForestPlot(res$data, meta = res$meta), "ggplot")
 })
 
-test_that("plotMetaVolcano() colours significant features", {
+test_that("plotMetaVolcano() colours by direction and labels both tails", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
@@ -35,6 +35,31 @@ test_that("plotMetaVolcano() colours significant features", {
                                          max_features = 200)
   p <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.2)
   expect_s3_class(p, "ggplot")
+  expect_true(all(c("Up", "Down", "NS") %in% levels(p$data$group)))
+  expect_match(p$labels$subtitle, "up, .* down")
+
+  # the ggrepel layer holds the labelled points: at most label_top per tail
+  repel <- vapply(p$layers, function(l) inherits(l$geom, "GeomTextRepel"),
+                  logical(1))
+  expect_equal(sum(repel), 1L)
+  labelled <- p$layers[[which(repel)]]$data
+  expect_lte(nrow(labelled), 10L)
+  expect_true(all(labelled$p_value <= 0.05))
+
+  # the extremes of each significant tail are labelled, not the smallest
+  # p-values from the middle of the cloud
+  sig <- p$data[p$data$group != "NS", ]
+  expect_true(min(sig$effect_size) %in% labelled$effect_size)
+  expect_true(max(sig$effect_size) %in% labelled$effect_size)
+
+  # fewer significant points than label_top label them all
+  tiny <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.9,
+                          label_top = 5)
+  tiny_repel <- vapply(tiny$layers, function(l) {
+    inherits(l$geom, "GeomTextRepel")
+  }, logical(1))
+  tiny_sig <- tiny$data[tiny$data$group != "NS", ]
+  expect_lte(nrow(tiny$layers[[which(tiny_repel)]]$data), nrow(tiny_sig))
 })
 
 test_that("plotClinicalDrugResponseRoc() and plotGroupComparison() work", {

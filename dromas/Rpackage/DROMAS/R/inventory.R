@@ -1,16 +1,94 @@
 # R/inventory.R — whole-library shape figures for the Browse Data views
 #
 # These functions answer "what does the library look like" from the same
-# loaders the analysis layer uses, so a filled square in the coverage matrix
+# loaders the analysis layer uses, so a filled dot in the coverage matrix
 # is a feature type the batch screen can actually screen. Every function
 # returns a ggplot object; the API layer converts to base64 PNG.
 
-#' Project x feature-type coverage matrix
+# Dataset-type colours
+#
+# One colour per model type, shared by every figure that colours by
+# dataset type. The reference package's four greens were a lightness ramp
+# of one hue, which collapses on small dots; these keep the site's palette
+# (deep green, steel blue, sage, terracotta, brick -- all already used by
+# plot.R and mirrored from the CSS custom properties) while separating
+# the hues.
+#
+# @return A named character vector.
+# @noRd
+.dromas_dataset_type_colors <- function() {
+  c(CellLine = "#235e4b", PDC = "#2C6E9B", PDO = "#7ba88b",
+    PDX = "#c78266", Clinical = "#B23A48")
+}
+
+# Feature-type display labels
+#
+# The tables are named after what they store (mutation_gene); the
+# figures speak the paper's language (Gene mutation).
+#
+# @return A named character vector.
+# @noRd
+.dromas_feature_type_labels <- function() {
+  c(drug = "Drug response", mRNA = "Gene expression", cnv = "Copy number",
+    mutation_gene = "Gene mutation", mutation_site = "Site mutation",
+    fusion = "Gene fusion", meth = "DNA methylation",
+    proteinrppa = "Protein RPPA", proteinms = "Protein MS")
+}
+
+#' Organ-system colours for the tumor type bubble
 #'
-#' One row per project (grouped by dataset type), one column per feature
-#' type, three states: screenable matrix, sparse event table, not collected.
-#' Sparse tables are counted as present because the event analysis can use
-#' them; only the screen API cannot.
+#' Eight muted hues: the five dataset-type colours plus three that sit in
+#' the same range. Keyed by system name, so a collapsed system keeps its
+#' colour.
+#'
+#' @return A named character vector.
+#' @noRd
+.dromas_system_colors <- function() {
+  c(`Blood & Lymphatic` = "#B23A48", `Reproductive - Female` = "#c78266",
+    Digestive = "#235e4b", `Nervous System` = "#2C6E9B",
+    Respiratory = "#7ba88b", Urinary = "#8a7ba8",
+    `Reproductive - Male` = "#b0883f", Other = "#5c6b73")
+}
+
+#' Map tumor types onto organ systems
+#'
+#' Same coarse grouping the reference app uses (keyword match on the tumor
+#' type), case-insensitive and vectorised.
+#'
+#' @param tumor_type Character vector of lower-case tumor types.
+#' @return Character vector of systems.
+#' @noRd
+.dromas_tumor_system <- function(tumor_type) {
+  tt <- tolower(tumor_type)
+  system <- rep("Other", length(tt))
+  system[grepl("lung|aerodigestive|nasopharyngeal", tt)] <- "Respiratory"
+  system[grepl("gastrointestinal|stomach|liver|pancreatic|colon", tt)] <-
+    "Digestive"
+  system[grepl("breast|ovarian|cervical|endometrial|uterine|vulvar|choriocarcinoma",
+               tt)] <- "Reproductive - Female"
+  system[grepl("prostate|testicular", tt)] <- "Reproductive - Male"
+  system[grepl("haematopoietic|lymphoid", tt)] <- "Blood & Lymphatic"
+  system[grepl("kidney|bladder", tt)] <- "Urinary"
+  system[grepl("nervous system|retinoblastoma", tt)] <- "Nervous System"
+  system
+}
+
+#' Project x feature-type coverage dot matrix
+#'
+#' One column per project (grouped by dataset type, the richest project
+#' first inside a group), one row per feature type (ordered by how many
+#' projects carry it, rarest at the top, drug response at the bottom).
+#' Every cell carries a dot:
+#'
+#' * a filled dot in the dataset-type colour is a screenable matrix;
+#' * an open dot is a sparse event table -- the event analysis can use it,
+#'   the screen API cannot;
+#' * a faint grey dot means the project never collected that type.
+#'
+#' The faint grid is the library's possibility space, so the shape of the
+#' filled pattern answers "what can I actually screen" at a glance. (Form
+#' follows the DROMA db paper's library-coverage figure; the three states
+#' are ours and the colours are the site's.)
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @return A ggplot object.
@@ -30,61 +108,113 @@ plotInventoryMatrix <- function(con) {
              error = function(e) character(0))
   })
 
+  # The response tables are always wide matrices, so the drug row needs no
+  # layout probe: table presence is the whole answer.
+  drug_projects <- unique(sub("_drug_(auc|ic50_log10)$", "",
+                              grep("_drug_(auc|ic50_log10)$",
+                                   .dromas_table_names(con), value = TRUE)))
+
   types <- unique(unlist(c(screenable, sparse), use.names = FALSE))
-  types <- sort(types[types != "drug"])
-  if (!length(types)) {
+  types <- sort(setdiff(types, "drug"))
+  if (!length(types) && !length(drug_projects)) {
     stop("No feature types found", call. = FALSE)
   }
 
+  dataset_type <- ifelse(is.na(projects$dataset_type), "Other",
+                         projects$dataset_type)
   cells <- do.call(rbind, lapply(seq_len(nrow(projects)), function(i) {
-    data.frame(
-      project = projects$project_name[[i]],
-      dataset_type = projects$dataset_type[[i]],
-      feature_type = types,
-      state = vapply(types, function(t) {
-        if (t %in% screenable[[i]]) "screenable"
-        else if (t %in% sparse[[i]]) "sparse"
-        else "none"
-      }, character(1)),
-      stringsAsFactors = FALSE
+    rbind(
+      data.frame(
+        project = projects$project_name[[i]],
+        dataset_type = dataset_type[[i]],
+        feature_type = types,
+        state = vapply(types, function(t) {
+          if (t %in% screenable[[i]]) "screenable"
+          else if (t %in% sparse[[i]]) "sparse"
+          else "none"
+        }, character(1)),
+        stringsAsFactors = FALSE
+      ),
+      data.frame(
+        project = projects$project_name[[i]],
+        dataset_type = dataset_type[[i]],
+        feature_type = "drug",
+        state = if (projects$project_name[[i]] %in% drug_projects) {
+          "screenable"
+        } else {
+          "none"
+        },
+        stringsAsFactors = FALSE
+      )
     )
   }))
 
-  # Rows: dataset-type groups ordered by the library's hierarchy, then project
-  # alphabetical inside a group. Columns: feature types ordered by how many
-  # projects carry them, most common first.
-  type_order <- names(sort(table(cells$feature_type[cells$state != "none"]),
-                           decreasing = TRUE))
-  type_order <- union(type_order, types)
+  # Rows: feature types by coverage, rarest first (factor level 1 sits at
+  # the bottom, so the near-universal drug response lands last).
+  labels <- .dromas_feature_type_labels()
+  cells$label <- ifelse(cells$feature_type %in% names(labels),
+                        labels[cells$feature_type], cells$feature_type)
+  covered <- cells$state != "none"
+  row_cov <- vapply(unique(cells$label), function(lab) {
+    sum(cells$label == lab & covered)
+  }, integer(1))
+  row_order <- names(sort(row_cov, decreasing = TRUE))
+
+  # Columns: dataset-type groups in the library's hierarchy, the project
+  # with the most feature types first inside a group.
   group_order <- intersect(c("CellLine", "PDC", "PDO", "PDX", "Clinical"),
-                           unique(cells$dataset_type))
-  group_order <- union(group_order, sort(unique(cells$dataset_type)))
-  cells$dataset_type <- factor(cells$dataset_type, levels = group_order)
-  cells <- cells[order(cells$dataset_type, cells$project), , drop = FALSE]
-  cells$project <- factor(cells$project, levels = rev(unique(cells$project)))
-  cells$feature_type <- factor(cells$feature_type, levels = type_order)
+                            unique(dataset_type))
+  group_order <- union(group_order, sort(unique(dataset_type)))
+  col_cov <- vapply(projects$project_name, function(p) {
+    sum(cells$project == p & covered)
+  }, integer(1))
+  col_order <- unlist(lapply(group_order, function(g) {
+    idx <- which(dataset_type == g)
+    projects$project_name[idx][order(-col_cov[idx],
+                                     projects$project_name[idx])]
+  }))
 
-  palette <- c(screenable = "#235e4b", sparse = "#a9c7ae", none = "#f0f4f1")
-  labels <- c(screenable = "Screenable matrix", sparse = "Sparse events",
-              none = "Not collected")
+  labels <- .dromas_feature_type_labels()
+  cells$label <- factor(cells$label, levels = row_order)
+  cells$project <- factor(cells$project, levels = col_order)
 
-  ggplot2::ggplot(cells,
-                  ggplot2::aes(.data$feature_type, .data$project,
-                               fill = .data$state)) +
-    ggplot2::geom_tile(colour = "#ffffff", linewidth = 0.6) +
-    ggplot2::scale_fill_manual(values = palette, labels = labels,
-                               name = NULL, drop = FALSE) +
-    ggplot2::scale_x_discrete(expand = ggplot2::expansion(mult = 0.02),
-                              position = "top") +
-    ggplot2::labs(x = NULL, y = NULL) +
+  type_colors <- .dromas_dataset_type_colors()
+  missing <- setdiff(unique(cells$dataset_type), names(type_colors))
+  if (length(missing)) {
+    type_colors <- c(type_colors,
+                     setNames(rep("#4d645b", length(missing)), missing))
+  }
+
+  ggplot2::ggplot(cells, ggplot2::aes(.data$project, .data$label)) +
+    ggplot2::geom_point(data = cells[cells$state == "none", , drop = FALSE],
+                        colour = "#dde7e0", size = 2.0) +
+    ggplot2::geom_point(data = cells[cells$state == "sparse", , drop = FALSE],
+                        ggplot2::aes(colour = .data$dataset_type),
+                        shape = 1, size = 3.2, stroke = 0.9) +
+    ggplot2::geom_point(data = cells[cells$state == "screenable",
+                                     , drop = FALSE],
+                        ggplot2::aes(colour = .data$dataset_type),
+                        size = 3.4) +
+    ggplot2::scale_colour_manual(values = type_colors, name = "Dataset type") +
+    ggplot2::scale_x_discrete(limits = col_order,
+                              expand = ggplot2::expansion(mult = c(0.02, 0.02))) +
+    ggplot2::scale_y_discrete(limits = row_order) +
+    ggplot2::labs(x = NULL, y = NULL, caption = paste0(
+      "Filled dot = screenable matrix; open dot = sparse event table; ",
+      "faint dot = not collected. Rows ordered by coverage, rarest first."
+    )) +
     .dromas_theme() +
     ggplot2::theme(
-      axis.text.x = ggplot2::element_text(angle = 45, hjust = 0,
-                                          vjust = 1, size = 9),
-      panel.grid.major = ggplot2::element_blank(),
+      axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1,
+                                          size = 9),
+      axis.text.y = ggplot2::element_text(size = 9.5),
+      panel.grid = ggplot2::element_blank(),
       panel.border = ggplot2::element_blank(),
       legend.position = "top",
-      legend.key.size = ggplot2::unit(0.9, "cm") * 0.22
+      legend.key.size = ggplot2::unit(0.9, "cm") * 0.22,
+      plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30",
+                                           hjust = 0,
+                                           margin = ggplot2::margin(t = 8))
     )
 }
 
@@ -244,6 +374,87 @@ plotDrugMoa <- function(con, top = 15L) {
                                    "; panel covers annotated drugs only")) +
     .dromas_theme() +
     ggplot2::theme(panel.grid.major.y = ggplot2::element_blank())
+}
+
+#' Tumor types by organ system, unique samples per type
+#'
+#' One bubble per tumor type, grouped on the x axis by organ system and
+#' ordered by how many samples the library holds. Size and height both
+#' encode the sample count, so the biggest populations read first. Sample
+#' identity is deduplicated the same way as the coverage endpoint (Cellosaurus
+#' ID, falling back to the sample ID), so a model shared by several datasets
+#' counts once -- the reference app's row count would inflate each shared
+#' line.
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @return A ggplot object.
+#' @export
+plotInventoryTumorTypes <- function(con) {
+  anno <- DBI::dbGetQuery(
+    con, "SELECT SampleID, HarmonizedIdentifier, TumorType FROM sample_anno")
+  identity <- trimws(anno$HarmonizedIdentifier)
+  empty <- is.na(identity) | !nzchar(identity)
+  identity[empty] <- anno$SampleID[empty]
+  tt <- trimws(anno$TumorType)
+  keep <- !is.na(tt) & nzchar(tt) & tt != "Unknown"
+
+  samples <- data.frame(ident = identity[keep], tumor_type = tt[keep],
+                        stringsAsFactors = FALSE)
+  if (nrow(samples) == 0L) {
+    stop("No tumor type annotations found", call. = FALSE)
+  }
+  samples <- samples[!duplicated(samples$ident), , drop = FALSE]
+  samples$tumor_type <- gsub(" cancer", "", tolower(samples$tumor_type))
+
+  counts <- as.data.frame(table(samples$tumor_type), stringsAsFactors = FALSE)
+  names(counts) <- c("tumor_type", "n")
+  counts$system <- .dromas_tumor_system(counts$tumor_type)
+  if (!nrow(counts)) {
+    stop("No tumor type annotations found", call. = FALSE)
+  }
+
+  system_order <- names(sort(tapply(counts$n, counts$system, sum),
+                             decreasing = TRUE))
+  system_order <- c(setdiff(system_order, "Other"),
+                    intersect("Other", system_order))
+  counts$system <- factor(counts$system, levels = system_order)
+  counts <- counts[order(counts$system, -counts$n), , drop = FALSE]
+
+  system_colors <- .dromas_system_colors()
+  missing <- setdiff(levels(counts$system), names(system_colors))
+  if (length(missing)) {
+    system_colors <- c(system_colors,
+                       setNames(rep("#5c6b73", length(missing)), missing))
+  }
+
+  ggplot2::ggplot(counts, ggplot2::aes(.data$system, .data$n,
+                                       size = .data$n,
+                                       colour = .data$system)) +
+    ggplot2::geom_point(alpha = 0.75) +
+    ggplot2::scale_size_area(max_size = 14, guide = "none") +
+    ggplot2::scale_colour_manual(values = system_colors, guide = "none") +
+    ggrepel::geom_text_repel(
+      ggplot2::aes(label = paste0(.data$tumor_type, " (", .data$n, ")")),
+      size = 3, colour = "grey20", seed = 1L, max.overlaps = 30,
+      box.padding = 0.6, point.padding = 0.5, min.segment.length = 0,
+      force = 4, segment.colour = "grey60", segment.size = 0.3) +
+    ggplot2::scale_x_discrete(limits = levels(counts$system),
+                              expand = ggplot2::expansion(mult = c(0.08, 0.08))) +
+    ggplot2::scale_y_continuous(
+      expand = ggplot2::expansion(mult = c(0.06, 0.12))) +
+    ggplot2::labs(x = NULL, y = "Unique samples",
+                  caption = paste0(
+                    "Sample identity is the Cellosaurus ID, falling back to ",
+                    "the sample ID; a model shared by several datasets ",
+                    "counts once.")) +
+    .dromas_theme() +
+    ggplot2::theme(
+      axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1,
+                                          size = 9),
+      panel.grid.major.x = ggplot2::element_blank(),
+      plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30",
+                                           hjust = 0, margin = ggplot2::margin(t = 8))
+    )
 }
 
 # ---- shared internals ------------------------------------------------------

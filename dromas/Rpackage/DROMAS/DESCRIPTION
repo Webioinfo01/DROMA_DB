@@ -17,6 +17,7 @@ Imports:
     RSQLite,
     effsize,
     ggplot2,
+    ggrepel,
     meta,
     patchwork,
     stats,
