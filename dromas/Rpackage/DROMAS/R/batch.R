@@ -83,9 +83,11 @@ batchFindSignificantFeatures <- function(con, project, drug,
   rho <- rho[ok]
   n <- n[ok]
   feature_ids <- rownames(mat)[ok]
+  mat <- mat[ok, , drop = FALSE]
 
-  tstat <- rho * sqrt((n - 2) / pmax(1 - rho^2, .Machine$double.eps))
-  p <- 2 * stats::pt(-abs(tstat), df = n - 2)
+  # The same p-value the pair page reports: exact when the paired ranks are
+  # tie-free, the t approximation otherwise (see cor.test()).
+  p <- .dromas_spearman_p(rho, n, .dromas_any_ties(mat, y))
 
   data <- data.frame(
     feature_id = feature_ids,
