@@ -1,3 +1,7 @@
 fastmcp>=2.0
 httpx>=0.27
 pytest>=8.0
+# httpx builds the SOCKS proxy transport eagerly whenever ALL_PROXY is set,
+# and raises without this package. Hosts behind a SOCKS proxy (common in
+# CN) would otherwise fail to connect to a remote MCP server.
+socksio>=1.0

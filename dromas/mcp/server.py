@@ -15,6 +15,13 @@ import json
 import os
 from typing import Any
 
+# fastmcp's startup banner queries PyPI for a newer release. That outbound
+# call inherits the host's proxy variables, and on a host with a SOCKS proxy
+# it aborts the server with "Using SOCKS proxy, but the 'socksio' package is
+# not installed". The check is cosmetic, so it is off by default; set
+# FASTMCP_CHECK_FOR_UPDATES=stable to opt back in.
+os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
+
 import httpx
 from mcp.types import ImageContent, TextContent
 from fastmcp import FastMCP
