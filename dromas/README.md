@@ -55,7 +55,7 @@ so nothing is web-only or MCP-only:
 | E+: cross-dataset pairing (every drug dataset x every omics dataset) | Cross-dataset tab | `analyzeDrugOmicCross()` | `POST /api/cross` | `cross_dataset_pair` |
 | F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
 | F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
-| F: screen the anchor across many dataset pairs | Batch screen Advanced tab | `batchScreenAdvanced()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
+| F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab | `batchScreenAdvanced()` + `dromas_meta_concon_many()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
 | Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
@@ -67,6 +67,13 @@ Conventions shared by all three: drug metrics are `auc` (default) and
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
 The same payload carries `plot_data`: the table each figure was drawn from,
 so a downloaded CSV and the picture on screen cannot disagree.
+
+`min_samples` (default 3, the floor Spearman needs) is accepted by the pair,
+cross, batch and advanced-batch surfaces, so a user can demand better-powered
+combinations than "three samples". The web exposes it in every analysis form
+and MCP as an argument; a combination below the threshold is reported as
+skipped rather than silently analysed. On the advanced batch screen it also
+covers the pooled table: 10 genes requested means 10 pooled rows.
 
 Figures carry a `surface`: `light` (default, white background) for the
 analysis pages, `dark` for the front page hero plate and for dark-mode

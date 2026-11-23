@@ -532,6 +532,7 @@ def drug_omic_pair(
     tumor_type: str = "all",
     zscore: bool = True,
     omic_project: str | None = None,
+    min_samples: int = 3,
     surface: str = "light",
 ) -> list[TextContent | ImageContent]:
     """Test one drug against one omics feature (E-group analysis).
@@ -562,6 +563,9 @@ def drug_omic_pair(
         omic_project: optional project that provides the omics matrix; set it
             to a project other than `project` for cross-dataset pairing
             (samples matched through harmonized ids). None = auto.
+        min_samples: minimum matched samples a dataset needs to be analysed
+            (default 3, the floor Spearman requires). Raise it to demand
+            better-powered pairs; a dataset below it is reported as skipped.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
     """
@@ -573,6 +577,7 @@ def drug_omic_pair(
         "feature_type": feature_type,
         "tumor_type": tumor_type,
         "zscore": zscore,
+        "min_samples": min_samples,
         "surface": surface,
     }
     if omic_project is not None:
@@ -601,6 +606,7 @@ def cross_dataset_pair(
     feature_type: str = "mRNA",
     metric: str = "auc",
     tumor_type: str = "all",
+    min_samples: int = 3,
 ) -> list[TextContent | ImageContent]:
     """Pair every drug dataset with every omics dataset (E+ advanced analysis).
 
@@ -620,6 +626,8 @@ def cross_dataset_pair(
         feature_type: omics layer, default "mRNA".
         metric: "auc" (default) or "log10_ic50".
         tumor_type: "all" or a tumor type filter applied through sample_anno.
+        min_samples: minimum matched samples per dataset (default 3). A
+            combination below it is reported as skipped instead of aborting.
     """
     payload: dict[str, Any] = {
         "drug_projects": drug_projects or ["auto"],
@@ -629,6 +637,7 @@ def cross_dataset_pair(
         "feature_type": feature_type,
         "metric": metric,
         "tumor_type": tumor_type,
+        "min_samples": min_samples,
     }
     data = _post("/api/cross", payload)
     summary = {
@@ -658,6 +667,7 @@ def batch_screen(
     p_threshold: float = 0.05,
     effect_threshold: float = 0.0,
     max_features: int | None = None,
+    min_samples: int = 3,
     top_n: int = 50,
     surface: str = "light",
 ) -> list[TextContent | ImageContent]:
@@ -682,6 +692,7 @@ def batch_screen(
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
         max_features: optional cap for a quick exploratory run.
+        min_samples: minimum matched samples a dataset needs (default 3).
         top_n: number of top rows to include in the textual summary.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
@@ -693,6 +704,7 @@ def batch_screen(
         "metric": metric,
         "p_threshold": p_threshold,
         "effect_threshold": effect_threshold,
+        "min_samples": min_samples,
         "top_n": top_n,
         "surface": surface,
     }
@@ -734,13 +746,19 @@ def batch_screen_advanced(
     p_threshold: float = 0.05,
     effect_threshold: float = 0.0,
     max_features: int | None = None,
+    min_samples: int = 3,
     top_n: int = 50,
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor across every combination of the selected datasets.
 
-    Each drug-response dataset is screened against each omics dataset with the
-    same statistics as `batch_screen`. Combinations without enough matched
-    samples are reported instead of aborting the run.
+    Each drug-response dataset is screened against each omics dataset and the
+    per-dataset correlations are then pooled per item with the same random
+    effects model as `cross_dataset_pair` (REML tau2, Hartung-Knapp CI). The
+    result therefore has one row per screened item — the pooled rho, p, BH q,
+    number of datasets, I2 and total complete pairs — not one row per dataset
+    combination. Those pooled numbers are what `cross_dataset_pair` reports
+    for the same item and datasets. Combinations without enough matched
+    samples are reported in `skipped` instead of aborting the run.
 
     Args:
         drug_projects: drug-response project names.
@@ -752,8 +770,11 @@ def batch_screen_advanced(
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
-        max_features: optional cap per dataset pair, for a quick exploratory run.
-        top_n: number of top rows to include in the textual summary.
+        max_features: keep the first N items the selected datasets share, so
+            the limit is the number of pooled rows (default: every item).
+        min_samples: minimum matched samples per dataset (default 3). A
+            combination below it is reported as skipped.
+        top_n: number of top pooled rows to include in the textual summary.
     """
     payload: dict[str, Any] = {
         "drug_projects": list(drug_projects),
@@ -763,6 +784,7 @@ def batch_screen_advanced(
         "metric": metric,
         "p_threshold": p_threshold,
         "effect_threshold": effect_threshold,
+        "min_samples": min_samples,
         "top_n": top_n,
     }
     if direction == "features":
@@ -779,9 +801,9 @@ def batch_screen_advanced(
         "n_combinations": data["n_combinations"],
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "top_hits": data["data"],
         "datasets": data.get("summary", []),
         "skipped": data.get("skipped", []),
-        "top_hits": data["data"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
     blocks += _plot_blocks(data.get("plots"), ("volcano",))

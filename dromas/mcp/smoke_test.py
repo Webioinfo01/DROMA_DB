@@ -111,7 +111,8 @@ async def main() -> None:
 
         pair = await client.call_tool(
             "drug_omic_pair",
-            {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H"},
+            {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H",
+             "min_samples": 10},
         )
         pair_data = _json_block(pair)
         assert pair_data["metric"] == "auc"
@@ -124,6 +125,7 @@ async def main() -> None:
                 "project": "CCLE",
                 "drug": "Paclitaxel",
                 "max_features": 300,
+                "min_samples": 10,
                 "top_n": 5,
             },
         )
@@ -156,12 +158,21 @@ async def main() -> None:
                 "omic_projects": ["CCLE", "GDSC"],
                 "drug": "Paclitaxel",
                 "max_features": 50,
+                "min_samples": 10,
                 "top_n": 5,
             },
         )
         advanced_data = _json_block(advanced)
         assert advanced_data["n_combinations"] >= 2
-        assert advanced_data["n_features"] <= 200
+        # the limit is on shared items, so it caps the pooled rows
+        assert advanced_data["n_features"] <= 50
+        assert 0 <= advanced_data["n_significant"] <= advanced_data["n_features"]
+        # one pooled row per item, not one per dataset combination
+        rows = advanced_data["top_hits"]
+        assert rows and all("n_datasets" in row and "n_total" in row for row in rows)
+        assert all("omics_project" not in row and "drug_project" not in row
+                   for row in rows)
+        assert all(row["method"] == "fisher_z_reml_hk" for row in rows)
         assert _count_images(advanced) == 1
 
         clinical = await client.call_tool(
