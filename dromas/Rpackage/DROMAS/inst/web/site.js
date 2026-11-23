@@ -49,6 +49,13 @@ const suggestionLimit = 50;
 let projects = [];
 let compatiblePairs = [];
 let pairsLoaded = false;
+// A panel initialises its form once, the first time it is actually shown.
+// Priming keeps the selects in sync with the loaded inventory without
+// re-running the form sync (and its anchor queries) on every hash change.
+let pairPanelPrimed = false;
+let crossPanelPrimed = false;
+let batchPanelPrimed = false;
+let batchAdvPanelPrimed = false;
 let clinicalOptionsRequest;
 let clinicalDrugOptions = [];
 
@@ -544,7 +551,7 @@ async function loadProjects() {
   syncModelOptions();
   syncDrugFeatureOptions();
   syncBrowseProjectOptions();
-  syncBatchProjects();
+  primeVisiblePanel();
 }
 
 function syncModelOptions() {
@@ -858,18 +865,47 @@ for (const [key, input] of [["drug", pairDrug], ["feature", pairFeature]]) {
   });
 }
 
+// Panels prime themselves the first time they are shown, once their inventory
+// is in hand. The landing page only needs the coverage counts, so dataset
+// inventory, compatible pairs and clinical options are requested by the views
+// that use them (see ensureViewData) and shared by every later visit.
+function primeVisiblePanel() {
+  const view = routes[location.hash.slice(1)] || routes.overview;
+  if (view.page !== "analysis") return;
+  if (view.tool === "pair") {
+    if (!pairsLoaded || !compatiblePairs.length) return;
+    if (view.pairMode === "cross") {
+      if (crossPanelPrimed) return;
+      crossPanelPrimed = true;
+      syncCrossFields();
+    } else {
+      if (pairPanelPrimed) return;
+      pairPanelPrimed = true;
+      syncPairFields();
+    }
+    return;
+  }
+  if (view.tool === "batch") {
+    if (!pairsLoaded || !compatiblePairs.length) return;
+    if (view.batchMode === "advanced") {
+      if (batchAdvPanelPrimed) return;
+      batchAdvPanelPrimed = true;
+      syncBatchAdvFields();
+    } else {
+      if (batchPanelPrimed || !projects.length) return;
+      batchPanelPrimed = true;
+      syncBatchProjects();
+    }
+  }
+}
+
 async function loadPairFields() {
   const data = await api("/api/pair_sides");
   compatiblePairs = data.compatible_pairs;
   pairsLoaded = true;
   syncModelOptions();
-  syncBatchProjects();
   if (compatiblePairs.length) {
-    // every panel initialises at load, not on first visit: a form that opens
-    // with empty selects reads as "no data" even when the data is there
-    syncPairFields();
-    syncCrossFields();
-    syncBatchAdvFields();
+    primeVisiblePanel();
   } else {
     projectSelect.replaceChildren(new Option("No compatible datasets", ""));
     const message = "No drug and omics datasets share enough samples.";
@@ -1159,6 +1195,21 @@ function showCrossPlots(result, plots, charts = CROSS_CHARTS, options = {}) {
   else result.append(viewer);
 }
 
+// The cross response carries the per-dataset scatter points in `pairs`; the
+// grid's CSV is rebuilt from that one copy instead of asking the server to
+// flatten the same numbers into a second array.
+function crossGridRows(pairs) {
+  return Object.entries(pairs || {}).flatMap(([dataset, pair]) => {
+    const samples = pair?.samples || [];
+    return samples.map((sample, index) => ({
+      dataset,
+      sample,
+      feature: pair.expression?.[index],
+      drug: pair.drug?.[index]
+    }));
+  });
+}
+
 const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signal => {
   const drugQuery = crossDrug.value.trim();
   const featureQuery = crossFeature.value.trim();
@@ -1202,7 +1253,7 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
       showCrossPlots(result, data.plots, CROSS_CHARTS, {
         figure: {
           name: "DROMAS_cross",
-          data: data.plot_data,
+          data: { grid: crossGridRows(data.pairs), forest: data.plot_data?.forest },
           file: format => post("/api/cross", { ...payload, format }).then(body => body.plots)
         }
       });
@@ -1481,8 +1532,15 @@ async function surpriseCatalog(path, params) {
 // costs a draw.
 let surpriseNext = null;
 
-function warmSurprise() {
-  if (surpriseRolling || !compatiblePairs.length) return;
+function warmSurprise(prefetch = false) {
+  if (surpriseRolling) return;
+  if (!compatiblePairs.length) {
+    // Pointing at or focusing the button is a signal that a roll is likely;
+    // the idle path must not quietly load the analysis inventory on the
+    // landing page, so it only warms once the pairs are already here.
+    if (prefetch) ensurePairFields().then(() => warmSurprise()).catch(() => {});
+    return;
+  }
   if (!surpriseNext) surpriseNext = pickSurprisePair();
   if (!surpriseNext) return;
   const { drug_project, omic_project, metric, feature_type } = surpriseNext;
@@ -1517,11 +1575,11 @@ async function rollSurprise() {
   setHeroBusy(true);
   setStatus("hero-status", "Rolling…");
 
-  // The page loads the pair pool for the analysis forms at start-up; a click
-  // that lands first fetches it here rather than failing.
+  // The pair inventory loads with the analysis views; a roll that lands
+  // first asks for it here rather than failing.
   if (!compatiblePairs.length) {
     try {
-      compatiblePairs = (await api("/api/pair_sides")).compatible_pairs || [];
+      await ensurePairFields();
     } catch (error) {
       setStatus("hero-status", `Could not load compatible datasets. ${error.message}`, true);
       setHeroBusy(false);
@@ -1646,6 +1704,13 @@ function minSamples(input) {
 // the sync that fills its options.
 function openSurpriseInPair() {
   if (!surprisePair) return;
+  // A roll from the landing page arrives before the pair form has ever been
+  // shown: its selects have no options yet, and assigning a value to a select
+  // without a matching option is silently dropped. Fill the lists first.
+  if (!pairPanelPrimed) {
+    pairPanelPrimed = true;
+    syncPairFields();
+  }
   const { drug_project, omic_project, metric, feature_type } = surprisePair;
   modelSelect.value = "all";
   projectSelect.value = drug_project;
@@ -1669,8 +1734,8 @@ function openSurpriseInPair() {
 el("hero-surprise").addEventListener("click", rollSurprise);
 // Hovering or tabbing to the button is the moment the user is likely to
 // click, so draw the pair and fetch its catalogs then.
-el("hero-surprise").addEventListener("pointerenter", warmSurprise);
-el("hero-surprise").addEventListener("focus", warmSurprise);
+el("hero-surprise").addEventListener("pointerenter", () => warmSurprise(true));
+el("hero-surprise").addEventListener("focus", () => warmSurprise(true));
 el("hero-open").addEventListener("click", openSurpriseInPair);
 
 // Single dataset screen ---------------------------------------------------
@@ -2268,6 +2333,9 @@ watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
 // one feature, and start the run. The pooled number there is the number the
 // row just showed, now split per dataset.
 function openAdvancedHitInCross(payload, hit, features) {
+  // This function configures the whole Cross panel; mark it primed so the
+  // queued hash change does not sync the form a second time.
+  crossPanelPrimed = true;
   crossModel.value = "all";
   crossTumor.value = "all";
   // Pass 1: the metric and feature type selects decide which dataset chips
@@ -3318,12 +3386,10 @@ function renderNavigation(focus = false) {
     else link.removeAttribute("aria-current");
   }
 
-  if (page === "analysis" && tool === "pair" && pairMode === "single" && compatiblePairs.length && !activePair) {
-    syncPairFields();
-  }
-  if (page === "analysis" && tool === "batch" && batchMode === "advanced" && compatiblePairs.length && !batchAdv.available.length) {
-    syncBatchAdvFields();
-  }
+  // A direct link (#cross, #batch_advanced) primes its own panel as soon as
+  // the inventory arrives; primeVisiblePanel() is idempotent, so a later
+  // hash change only initialises a panel that has not been shown yet.
+  primeVisiblePanel();
   if (focus) {
     const target = el(`${view.title}-title`);
     if (target) target.focus({ preventScroll: true });
@@ -3336,25 +3402,65 @@ document.querySelector(".skip-link").addEventListener("click", event => {
   el("main").focus();
   el("main").scrollIntoView();
 });
-window.addEventListener("hashchange", () => renderNavigation(true));
+window.addEventListener("hashchange", () => {
+  renderNavigation(true);
+  ensureViewData();
+});
 renderNavigation();
 
-loadProjects().catch(error => {
+// The landing page asks for the coverage counts and nothing else: the dataset
+// inventory and the compatible-pair list belong to views that show them. Each
+// request is memoised, so a view change never re-requests what is already here.
+let projectsRequest;
+let pairFieldsRequest;
+
+function reportProjectsError(error) {
   el("batch-project").replaceChildren(new Option("Datasets unavailable", ""));
   setStatus("browse-status", `Could not load datasets. ${error.message}`, true);
   setStatus("batch-status", "Could not load datasets. Reload the page to try again.", true);
-});
-loadPairFields().catch(error => {
+}
+
+function reportPairsError(error) {
   projectSelect.replaceChildren(new Option("Datasets unavailable", ""));
   const message = `Could not load compatible datasets. ${error.message}`;
   setStatus("pair-status", message, true);
   setStatus("cross-status", message, true);
   el("cross-dataset-count").textContent = "Unavailable";
-});
+}
+
+function ensureProjects() {
+  projectsRequest ??= loadProjects().catch(error => {
+    projectsRequest = null;
+    throw error;
+  });
+  return projectsRequest;
+}
+
+function ensurePairFields() {
+  pairFieldsRequest ??= loadPairFields().catch(error => {
+    pairFieldsRequest = null;
+    throw error;
+  });
+  return pairFieldsRequest;
+}
+
+function ensureViewData() {
+  const view = routes[location.hash.slice(1)] || routes.overview;
+  if (view.page === "overview") return;
+  ensureProjects().catch(reportProjectsError);
+  if (view.page !== "analysis") return;
+  if (view.tool === "pair" || view.tool === "batch") {
+    ensurePairFields().catch(reportPairsError);
+  }
+  if (view.tool === "drugfeature" || view.tool === "clinical") {
+    loadClinicalOptions().catch(() => { /* Typed drug and gene values can still be used. */ });
+  }
+}
+
+ensureViewData();
 api("/api/coverage").then(renderCoverage).catch(error => {
   setStatus("coverage-status", `Coverage counts are currently unavailable. ${error.message}`, true);
 });
-loadClinicalOptions().catch(() => { /* Typed drug and gene values can still be used. */ });
 
 // The datasets view's coverage matrix is loaded on first visit (see
 // maybeLoadBrowseFigures): it is the heaviest figure in the app and must
