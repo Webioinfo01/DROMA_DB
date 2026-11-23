@@ -89,6 +89,44 @@ test_that("a single significant point is labelled once, not twice", {
   expect_identical(labelled$feature_id, "AAAS")
 })
 
+test_that("plotMetaVolcano() labels every significant gene once", {
+  # The contract a reader relies on: a screen of ten genes labels ten
+  # different genes, one label each -- never ten copies of one id.
+  genes <- sprintf("G%02d", 1:10)
+  screen <- data.frame(
+    feature_id = genes,
+    effect_size = c(-0.9, -0.8, -0.7, -0.6, -0.5, 0.5, 0.6, 0.7, 0.8, 0.9),
+    p_value = c(1e-4, 2e-4, 3e-4, 4e-4, 5e-4, 1e-3, 2e-3, 3e-3, 4e-3, 5e-3),
+    stringsAsFactors = FALSE
+  )
+  text_layer <- function(plot) {
+    hit <- vapply(plot$layers, function(l) inherits(l$geom, "GeomTextRepel"),
+                  logical(1))
+    expect_equal(sum(hit), 1L)
+    plot$layers[[which(hit)]]$data
+  }
+  labelled <- text_layer(plotMetaVolcano(screen, label_top = 5))
+  expect_identical(nrow(labelled), 10L)
+  expect_identical(anyDuplicated(labelled$feature_id), 0L)
+  expect_setequal(labelled$feature_id, genes)
+  expect_true(all(labelled$p_value <= 0.05))
+
+  # the same gene listed twice (a duplicated measurement) still gets one
+  # label and one ring: the ring is drawn from the label rows, so the two
+  # cannot drift apart
+  twice <- rbind(screen[1, , drop = FALSE], screen)
+  dup <- plotMetaVolcano(twice, label_top = 5)
+  dup_labelled <- text_layer(dup)
+  expect_identical(anyDuplicated(dup_labelled$feature_id), 0L)
+  expect_identical(sum(dup_labelled$feature_id == "G01"), 1L)
+  ring <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && is.data.frame(l$data) &&
+      identical(l$aes_params$shape, 21)
+  }, dup$layers)
+  expect_length(ring, 1L)
+  expect_identical(ring[[1]]$data$feature_id, dup_labelled$feature_id)
+})
+
 test_that("createForestPlot() writes the pooled estimate at the bottom", {
   stats <- data.frame(
     study = c("A x B", "C x D", "E x F"),
