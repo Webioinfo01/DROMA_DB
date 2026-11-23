@@ -360,15 +360,19 @@ def list_features(
     feature_type: str = "mRNA",
     query: str | None = None,
     limit: int = 50,
+    gene_set_collection: str | None = None,
 ) -> list[TextContent]:
-    """Search feature ids (genes, proteins, events) of one project.
+    """Search feature ids (genes, proteins, events, gene sets) of one project.
 
     Args:
         project: project name, e.g. "CCLE" (see list_projects).
         feature_type: "mRNA", "cnv", "meth", "proteinms", "proteinrppa",
-            "mutation_gene", "mutation_site" or "fusion".
+            "mutation_gene", "mutation_site", "fusion", or "pathway" for GSVA
+            gene-set scores (see list_gene_sets).
         query: optional case-insensitive substring filter, e.g. "TP53".
         limit: maximum number of ids to return.
+        gene_set_collection: collection id used when feature_type="pathway";
+            omit for the default Hallmark collection.
     """
     params: dict[str, Any] = {
         "project": project,
@@ -376,8 +380,146 @@ def list_features(
         "q": query or "",
         "limit": limit,
     }
+    if gene_set_collection is not None:
+        params["geneset_collection"] = gene_set_collection
     data = _get("/api/features", params)
     return [_text(data)]
+
+
+@mcp.tool
+def list_gene_sets(
+    collection: str | None = None,
+    query: str | None = None,
+    limit: int = 50,
+) -> list[TextContent]:
+    """List gene-set collections, or the sets inside one collection.
+
+    Collections are the built-in MSigDB GMT files plus any collection saved by
+    you (see save_gene_set). They are the vocabulary for feature_type =
+    "pathway" in drug_omic_pair / cross_dataset_pair / batch_screen and for
+    the enrichment tool.
+
+    Args:
+        collection: collection id, e.g. "h.all.v2026.1.Hs". Omit to list every
+            collection with its set count.
+        query: case-insensitive substring filter on set names.
+        limit: maximum number of sets to return when a collection is given.
+    """
+    if collection:
+        data = _get("/api/genesets", {
+            "collection": collection, "q": query or "", "limit": limit,
+        })
+    else:
+        data = _get("/api/genesets")
+    return [_text(data)]
+
+
+@mcp.tool
+def gene_set_genes(collection: str, set: str) -> list[TextContent]:
+    """Member genes of one gene set.
+
+    Args:
+        collection: collection id (see list_gene_sets).
+        set: set name inside that collection, e.g. "HALLMARK_EMT".
+    """
+    data = _get("/api/genesets", {"collection": collection, "set": set})
+    return [_text(data)]
+
+
+@mcp.tool
+def save_gene_set(
+    name: str,
+    genes: str,
+    description: str = "",
+) -> list[TextContent]:
+    """Save a custom gene set from typed gene symbols.
+
+    Creates a one-set collection named `name`; it then appears in
+    list_gene_sets and can be used as a pathway feature type or as the
+    vocabulary for enrich. Uploaded GMT files are a web-only affordance; an
+    AI client should pass the gene list here instead. Deletion stays on the
+    web page.
+
+    Args:
+        name: set (and collection) name, [A-Za-z0-9_.:-] only,
+            e.g. "MY_SIGNATURE".
+        genes: gene symbols separated by commas, spaces or newlines.
+        description: optional free text stored with the set.
+    """
+    data = _post("/api/genesets", {
+        "mode": "single", "name": name, "genes": genes,
+        "description": description,
+    })
+    return [_text(data)]
+
+
+@mcp.tool
+def enrich(
+    collection: str,
+    method: str = "both",
+    source: dict[str, Any] | None = None,
+    ranking: list[dict[str, Any]] | None = None,
+    genes: list[str] | None = None,
+    universe: list[str] | None = None,
+    p_threshold: float = 0.05,
+    effect_threshold: float = 0.0,
+) -> list[TextContent | ImageContent]:
+    """ORA and pre-ranked GSEA on a screen result or a pasted gene list.
+
+    Two ways to supply the input:
+
+    1. Screen source — pass the parameters of the screen you want explained
+       (same field names as batch_screen):
+       {"kind": "screen", "direction": "features", "drug_project": "CCLE",
+        "omics_project": "CCLE", "drug": "Paclitaxel", "metric": "auc",
+        "feature_type": "mRNA", "p_threshold": 0.05, "effect_threshold": 0.2,
+        "min_samples": 3}
+       The engine regenerates the full ranking, so nothing is read from a
+       truncated top-N table. Add {"kind": "advanced", "drug_projects": [...],
+       "omic_projects": [...], ...} to enrich a pooled advanced screen.
+    2. List source — pass `ranking` (list of {feature_id, effect_size,
+       p_value}) and/or `genes` + `universe` for a pasted list.
+
+    GSEA ranks by sign(effect) * -log10(p); ORA uses the features that passed
+    the screen thresholds with the screened features as background.
+
+    Args:
+        collection: gene-set collection id (list_gene_sets).
+        method: "gsea", "ora" or "both".
+        source: screen parameters (see above); alternative to ranking/genes.
+        ranking: full ranking rows for a pasted list.
+        genes: hit genes for a pasted ORA list.
+        universe: background genes; omit to use the collection.
+        p_threshold: screen p-value threshold for ORA hits (screen source).
+        effect_threshold: screen |effect| threshold for ORA hits.
+    """
+    payload: dict[str, Any] = {
+        "collection": collection,
+        "method": method,
+        "source": source or {},
+    }
+    if source is None:
+        payload["source"] = {"kind": "list"}
+        if ranking is not None:
+            payload["source"]["ranking"] = ranking
+        if genes is not None:
+            payload["source"]["genes"] = genes
+        if universe is not None:
+            payload["source"]["universe"] = universe
+        payload["source"]["p_threshold"] = p_threshold
+        payload["source"]["effect_threshold"] = effect_threshold
+    data = _post("/api/enrich", payload)
+    summary = {
+        "collection": data["collection"],
+        "method": data["method"],
+        "source_kind": data["source_kind"],
+        "meta": data["meta"],
+        "gsea": data["data"].get("gsea"),
+        "ora": data["data"].get("ora"),
+    }
+    blocks: list[TextContent | ImageContent] = [_text(summary)]
+    blocks += _plot_blocks(data.get("plots"), ("gsea", "ora"))
+    return blocks
 
 
 @mcp.tool
@@ -534,6 +676,7 @@ def drug_omic_pair(
     omic_project: str | None = None,
     min_samples: int = 3,
     surface: str = "light",
+    gene_set_collection: str | None = None,
 ) -> list[TextContent | ImageContent]:
     """Test one drug against one omics feature (E-group analysis).
 
@@ -568,6 +711,8 @@ def drug_omic_pair(
             better-powered pairs; a dataset below it is reported as skipped.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
+        gene_set_collection: collection id used when feature_type="pathway";
+            omit for the default Hallmark collection (see list_gene_sets).
     """
     payload: dict[str, Any] = {
         "project": project,
@@ -582,6 +727,8 @@ def drug_omic_pair(
     }
     if omic_project is not None:
         payload["omic_project"] = omic_project
+    if gene_set_collection is not None:
+        payload["geneset_collection"] = gene_set_collection
     data = _post("/api/pair", payload)
     summary = {
         "feature": data["feature"],
@@ -607,6 +754,7 @@ def cross_dataset_pair(
     metric: str = "auc",
     tumor_type: str = "all",
     min_samples: int = 3,
+    gene_set_collection: str | None = None,
 ) -> list[TextContent | ImageContent]:
     """Pair every drug dataset with every omics dataset (E+ advanced analysis).
 
@@ -628,6 +776,8 @@ def cross_dataset_pair(
         tumor_type: "all" or a tumor type filter applied through sample_anno.
         min_samples: minimum matched samples per dataset (default 3). A
             combination below it is reported as skipped instead of aborting.
+        gene_set_collection: collection id used when feature_type="pathway";
+            omit for the default Hallmark collection (see list_gene_sets).
     """
     payload: dict[str, Any] = {
         "drug_projects": drug_projects or ["auto"],
@@ -639,6 +789,8 @@ def cross_dataset_pair(
         "tumor_type": tumor_type,
         "min_samples": min_samples,
     }
+    if gene_set_collection is not None:
+        payload["geneset_collection"] = gene_set_collection
     data = _post("/api/cross", payload)
     summary = {
         "feature": data["feature"],
@@ -670,6 +822,7 @@ def batch_screen(
     min_samples: int = 3,
     top_n: int = 50,
     surface: str = "light",
+    gene_set_collection: str | None = None,
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor against every item of the other side (F-group analysis).
 
@@ -696,6 +849,8 @@ def batch_screen(
         top_n: number of top rows to include in the textual summary.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
+        gene_set_collection: collection id used when feature_type="pathway";
+            omit for the default Hallmark collection (see list_gene_sets).
     """
     payload: dict[str, Any] = {
         "project": project,
@@ -716,6 +871,8 @@ def batch_screen(
         payload["omic_project"] = omics_project
     if max_features is not None:
         payload["max_features"] = max_features
+    if gene_set_collection is not None:
+        payload["geneset_collection"] = gene_set_collection
     data = _post("/api/batch", payload)
     summary = {
         "project": data["project"],
@@ -748,6 +905,7 @@ def batch_screen_advanced(
     max_features: int | None = None,
     min_samples: int = 3,
     top_n: int = 50,
+    gene_set_collection: str | None = None,
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor across every combination of the selected datasets.
 
@@ -775,6 +933,8 @@ def batch_screen_advanced(
         min_samples: minimum matched samples per dataset (default 3). A
             combination below it is reported as skipped.
         top_n: number of top pooled rows to include in the textual summary.
+        gene_set_collection: collection id used when feature_type="pathway";
+            omit for the default Hallmark collection (see list_gene_sets).
     """
     payload: dict[str, Any] = {
         "drug_projects": list(drug_projects),
@@ -793,6 +953,8 @@ def batch_screen_advanced(
         payload["feature"] = feature
     if max_features is not None:
         payload["max_features"] = max_features
+    if gene_set_collection is not None:
+        payload["geneset_collection"] = gene_set_collection
     data = _post("/api/batch_advanced", payload)
     summary = {
         "direction": data.get("direction", direction),

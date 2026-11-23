@@ -11,14 +11,18 @@ requests and formats responses; all statistics and figures are produced by the
 | `list_projects()` | projects, dataset type, sample/drug counts, metrics, omics layers |
 | `list_metrics(project)` | the drug sensitivity metrics of one project and their direction |
 | `list_tumor_types(project)` | tumor types annotated in one project |
-| `list_features(project, feature_type, query, limit)` | gene / protein / event id search |
+| `list_features(project, feature_type, query, limit)` | gene / protein / event / gene-set id search |
+| `list_gene_sets(collection, query, limit)` | collections with set counts, or the sets inside one collection |
+| `gene_set_genes(collection, set)` | member genes of one set |
+| `save_gene_set(name, genes, description)` | save typed genes as a reusable collection |
+| `enrich(collection, method, source, ranking, genes, universe)` | ORA / GSEA on a screen or a pasted ranking, plus dot plots |
 | `list_clinical_options()` | drugs and tumor types available in the CTRDB clinical layer |
 | `database_coverage()` | database-wide counts: deduplicated samples, drugs, response samples, datasets |
 | `drug_catalog(query, project, metric, limit, offset, sort)` | drug name search with per-dataset counts |
 | `drug_response_profile(drug, metric, project, tumor_type, data_type)` | one drug's response distribution per dataset + distribution figure |
 | `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA |
 | `search_annotations(kind, query, project, tumor_type, limit, offset)` | sample or drug annotation lookup |
-| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots |
+| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots (feature_type="pathway" scores gene sets) |
 | `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: every drug dataset x every omics dataset + grid & forest plots |
 | `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, top_n, surface)` | F group: genome-wide screen + volcano plot |
 | `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair |

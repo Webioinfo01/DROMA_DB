@@ -49,6 +49,10 @@ async def main() -> None:
             "batch_screen",
             "batch_screen_advanced",
             "clinical_validate",
+            "list_gene_sets",
+            "gene_set_genes",
+            "save_gene_set",
+            "enrich",
         }
         assert expected <= tools, tools
 
@@ -97,6 +101,27 @@ async def main() -> None:
         assert profile_data["n_datasets"] >= 1
         assert all("n_measured" in d for d in profile_data["datasets"])
         assert _count_images(profile) == 1
+
+        genesets = _json_block(await client.call_tool("list_gene_sets", {}))
+        assert genesets["collections"], genesets
+        default = genesets["default"]
+        sets = _json_block(await client.call_tool(
+            "list_gene_sets", {"collection": default, "limit": 5}))
+        assert sets["n_total"] >= 1
+        first_set = sets["sets"][0]["set"]
+        members = _json_block(await client.call_tool(
+            "gene_set_genes", {"collection": default, "set": first_set}))
+        assert len(members["genes"]) >= 1
+
+        # list-sourced ORA needs no screen: the ranking-free subset of enrich
+        enrich_res = await client.call_tool("enrich", {
+            "collection": default,
+            "method": "ora",
+            "genes": members["genes"][:20],
+        })
+        enrich_data = _json_block(enrich_res)
+        assert enrich_data["method"] == "ora"
+        assert enrich_data["source_kind"] == "list"
 
         overview = await client.call_tool(
             "library_overview", {"view": "moa"},
@@ -209,7 +234,7 @@ async def main() -> None:
         assets = re.findall(r'(?:src|href)="([^"]+\.(?:js|css))\?v=([^"&]*)"', web)
         assert len(assets) >= 3, assets
         assert all(re.fullmatch(r"[0-9a-f]{12}", token) for _, token in assets), assets
-    print("MCP smoke test passed: 15 tools, discovery + browse + pair/batch/advanced/clinical with images")
+    print("MCP smoke test passed: 19 tools, discovery + browse + pair/batch/advanced/clinical + gene sets/enrichment")
 
 
 if __name__ == "__main__":

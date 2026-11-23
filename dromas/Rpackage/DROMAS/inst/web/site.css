@@ -958,3 +958,70 @@ td.action { white-space: nowrap; text-align: right; }
   .picker { max-height: calc(100vh - 2rem); }
   .picker-option { flex-direction: column; gap: 2px; }
 }
+
+/* ---- Gene sets and enrichment ---- */
+.collection-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.collection-row select { flex: 1 1 220px; min-width: 0; }
+.collection-field { margin-top: 4px; }
+.collection-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.collection-item:last-child { border-bottom: 0; }
+.collection-meta { color: var(--muted); font-size: 0.85em; margin-left: 8px; }
+
+#geneset-dialog {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0;
+  max-width: 560px;
+  width: calc(100vw - 2rem);
+}
+#geneset-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+.geneset-dialog-body { padding: 18px 20px 20px; display: grid; gap: 12px; }
+.geneset-dialog-head { display: flex; justify-content: space-between; align-items: center; }
+.geneset-dialog-head h2 { margin: 0; font-size: 1.1rem; }
+.geneset-tabs { display: flex; gap: 8px; }
+.geneset-tabs [aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+#geneset-dialog label { display: block; font-weight: 600; font-size: 0.85rem; margin: 8px 0 4px; }
+#geneset-dialog input[type="text"], #geneset-dialog textarea { width: 100%; }
+.geneset-dialog-actions { display: flex; justify-content: flex-end; }
+.inline-check { display: flex !important; align-items: center; gap: 8px; font-weight: 500 !important; }
+
+.enrich-block {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  display: grid;
+  gap: 10px;
+}
+.enrich-block h3 { margin: 0; font-size: 1rem; }
+.enrich-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 720px) { .enrich-cards { grid-template-columns: minmax(0, 1fr); } }
+.enrich-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  background: var(--bg);
+}
+.enrich-card h4 { margin: 0; font-size: 0.95rem; }
+.enrich-card p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.enrich-result { display: grid; gap: 10px; }
+.enrich-result img { max-width: 100%; border-radius: var(--radius); }
