@@ -2,8 +2,9 @@
 #
 # These functions answer "what does the library look like" from the same
 # loaders the analysis layer uses, so a filled dot in the coverage matrix
-# is a feature type the batch screen can actually screen. Every function
-# returns a ggplot object; the API layer converts to base64 PNG.
+# is omics the library actually holds (matrix or event list, both
+# analysable). Every function returns a ggplot object; the API layer
+# converts to base64 PNG.
 
 # Dataset-type colours
 #
@@ -80,15 +81,14 @@
 #' projects carry it, rarest at the top, drug response at the bottom).
 #' Every cell carries a dot:
 #'
-#' * a filled dot in the dataset-type colour is a screenable matrix;
-#' * an open dot is a sparse event table -- the event analysis can use it,
-#'   the screen API cannot;
+#' * a filled dot in the dataset-type colour means the data is collected --
+#'   as a screenable matrix or as a sparse event table, both are analysable
+#'   (the storage layout is an implementation detail, surfaced in the
+#'   Datasets table, not in this library-level figure);
 #' * a faint grey dot means the project never collected that type.
 #'
-#' The faint grid is the library's possibility space, so the shape of the
-#' filled pattern answers "what can I actually screen" at a glance. (Form
-#' follows the DROMA db paper's library-coverage figure; the three states
-#' are ours and the colours are the site's.)
+#' (Form follows the DROMA db paper's library-coverage figure; the colours
+#' are the site's.)
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @return A ggplot object.
@@ -188,11 +188,7 @@ plotInventoryMatrix <- function(con) {
   ggplot2::ggplot(cells, ggplot2::aes(.data$project, .data$label)) +
     ggplot2::geom_point(data = cells[cells$state == "none", , drop = FALSE],
                         colour = "#dde7e0", size = 2.0) +
-    ggplot2::geom_point(data = cells[cells$state == "sparse", , drop = FALSE],
-                        ggplot2::aes(colour = .data$dataset_type),
-                        shape = 1, size = 3.2, stroke = 0.9) +
-    ggplot2::geom_point(data = cells[cells$state == "screenable",
-                                     , drop = FALSE],
+    ggplot2::geom_point(data = cells[cells$state != "none", , drop = FALSE],
                         ggplot2::aes(colour = .data$dataset_type),
                         size = 3.4) +
     ggplot2::scale_colour_manual(values = type_colors, name = "Dataset type") +
@@ -200,8 +196,8 @@ plotInventoryMatrix <- function(con) {
                               expand = ggplot2::expansion(mult = c(0.02, 0.02))) +
     ggplot2::scale_y_discrete(limits = row_order) +
     ggplot2::labs(x = NULL, y = NULL, caption = paste0(
-      "Filled dot = screenable matrix; open dot = sparse event table; ",
-      "faint dot = not collected. Rows ordered by coverage, rarest first."
+      "Filled dot = data collected; faint dot = not collected. ",
+      "Rows ordered by coverage, rarest first."
     )) +
     .dromas_theme() +
     ggplot2::theme(

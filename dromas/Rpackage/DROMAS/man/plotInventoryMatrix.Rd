@@ -20,14 +20,13 @@ Every cell carries a dot:
 }
 \details{
 \itemize{
-\item a filled dot in the dataset-type colour is a screenable matrix;
-\item an open dot is a sparse event table -- the event analysis can use it,
-the screen API cannot;
+\item a filled dot in the dataset-type colour means the data is collected --
+as a screenable matrix or as a sparse event table, both are analysable
+(the storage layout is an implementation detail, surfaced in the
+Datasets table, not in this library-level figure);
 \item a faint grey dot means the project never collected that type.
 }
 
-The faint grid is the library's possibility space, so the shape of the
-filled pattern answers "what can I actually screen" at a glance. (Form
-follows the DROMA db paper's library-coverage figure; the three states
-are ours and the colours are the site's.)
+(Form follows the DROMA db paper's library-coverage figure; the colours
+are the site's.)
 }

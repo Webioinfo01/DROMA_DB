@@ -2882,7 +2882,7 @@ async function loadInventoryFigure(view) {
 }
 
 const INVENTORY_CAPTIONS = {
-  matrix: "Screenable matrices, sparse event tables and uncollected types per dataset",
+  matrix: "Omics data collected per dataset (filled dot); faint dot = not collected",
   counts: "Models and drug names per dataset, log scale (NCI60 lists 54,773 compound names)",
   tumor_type: "Unique models per tumor type, grouped by organ system (Cellosaurus-deduplicated)"
 };
@@ -2897,7 +2897,7 @@ async function showInventoryFigure(view) {
     el("inventory-note").hidden = view !== "matrix";
     if (view === "matrix") {
       el("inventory-note").textContent =
-        "The two omics columns of the table below live here: dark = screenable matrix, light = sparse events. The CSV export still carries both as text.";
+        "Filled dots show which omics each dataset collects. Sparse event lists are marked (sparse) in the table and CSV; they feed the event analysis rather than the batch screen.";
     }
   } catch (error) {
     setStatus("inventory-status", `Could not load figure. ${error.message}`, true);

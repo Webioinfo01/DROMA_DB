@@ -39,6 +39,16 @@ test_that("coverage matrix renders one dot per project x feature type", {
   expect_equal(unname(palette[["PDO"]]), "#8a7ba8")
   expect_equal(unname(palette[["Clinical"]]), "#B23A48")
   expect_equal(length(unique(unname(palette))), 5L)
+
+  # the figure carries two dot layers only: collected (filled, coloured) and
+  # not collected (faint). Sparse event tables are collected data, so they
+  # must appear in the filled layer -- no hollow second-class marker.
+  points <- vapply(p$layers, function(l) inherits(l$geom, "GeomPoint"),
+                   logical(1))
+  expect_equal(sum(points), 2L)
+  filled <- p$layers[[2]]$data
+  expect_true("mutation_gene" %in% filled$feature_type[filled$project == "CCLE"])
+  expect_false(any(filled$state == "none"))
 })
 
 test_that("inventory counts use a log axis and disclose NCI60", {
