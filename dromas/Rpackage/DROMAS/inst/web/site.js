@@ -2532,6 +2532,7 @@ const browseForm = {
   samples: {
     project: el("sa-project"), tumor: el("sa-tumor"), q: el("sa-q"),
     status: "sa-status", result: "samples-result", download: "sa-download",
+    summaryLabel: "Sample annotations",
     columns: [
       { key: "SampleID", label: "Sample ID" },
       { key: "HarmonizedIdentifier", label: "Cellosaurus ID" },
@@ -2543,7 +2544,7 @@ const browseForm = {
       { key: "Age", label: "Age" }
     ],
     params: () => {
-      const p = new URLSearchParams({ kind: "samples", limit: 200, offset: browseState.samples.offset });
+      const p = new URLSearchParams({ kind: "samples", limit: 20, offset: browseState.samples.offset });
       if (el("sa-project").value) p.set("project", el("sa-project").value);
       if (el("sa-tumor").value && el("sa-tumor").value !== "all") p.set("tumor_type", el("sa-tumor").value);
       const q = el("sa-q").value.trim();
@@ -2554,6 +2555,7 @@ const browseForm = {
   drugs: {
     project: el("da-project"), q: el("da-q"),
     status: "da-status", result: "drugs-result", download: "da-download",
+    summaryLabel: "Drug annotations",
     columns: [
       { key: "DrugName", label: "Drug" },
       { key: "ProjectID", label: "Dataset" },
@@ -2563,7 +2565,7 @@ const browseForm = {
       { key: "Harmonized ID (Pubchem ID)", label: "PubChem ID" }
     ],
     params: () => {
-      const p = new URLSearchParams({ kind: "drugs", limit: 200, offset: browseState.drugs.offset });
+      const p = new URLSearchParams({ kind: "drugs", limit: 20, offset: browseState.drugs.offset });
       if (el("da-project").value) p.set("project", el("da-project").value);
       const q = el("da-q").value.trim();
       if (q) p.set("q", q);
@@ -2581,6 +2583,12 @@ function browseColumnValue(row, key) {
   return row[key] == null || row[key] === "" ? "–" : row[key];
 }
 
+// Shared Browse Data table: a collapsed disclosure (same pattern as the
+// analysis result tables) holding a server-paged table. Paging walks the
+// API with limit/offset, so only 20 rows are ever in the DOM; the page
+// input jumps straight to a page for the very large drug table.
+const BROWSE_PAGE_SIZE = 20;
+
 function renderBrowseTable(kind, data) {
   const state = browseState[kind];
   const cfg = browseForm[kind];
@@ -2588,23 +2596,67 @@ function renderBrowseTable(kind, data) {
   state.rows = data.rows || [];
   state.total = data.total || 0;
   state.has_more = data.has_more || false;
-  const from = state.total ? state.offset + 1 : 0;
-  const to = state.offset + state.rows.length;
-  let html = `<p class="note">Showing ${fmt(from)}–${fmt(to)} of ${fmt(state.total)} rows.</p>`;
-  html += table(state.rows, cfg.columns, `${kind} annotations`, `No ${kind} matched.`);
-  html += `<div class="browse-pages">`;
-  html += `<button class="button secondary" type="button" data-browse-page="prev" ${state.offset <= 0 ? "disabled" : ""}>Previous</button>`;
-  html += `<button class="button secondary" type="button" data-browse-page="next" ${!state.has_more ? "disabled" : ""}>Next</button>`;
-  html += `</div>`;
-  result.innerHTML = html;
-  result.querySelectorAll("[data-browse-page]").forEach(button => {
-    button.addEventListener("click", () => {
-      const step = 200;
-      state.offset = button.dataset.browsePage === "next"
-        ? state.offset + step : Math.max(0, state.offset - step);
-      loadBrowse(kind);
-    });
+
+  const details = document.createElement("details");
+  details.className = "disclosure result-details";
+  details.open = true;
+  details.innerHTML = `<summary><span>${esc(cfg.summaryLabel)}</span>
+      <span class="disclosure-count">${fmt(state.total)} rows</span></summary>
+    <div class="result-details-body">
+      <p class="note" data-browse-range></p>
+      <div class="result-table" data-browse-table></div>
+      <div class="table-pagination" data-browse-pagination>
+        <div class="page-buttons">
+          <button class="button secondary" type="button" data-browse-page="prev">Previous</button>
+          <button class="button secondary" type="button" data-browse-page="next">Next</button>
+        </div>
+        <label class="page-jump">Page
+          <input type="number" min="1" step="1" inputmode="numeric" data-browse-page-input>
+          <span data-browse-page-total></span>
+        </label>
+      </div>
+    </div>`;
+  result.replaceChildren(details);
+
+  const tableView = details.querySelector("[data-browse-table]");
+  const rangeLabel = details.querySelector("[data-browse-range]");
+  const pagination = details.querySelector("[data-browse-pagination]");
+  const pageInput = details.querySelector("[data-browse-page-input]");
+  const pageTotal = details.querySelector("[data-browse-page-total]");
+  const [previous, next] = details.querySelectorAll("[data-browse-page]");
+
+  function showPage() {
+    const from = state.total ? state.offset + 1 : 0;
+    const to = state.offset + state.rows.length;
+    rangeLabel.textContent = state.total
+      ? `Showing ${fmt(from)}–${fmt(to)} of ${fmt(state.total)} rows.`
+      : `No ${kind} matched these filters.`;
+    tableView.innerHTML = state.rows.length
+      ? table(state.rows, cfg.columns, cfg.summaryLabel, "")
+      : "";
+    const pageCount = Math.max(1, Math.ceil(state.total / BROWSE_PAGE_SIZE));
+    const currentPage = Math.floor(state.offset / BROWSE_PAGE_SIZE) + 1;
+    pageTotal.textContent = `of ${fmt(pageCount)}`;
+    if (document.activeElement !== pageInput) pageInput.value = currentPage;
+    pageInput.max = pageCount;
+    previous.disabled = state.offset <= 0;
+    next.disabled = !state.has_more;
+    pagination.hidden = state.total <= BROWSE_PAGE_SIZE;
+  }
+
+  function goToOffset(offset) {
+    state.offset = Math.max(0, offset);
+    loadBrowse(kind);
+  }
+
+  previous.addEventListener("click", () => goToOffset(state.offset - BROWSE_PAGE_SIZE));
+  next.addEventListener("click", () => goToOffset(state.offset + BROWSE_PAGE_SIZE));
+  pageInput.addEventListener("change", () => {
+    const pageCount = Math.max(1, Math.ceil(state.total / BROWSE_PAGE_SIZE));
+    const wanted = Math.min(Math.max(1, Math.round(Number(pageInput.value) || 1)), pageCount);
+    goToOffset((wanted - 1) * BROWSE_PAGE_SIZE);
   });
+  showPage();
   setStatus(cfg.status, "");
 }
 
@@ -2718,9 +2770,21 @@ for (const kind of ["samples", "drugs"]) {
     loadBrowse(kind);
   });
   el(cfg.download).addEventListener("click", () => downloadBrowse(kind));
-  for (const input of [cfg.q]) {
-    input.addEventListener("input", () => { browseState[kind].offset = 0; });
-  }
+}
+
+// Live search with a short debounce, matching the analysis pickers' feel:
+// typing re-queries the first page without waiting for Enter or the button.
+let browseSearchTimer = null;
+for (const kind of ["samples", "drugs"]) {
+  const input = browseForm[kind].q;
+  if (!input) continue;
+  input.addEventListener("input", () => {
+    clearTimeout(browseSearchTimer);
+    browseSearchTimer = setTimeout(() => {
+      browseState[kind].offset = 0;
+      loadBrowse(kind);
+    }, 300);
+  });
 }
 
 // "All datasets" placeholder is not a project id, so it bypasses the label map
@@ -2819,6 +2883,8 @@ function maybeLoadBrowseFigures(view) {
       "/api/inventory_plot?view=sample_overlap",
       "overlap-status", el("overlap-plots"),
       "1,629 of 5,877 models are profiled in more than one dataset; identity is the Cellosaurus ID");
+    // Show the unfiltered table right away; the form stays for re-query.
+    if (!el("samples-result").hasChildNodes()) loadBrowse("samples");
   }
   if (view === "drugs" && !landscapeLoaded.has("x")) {
     loadGlobalFigure(landscapeLoaded, "x",
@@ -2829,6 +2895,7 @@ function maybeLoadBrowseFigures(view) {
       "/api/inventory_plot?view=moa",
       "landscape-status", el("landscape-moa"),
       "MOA is annotated for 607 of 56,487 drug names (1.1%); panel covers annotated drugs only");
+    if (!el("drugs-result").hasChildNodes()) loadBrowse("drugs");
   }
 }
 
