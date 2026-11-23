@@ -145,8 +145,12 @@ getSignificantFeatures <- function(data, p_threshold = 0.05,
     keep <- keep & !is.na(data$effect_size) &
       abs(data$effect_size) >= effect_threshold
   }
-  if (!is.null(n_samples_min)) {
-    keep <- keep & data$n_samples >= n_samples_min
+  # The sample floor applies to a table with one row per dataset pair, where
+  # `n_samples` is that pair's count. A pooled table (advanced batch) has no
+  # such column: its floor is the `min_samples` every combination already met,
+  # and `n_total` sums the datasets, so comparing it with 3 would pass any row.
+  if (!is.null(n_samples_min) && "n_samples" %in% names(data)) {
+    keep <- keep & !is.na(data$n_samples) & data$n_samples >= n_samples_min
   }
   out <- data[keep, , drop = FALSE]
   rownames(out) <- NULL

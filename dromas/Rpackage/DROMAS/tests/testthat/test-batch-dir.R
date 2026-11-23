@@ -75,6 +75,33 @@ test_that("advanced batch pools every dataset pair into one row per feature", {
                     names(res$studies)))
   expect_identical(nrow(res$studies), 40L)
   expect_gt(nchar(res$plots$volcano), 1000)
+
+  # the headline count is the rows that meet both thresholds across the whole
+  # screen, computed from the same table the reader downloads (the pooled
+  # table has no n_samples column, which once made every count 0). The API
+  # defaults effect_threshold to 0; the web form always sends its own value.
+  screen <- function(effect) list(
+    mode = "features", drug_projects = as.list(c("CCLE", "GDSC2")),
+    omic_projects = as.list(c("CCLE", "GDSC")), drug = "Paclitaxel",
+    feature_type = "mRNA", metric = "auc", max_features = 100,
+    effect_threshold = effect
+  )
+  full <- batchScreenAdvanced(con, screen(0.2))
+  expect_identical(res$n_features, nrow(full$data))
+  expect_identical(head(full$data$feature_id, 10), res$data$feature_id)
+  for (effect in c(0, 0.2)) {
+    counted <- dromas_api_batch_advanced(con, c(screen(effect), list(top_n = 100)))
+    expect_identical(
+      counted$n_significant,
+      sum(full$data$p_value <= 0.05 & abs(full$data$effect_size) >= effect),
+      label = paste("effect_threshold =", effect)
+    )
+    # with every row shown, the count is readable off the table itself
+    expect_identical(counted$n_significant,
+                     sum(counted$data$p_value <= 0.05 &
+                           abs(counted$data$effect_size) >= effect),
+                     label = paste("shown rows, effect_threshold =", effect))
+  }
 })
 
 test_that("advanced batch rows equal the pair page's pooled estimate", {
