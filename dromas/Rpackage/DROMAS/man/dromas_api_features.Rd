@@ -12,7 +12,8 @@ dromas_api_features(
   query = NULL,
   limit = 1000L,
   match_response = FALSE,
-  sort = c("name", "prevalence")
+  sort = c("name", "prevalence"),
+  geneset_collection = NULL
 )
 }
 \arguments{

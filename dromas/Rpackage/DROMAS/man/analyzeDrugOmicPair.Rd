@@ -15,7 +15,8 @@ analyzeDrugOmicPair(
   min_samples = 3L,
   censor_filter = c("all", "measured"),
   tumor_type = "all",
-  omic_project = NULL
+  omic_project = NULL,
+  geneset_collection = NULL
 )
 }
 \arguments{

@@ -231,9 +231,11 @@ pr <- plumber::pr_get(pr, "/api/pair_sides", function(res,
 pr <- plumber::pr_get(pr, "/api/pair_selection", function(res, project, omic_project,
                                                           feature_type = "mRNA",
                                                           metric = "auc", drug = "",
-                                                          feature = "", tumor_type = "all") {
+                                                          feature = "", tumor_type = "all",
+                                                          geneset_collection = NULL) {
   .handle(res, dromas_api_pair_selection(
-    con, project, omic_project, feature_type, metric, drug, feature, tumor_type
+    con, project, omic_project, feature_type, metric, drug, feature, tumor_type,
+    geneset_collection = geneset_collection
   ))
 })
 
@@ -283,6 +285,36 @@ pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
     ctrdb_con <- .require_ctrdb()
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
     dromas_api_clinical(con, ctrdb_con, params)
+  })
+})
+
+# ---- gene sets and enrichment ------------------------------------------
+
+pr <- plumber::pr_get(pr, "/api/genesets", function(res, collection = NULL,
+                                                    set = NULL, q = NULL,
+                                                    limit = 500L,
+                                                    offset = 0L) {
+  .handle(res, dromas_api_genesets(
+    collection = collection, set = set, query = q,
+    limit = as.integer(limit), offset = as.integer(offset)
+  ))
+})
+
+pr <- plumber::pr_post(pr, "/api/genesets", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_geneset_create(params)
+  })
+})
+
+pr <- plumber::pr_delete(pr, "/api/genesets", function(res, collection) {
+  .handle(res, dromas_api_geneset_delete(collection))
+})
+
+pr <- plumber::pr_post(pr, "/api/enrich", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_enrich(con, params)
   })
 })
 

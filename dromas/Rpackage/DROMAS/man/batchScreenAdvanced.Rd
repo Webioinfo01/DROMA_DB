@@ -13,11 +13,17 @@ batchScreenAdvanced(con, params)
 the anchor (\code{drug} or \code{feature}), and the screening settings.}
 }
 \value{
-A list with one row per screened feature in \code{data}, one row per
-dataset pair in \code{summary}, and \code{skipped}.
+A list with one row per screened feature in \code{data} (pooled
+\code{effect_size}, \code{p_value}, \code{q_value}, \code{n_datasets}, \code{i2}, ...),
+per-combination statistics in \code{studies}, one row per analysed dataset
+pair in \code{summary}, and \code{skipped}.
 }
 \description{
-Each combination calls \code{\link[=batchScreen]{batchScreen()}} and keeps its own results. Pairs that
-cannot be analysed are collected in \code{skipped}, as in
-\code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}.
+The combinations are analysed together with the engine behind
+\code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}: one vectorised correlation per combination gives
+the per-dataset statistics of every screened row, which are then pooled
+per row with \code{\link[=dromas_meta_concon_many]{dromas_meta_concon_many()}}. The result therefore has one row
+per screened feature, not one per feature and dataset pair, and its pooled
+numbers are the ones the pair page shows for that feature.
+Combinations that cannot be analysed are collected in \code{skipped}.
 }

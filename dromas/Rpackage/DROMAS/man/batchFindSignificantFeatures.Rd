@@ -15,7 +15,8 @@ batchFindSignificantFeatures(
   effect_threshold = 0,
   adjust_method = "BH",
   max_features = NULL,
-  censor_filter = c("all", "measured")
+  censor_filter = c("all", "measured"),
+  geneset_collection = NULL
 )
 }
 \arguments{

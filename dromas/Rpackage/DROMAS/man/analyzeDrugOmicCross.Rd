@@ -15,7 +15,8 @@ analyzeDrugOmicCross(
   zscore = TRUE,
   min_samples = 3L,
   censor_filter = c("all", "measured"),
-  tumor_type = "all"
+  tumor_type = "all",
+  geneset_collection = NULL
 )
 }
 \arguments{

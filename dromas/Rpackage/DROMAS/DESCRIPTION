@@ -31,5 +31,7 @@ Suggests:
     plumber,
     httr2,
     jsonlite,
-    png
+    png,
+    clusterProfiler,
+    GSVA
 Config/testthat/edition: 3
