@@ -311,6 +311,7 @@
             <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
             <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
+            <div><label for="cross-min-samples">Minimum samples <span class="optional">per dataset</span></label><input id="cross-min-samples" type="number" value="3" min="3" step="1" required></div>
             <p class="group-note">Tumor types are listed when at least three samples match between the chosen datasets.</p>
           </div>
           <details class="disclosure cross-datasets" open>
@@ -413,6 +414,10 @@
                 <input id="batch-max" type="number" min="1" placeholder="All features">
               </div>
               <div class="group-field">
+                <label for="batch-min-samples">Minimum samples</label>
+                <input id="batch-min-samples" type="number" value="3" min="3" step="1" required>
+              </div>
+              <div class="group-field">
                 <label for="batch-p">Maximum p-value</label>
                 <input id="batch-p" type="number" value="0.05" step="any" min="0" max="1" required>
               </div>
@@ -496,6 +501,10 @@
               <div class="group-field">
                 <label for="batch-adv-max">Feature limit <span class="optional">Optional</span></label>
                 <input id="batch-adv-max" type="number" min="1" placeholder="All features">
+              </div>
+              <div class="group-field">
+                <label for="batch-adv-min-samples">Minimum samples <span class="optional">per dataset</span></label>
+                <input id="batch-adv-min-samples" type="number" value="3" min="3" step="1" required>
               </div>
               <div class="group-field">
                 <label for="batch-adv-p">Maximum p-value</label>

@@ -149,9 +149,10 @@ function table(rows, columns, label, emptyMessage) {
     ...column,
     align: rows.some(row => typeof row[column.key] === "number") ? ' class="num"' : ""
   }));
+  const render = (row, c) => c.format ? c.format(row[c.key], row) : fmt(row[c.key], c.digits);
   const head = fields.map(c => `<th scope="col"${c.align}>${esc(c.label)}</th>`).join("");
   const body = rows.map(row => {
-    const cells = fields.map(c => `<td${c.align}>${esc(fmt(row[c.key], c.digits))}</td>`).join("");
+    const cells = fields.map(c => `<td${c.align}>${esc(render(row, c))}</td>`).join("");
     return `<tr>${cells}</tr>`;
   }).join("");
   return `<div class="table-frame" tabindex="0" role="region" aria-label="${esc(label)}">
@@ -927,8 +928,10 @@ const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) =>
 });
 
 function countCompatibleCrossPairs() {
+  const threshold = minSamples(el("cross-min-samples"));
   return crossState.available.filter(pair =>
-    crossState.drug.has(pair.drug_project) && crossState.omic.has(pair.omic_project)).length;
+    crossState.drug.has(pair.drug_project) && crossState.omic.has(pair.omic_project) &&
+    pair.n_matched >= threshold).length;
 }
 
 function refreshCrossSelection() {
@@ -1044,7 +1047,13 @@ for (const side of crossSides) {
 
 // Ten rows per page: the batch screen's default feature limit is ten, so a
 // default-sized screen fits on one page instead of splitting 8 + 2.
-function pagedDetails(rows, columns, label, pageSize = 10, filename = null) {
+//
+// `rowAction`, when given, adds one button per row in a last column:
+//   { header: "Pair analysis", label: "Inspect →", onClick(row, button) }
+// The button is rebuilt with every page, so the click always sees the row
+// that is on screen.
+function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
+                      rowAction = null) {
   const details = document.createElement("details");
   details.className = "disclosure result-details";
   const safeName = filename || `DROMAS_${label.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
@@ -1082,7 +1091,26 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null) {
   let offset = 0;
   function showPage() {
     const end = Math.min(offset + pageSize, rows.length);
-    tableView.innerHTML = table(rows.slice(offset, end), columns, label, "");
+    const page = rows.slice(offset, end);
+    tableView.innerHTML = table(page, columns, label, "");
+    if (rowAction && page.length) {
+      tableView.querySelector("thead tr").insertAdjacentHTML("beforeend",
+        `<th scope="col">${esc(rowAction.header)}</th>`);
+      tableView.querySelectorAll("tbody tr").forEach((tr, i) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "button secondary row-action";
+        button.textContent = rowAction.label;
+        const row = page[i];
+        const subject = row[columns[0].key];
+        button.setAttribute("aria-label", `${rowAction.label} ${subject ?? ""}`.trim());
+        button.addEventListener("click", () => rowAction.onClick(row, button));
+        const cell = document.createElement("td");
+        cell.className = "action";
+        cell.append(button);
+        tr.append(cell);
+      });
+    }
     pageCount.textContent = `${fmt(offset + 1)}–${fmt(end)} of ${fmt(rows.length)}`;
     previous.disabled = offset === 0;
     next.disabled = end === rows.length;
@@ -1152,7 +1180,8 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
     feature,
     feature_type: crossType.value,
     metric: crossMetric.value,
-    tumor_type: crossTumor.value
+    tumor_type: crossTumor.value,
+    min_samples: minSamples(el("cross-min-samples"))
   };
   const data = await post("/api/cross", payload, signal);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
@@ -1183,16 +1212,21 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
         { key: "effect", label: "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
         { key: "n", label: "Samples" }
-      ], "Combination results", 8, "DROMAS_cross_results"));
+      ], "Combination results", 10, "DROMAS_cross_results"));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omic_project", label: "Omics dataset" },
         { key: "n_matched", label: "Matched samples" },
         { key: "reason", label: "Reason" }
-      ], "Skipped combinations", 8, "DROMAS_cross_skipped"));
+      ], "Skipped combinations", 10, "DROMAS_cross_skipped"));
     }
   };
 }, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()), true);
+
+// The minimum-sample threshold changes which combinations are analysed, so a
+// result computed under another threshold must not stay on screen, and the
+// "x of y combinations" note counts against it.
+watchMinSamples(el("cross-min-samples"), refreshCrossSelection);
 
 const clinDrug = el("clin-drug");
 const clinFeature = el("clin-feature");
@@ -1599,6 +1633,13 @@ function showSurprise(pair, drug, feature, data) {
   }
 }
 
+// Minimum matched samples per dataset, as the user set it (3 by default).
+// Spearman needs three points; a smaller value is not accepted by the inputs.
+function minSamples(input) {
+  const value = Number(input.value);
+  return Number.isFinite(value) && value >= 3 ? Math.floor(value) : 3;
+}
+
 // Prefill the Single dataset form with the drawn combination and run the
 // check, so the user lands on a ready-to-run form, not an empty one. The
 // selects cascade (project → metric → type → omics), so each is set after
@@ -1847,6 +1888,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
     metric: el("batch-metric").value,
     p_threshold: Number(el("batch-p").value),
     effect_threshold: Number(el("batch-effect").value),
+    min_samples: minSamples(el("batch-min-samples")),
     top_n: 25,
     // The volcano draws every hit; shipping all of them would triple the
     // page payload. The CSV download re-requests them on demand.
@@ -1887,7 +1929,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
           { key: "q_value", label: "q-value" },
           { key: "n_samples", label: "Samples" },
           { key: "direction", label: "Direction" }
-        ], "Batch screen results", 8, "DROMAS_batch_results"));
+        ], "Batch screen results", 10, "DROMAS_batch_results"));
       }
     }
   };
@@ -1895,6 +1937,13 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
   el("batch-omic-project").value && el("batch-ftype").value &&
   batchAnchorState.ok !== false &&
   (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()));
+
+// A result computed under another minimum-sample threshold must not stay on
+// screen, so every panel that sends the threshold resets when it changes.
+function watchMinSamples(input, onChange) {
+  for (const type of ["input", "change"]) input.addEventListener(type, onChange);
+}
+watchMinSamples(el("batch-min-samples"), () => batchAnalysis.reset());
 
 // Advanced multi-dataset screen -------------------------------------------
 const batchAdv = {
@@ -2153,6 +2202,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
     metric: batchAdv.metric.value,
     p_threshold: Number(el("batch-adv-p").value),
     effect_threshold: Number(el("batch-adv-effect").value),
+    min_samples: minSamples(el("batch-adv-min-samples")),
     top_n: 100,
     plot_data: false
   };
@@ -2160,18 +2210,18 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
   if (maxRaw) payload.max_features = Number(maxRaw);
   const data = await post("/api/batch_advanced", payload, signal);
   const displayNote = data.data.length < data.n_features
-    ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
+    ? ` Showing the ${fmt(data.data.length)} lowest pooled p-values.` : "";
   const unit = features ? "features" : "drugs";
   const skipped = data.skipped || [];
   return {
-    status: `${fmt(data.n_significant)} significant hits across ${fmt(data.n_combinations)} dataset combinations.${displayNote}`,
+    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds when pooled across ${fmt(data.n_combinations)} dataset combinations.${displayNote}`,
     content: (data.data.length
-      ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown.</span></p>`
-      : `<p class="note">No ${unit} could be tested.</p>`),
+      ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown · one pooled row per ${features ? "feature" : "drug"}</span></p>`
+      : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`),
     // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
       showCrossPlots(result, data.plots,
-        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]],
+        [["volcano", "Volcano", "Volcano plot of pooled effect size and −log10(pooled p)"]],
         { figure: {
           name: "DROMAS_batch_advanced",
           data: data.plot_data,
@@ -2181,31 +2231,75 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
             .then(body => body.plots)
         } });
       if (data.data.length) {
+        const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
         result.append(pagedDetails(data.data, [
-          { key: "drug_project", label: "Drug dataset" },
-          { key: "omics_project", label: "Omics dataset" },
-          { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
-          { key: "effect_size", label: "Spearman rho", digits: 4 },
+          { key: "feature_id", label: features ? "Feature" : "Drug" },
+          { key: "effect_size", label: "Pooled rho", digits: 4 },
           { key: "p_value", label: "p-value" },
           { key: "q_value", label: "q-value" },
-          { key: "n_samples", label: "Samples" }
-        ], "Advanced batch results", 8, "DROMAS_batch_advanced_results"));
+          { key: "n_datasets", label: "Datasets" },
+          { key: "i2", label: "I²", format: percent }
+        ], "Advanced batch results", 10, "DROMAS_batch_advanced_results", {
+          header: "Pair analysis",
+          label: "Inspect →",
+          onClick: hit => openAdvancedHitInCross(payload, hit, features)
+        }));
       }
       if (data.summary?.length) result.append(pagedDetails(data.summary, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omics_project", label: "Omics dataset" },
         { key: "n_features", label: `Screened ${unit}` },
         { key: "n_significant", label: "Significant" }
-      ], "Datasets screened", 8, "DROMAS_batch_advanced_datasets"));
+      ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets"));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omics_project", label: "Omics dataset" },
         { key: "reason", label: "Reason" }
-      ], "Skipped combinations", 8, "DROMAS_batch_advanced_skipped"));
+      ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped"));
     }
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&
   (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()));
+
+watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
+
+// "Inspect →" on an advanced batch row: open Pair analysis (Advanced) with
+// the same anchor, the same datasets and the same thresholds, point it at this
+// one feature, and start the run. The pooled number there is the number the
+// row just showed, now split per dataset.
+function openAdvancedHitInCross(payload, hit, features) {
+  crossModel.value = "all";
+  crossTumor.value = "all";
+  // Pass 1: the metric and feature type selects decide which dataset chips
+  // exist, so set them first and let the form repopulate.
+  crossMetric.value = payload.metric;
+  syncCrossFields();
+  crossType.value = payload.feature_type;
+  syncCrossFields();
+  // Pass 2: the chips were rebuilt by the sync above; select exactly the
+  // datasets the screen used. A dataset the filter above leaves out is not
+  // offered as a chip, so it must not stay in the selection either.
+  const offered = side => new Set(pairChoices(crossState.available, `${side}_project`));
+  for (const [side, key] of [["drug", "drug_projects"], ["omic", "omic_projects"]]) {
+    const available = offered(side);
+    crossState[side] = new Set(payload[key].filter(name => available.has(name)));
+    renderCrossChips(side);
+  }
+  // the threshold has to be in place before the combination note is counted
+  el("cross-min-samples").value = String(payload.min_samples ?? 3);
+  refreshCrossDatasets();
+  crossDrug.value = features ? payload.drug : hit.feature_id;
+  crossFeature.value = features ? hit.feature_id : payload.feature;
+  // refreshCrossSelection() resets the panel, which re-evaluates the run
+  // button against the new selection, so the submit below is accepted
+  refreshCrossSelection();
+  // Assigning the hash queues a hashchange, which renders the same view a
+  // second time and scrolls back to the top; that lands while the request
+  // is still in flight, before the panel's own scroll to its results.
+  location.hash = "cross";
+  renderNavigation(true);
+  el("cross-form").requestSubmit();
+}
 
 wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
   const payload = {

@@ -638,6 +638,15 @@ th {
 td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 td:first-child { font-weight: 600; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A button inside a table row (the "Inspect →" that carries one hit to the
+   pair page) is sized to the row, not to a page-level control. */
+td.action { white-space: nowrap; text-align: right; }
+.button.row-action {
+  min-height: 0;
+  padding: 4px 10px;
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
 .figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
