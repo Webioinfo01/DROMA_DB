@@ -24,6 +24,116 @@
   (exp(2 * z) - 1) / (exp(2 * z) + 1)
 }
 
+#' REML score of the between-study variance, for many fits at once
+#'
+#' d ll / d tau2 of the random-intercept REML likelihood. `Z` and `Vi` are
+#' fits x studies with NA where a study is absent.
+#' @noRd
+.dromas_reml_score <- function(tau2, Z, Vi) {
+  w <- 1 / (Vi + tau2)
+  sw <- rowSums(w, na.rm = TRUE)
+  mu <- rowSums(w * Z, na.rm = TRUE) / sw
+  -.5 * (sw - rowSums(w^2, na.rm = TRUE) / sw -
+           rowSums(w^2 * (Z - mu)^2, na.rm = TRUE))
+}
+
+#' Between-study variance by REML, for many fits at once
+#'
+#' The estimate is the largest root of the REML score, or 0 when the score
+#' never exceeds 0. The score is not monotone when the sampling variances are
+#' unbalanced (it can dip below 0 just above the boundary and rise again), so
+#' the bracket is searched on a geometric grid instead of read off the sign
+#' at 0. The root is located by bisection to a relative width of 1e-12, which
+#' is tighter than the 1e-5 step of metafor's Fisher scoring; the pair page
+#' and the batch screen share this solver so they agree to the last digit.
+#' @param Z Fits x studies Fisher z values, NA where absent.
+#' @param Vi Fits x studies sampling variances, NA where absent.
+#' @return Numeric vector of tau2 estimates (one per fit).
+#' @noRd
+.dromas_reml_tau2 <- function(Z, Vi, iter = 50L) {
+  n <- nrow(Z)
+  grid <- 10^seq(-6, 4, by = 0.5)
+  last_pos <- integer(n)
+  for (g in grid) {
+    pos <- .dromas_reml_score(g, Z, Vi) > 0
+    last_pos[pos] <- which(grid == g)
+  }
+  tau2 <- numeric(n)
+  active <- which(last_pos > 0L)
+  if (!length(active)) return(tau2)
+  Za <- Z[active, , drop = FALSE]
+  Va <- Vi[active, , drop = FALSE]
+  lo <- grid[last_pos[active]]
+  hi <- grid[pmin(last_pos[active] + 1L, length(grid))]
+  for (i in seq_len(iter)) {
+    mid <- (lo + hi) / 2
+    up <- .dromas_reml_score(mid, Za, Va) > 0
+    lo[up] <- mid[up]
+    hi[!up] <- mid[!up]
+  }
+  tau2[active] <- (lo + hi) / 2
+  tau2
+}
+
+#' Pool many sets of Fisher z effects at once
+#'
+#' Random-effects pooling with the estimator [dromas_meta_concon()] uses
+#' (REML tau2, Hartung-Knapp CI and test, prediction interval for k >= 3),
+#' computed for every fit in one pass instead of one `meta::metagen()` call
+#' per fit. A study with a non-finite standard error carries no information
+#' and is dropped, as `metagen` does.
+#'
+#' @param Z Fits x studies, Fisher z values; NA where a study is absent.
+#' @param SE Fits x studies, standard errors of `Z`; NA where absent.
+#' @param P Optional fits x studies, the per-study p-values passed through
+#'   as `p_value` for single-study fits.
+#' @return A data.frame with one row per fit and the columns of
+#'   [dromas_meta_concon()] except `method`, which is `fisher_z_reml_hk`
+#'   for k >= 2 and `single` for k = 1.
+#' @noRd
+.dromas_pool_fisher_z <- function(Z, SE, P = NULL) {
+  Z[!is.finite(SE)] <- NA
+  SE[!is.finite(SE)] <- NA
+  Vi <- SE^2
+  k <- rowSums(!is.na(Z) & is.finite(Z))
+  # a single-study fit needs a finite mu/se_hk to pass through ifelse(); the
+  # multi-study formulas are only read where k >= 2
+  k_calc <- pmax(k, 2L)
+  rows <- function(m) rowSums(m, na.rm = TRUE)
+  w0 <- 1 / Vi
+  mu0 <- rows(w0 * Z) / rows(w0)
+  Q <- rows(w0 * (Z - mu0)^2)
+  tau2 <- .dromas_reml_tau2(Z, Vi)
+  w <- 1 / (Vi + tau2)
+  sw <- rows(w)
+  mu <- rows(w * Z) / sw
+  # Hartung-Knapp variance for the pooled estimate, test and CI
+  se_hk <- sqrt(rows(w * (Z - mu)^2) / ((k_calc - 1) * sw))
+  # metagen's prediction interval uses the unadjusted (inverse-variance)
+  # standard error plus tau2, with the same t_{k-1} quantile (method.predict
+  # "V"); reproduced here so the pair page and a batch screen agree exactly
+  se_pi <- sqrt(1 / sw + tau2)
+  crit <- stats::qt(0.975, pmax(k - 1, 1))
+  pred <- k >= 3L
+  half_pi <- ifelse(pred, crit * se_pi, NA_real_)
+  single <- k == 1L
+  if (is.null(P)) P <- matrix(NA_real_, nrow(Z), ncol(Z))
+  none <- k < 2L
+  data.frame(
+    effect_size = .dromas_fisher_z_inv(ifelse(single, Z[, 1], mu)),
+    p_value = ifelse(single, P[, 1], 2 * stats::pt(-abs(mu) / se_hk, df = k_calc - 1)),
+    n_datasets = as.integer(k),
+    ci_lower = .dromas_fisher_z_inv(ifelse(none, NA_real_, mu - crit * se_hk)),
+    ci_upper = .dromas_fisher_z_inv(ifelse(none, NA_real_, mu + crit * se_hk)),
+    pi_lower = .dromas_fisher_z_inv(ifelse(none | !pred, NA_real_, mu - half_pi)),
+    pi_upper = .dromas_fisher_z_inv(ifelse(none | !pred, NA_real_, mu + half_pi)),
+    tau2 = ifelse(none, NA_real_, tau2),
+    i2 = ifelse(none | !is.finite(Q) | Q == 0, NA_real_,
+                pmax(0, (Q - (k - 1)) / Q)),
+    stringsAsFactors = FALSE
+  )
+}
+
 #' Pool per-dataset Spearman correlations
 #'
 #' Random-effects pooling on the Fisher z scale. Compared to the reference
@@ -39,70 +149,98 @@
 #'   `method` and `direction`.
 #' @export
 dromas_meta_concon <- function(stats) {
-  stats <- stats[stats$n >= 3 & is.finite(stats$effect), , drop = FALSE]
-  if (nrow(stats) == 0L) {
+  # n = 3 gives an infinite Fisher z SE: no weight, so it is not a study
+  .dromas_pooled_row(.dromas_pool_stats(stats), "fisher_z_reml_hk")
+}
+
+#' Pool the eligible rows of a per-study table
+#' @inheritParams dromas_meta_concon
+#' @return A one-row data.frame as [.dromas_pool_fisher_z()] gives.
+#' @noRd
+.dromas_pool_stats <- function(stats) {
+  stats <- stats[stats$n > 3 & is.finite(stats$effect) & is.finite(stats$n), ,
+                 drop = FALSE]
+  if (!nrow(stats)) {
     return(data.frame(
       effect_size = NA_real_, p_value = NA_real_, n_datasets = 0L,
       ci_lower = NA_real_, ci_upper = NA_real_, pi_lower = NA_real_,
       pi_upper = NA_real_, tau2 = NA_real_, i2 = NA_real_,
-      method = "none", direction = NA_character_
-    ))
-  }
-
-  if (nrow(stats) == 1L) {
-    r <- stats$effect[[1]]
-    return(data.frame(
-      effect_size = r,
-      p_value = stats$p[[1]],
-      n_datasets = 1L,
-      ci_lower = NA_real_,
-      ci_upper = NA_real_,
-      pi_lower = NA_real_,
-      pi_upper = NA_real_,
-      tau2 = NA_real_,
-      i2 = NA_real_,
-      method = "single",
-      direction = if (r < 0) "negative" else "positive",
       stringsAsFactors = FALSE
     ))
   }
+  .dromas_pool_fisher_z(
+    matrix(.dromas_fisher_z(stats$effect), nrow = 1L),
+    matrix(1 / sqrt(stats$n - 3), nrow = 1L),
+    matrix(stats$p, nrow = 1L)
+  )
+}
 
-  z <- .dromas_fisher_z(stats$effect)
-  se <- 1 / sqrt(stats$n - 3)
-  fit <- suppressWarnings(meta::metagen(
-    TE = z, seTE = se, studlab = stats$study, sm = "Z",
-    method.tau = "REML", method.random.ci = "HK", prediction = TRUE
-  ))
-
-  pooled_z <- fit$TE.random
-  p <- fit$pval.random
-  if (!is.finite(pooled_z)) {
-    pooled_z <- fit$TE.fixed
-    p <- fit$pval.fixed
-  }
-  effect <- .dromas_fisher_z_inv(pooled_z)
-  k <- nrow(stats)
-
-  pi <- if (k >= 3L && is.finite(fit$lower.predict)) {
-    c(fit$lower.predict, fit$upper.predict)
+#' Shape one pooled fit for reporting
+#' @noRd
+.dromas_pooled_row <- function(pooled, method) {
+  r <- pooled$effect_size[[1]]
+  k <- pooled$n_datasets[[1]]
+  if (k == 0L) {
+    pooled$method <- "none"
+    pooled$direction <- NA_character_
+  } else if (k == 1L) {
+    pooled$method <- "single"
+    pooled$direction <- if (r < 0) "negative" else "positive"
   } else {
-    c(NA_real_, NA_real_)
+    pooled$method <- method
+    pooled$direction <- if (r < 0) "negative" else "positive"
   }
+  pooled
+}
 
-  data.frame(
-    effect_size = unname(effect),
-    p_value = unname(p),
-    n_datasets = k,
-    ci_lower = unname(.dromas_fisher_z_inv(fit$lower.random)),
-    ci_upper = unname(.dromas_fisher_z_inv(fit$upper.random)),
-    pi_lower = unname(.dromas_fisher_z_inv(pi[[1]])),
-    pi_upper = unname(.dromas_fisher_z_inv(pi[[2]])),
-    tau2 = unname(fit$tau2),
-    i2 = unname(fit$I2),
-    method = "fisher_z_reml_hk",
-    direction = if (effect < 0) "negative" else "positive",
+#' Pool per-dataset correlations for many features at once
+#'
+#' The estimator of [dromas_meta_concon()] applied to every feature in one
+#' pass, so a batch screen and the pair page report the same pooled numbers.
+#' Used by the advanced batch screen; the per-feature cost is a few matrix
+#' operations, not one `meta::metagen()` call.
+#'
+#' @param stats A data.frame with columns `feature_id`, `study`, `effect`
+#'   (Spearman rho), `p` and `n`: one row per feature and dataset.
+#' @return A data.frame with one row per feature: `feature_id` and the
+#'   columns of [dromas_meta_concon()]. Rows are sorted by `p_value`.
+#' @export
+dromas_meta_concon_many <- function(stats) {
+  empty <- data.frame(
+    feature_id = character(0), effect_size = numeric(0), p_value = numeric(0),
+    n_datasets = integer(0), ci_lower = numeric(0), ci_upper = numeric(0),
+    pi_lower = numeric(0), pi_upper = numeric(0), tau2 = numeric(0),
+    i2 = numeric(0), method = character(0), direction = character(0),
     stringsAsFactors = FALSE
   )
+  if (is.null(stats) || !nrow(stats)) return(empty)
+  # same eligibility as dromas_meta_concon(): n = 3 has an infinite SE
+  stats <- stats[stats$n > 3 & is.finite(stats$effect) & is.finite(stats$n), ,
+                 drop = FALSE]
+  if (!nrow(stats)) return(empty)
+  features <- unique(stats$feature_id)
+  idx <- match(stats$feature_id, features)
+  K <- max(tabulate(idx))
+  Z <- SE <- P <- matrix(NA_real_, length(features), K)
+  # column = position of the study within its feature
+  col <- ave(seq_along(idx), idx, FUN = seq_along)
+  Z[cbind(idx, col)] <- .dromas_fisher_z(stats$effect)
+  SE[cbind(idx, col)] <- 1 / sqrt(stats$n - 3)
+  P[cbind(idx, col)] <- stats$p
+  pooled <- .dromas_pool_fisher_z(Z, SE, P)
+  pooled$feature_id <- features
+  pooled <- pooled[order(pooled$p_value, pooled$feature_id), , drop = FALSE]
+  methods <- ifelse(pooled$n_datasets == 1L, "single", "fisher_z_reml_hk")
+  methods[pooled$n_datasets == 0L] <- "none"
+  pooled$method <- methods
+  pooled$direction <- ifelse(
+    pooled$n_datasets == 0L, NA_character_,
+    ifelse(pooled$effect_size < 0, "negative", "positive")
+  )
+  rownames(pooled) <- NULL
+  pooled[, c("feature_id", "effect_size", "p_value", "n_datasets", "ci_lower",
+             "ci_upper", "pi_lower", "pi_upper", "tau2", "i2", "method",
+             "direction")]
 }
 
 #' Pool per-cohort ROC AUC values
