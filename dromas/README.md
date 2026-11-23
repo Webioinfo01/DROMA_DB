@@ -1,17 +1,42 @@
 # DROMAS module
 
-Single-package drug–omic analysis stack:
+Single-package drug–omic analysis stack — one engine, three interfaces:
 
 ```
-web (static page)  ─┐
-                    ├─▶ plumber API ─▶ DROMAS R package ─▶ droma.sqlite / ctrdb.sqlite (read-only)
-MCP client (fastmcp)┘
+              ┌──────────────────────────────────────────────────┐
+              │      DROMAS R package = the only engine          │
+              │   analyzeDrugOmicPair · batchScreen(Advanced)    │
+              │   analyzeClinicalDrugResponse · plot*()          │
+              │   every statistic and every figure is computed   │
+              │   here, exactly once                             │
+              └────────────────────┬─────────────────────────────┘
+        direct library call        │        dromas_api_* wrappers
+              │                    │        + plumber routes
+              ▼                    ▼
+      ┌──────────────┐    ┌─────────────────┐
+      │ R programmer │    │  plumber API    │
+      │ library(     │    │  GET/POST JSON  │
+      │   DROMAS)    │    └───┬─────────┬───┘
+      │ full surface,│        │         │
+      │ no shell     │        ▼         ▼
+      │ needed       │  ┌──────────┐  ┌──────────────────────┐
+      └──────────────┘  │ web page │  │ MCP adapter (fastmcp)│
+                        │ browser  │  │ 15 tools, pure       │
+                        │ human    │  │ forwarding, AI agent │
+                        └──────────┘  └──────────────────────┘
 ```
 
 The R package is the only place where statistics and figures are computed. The
 API, the browser page and the MCP adapter are transport shells, so a number
 shown in the web UI and the same number returned to an MCP client cannot
-diverge.
+diverge. Each interface is tuned for its audience:
+
+| Audience | Entry point | Experience |
+|---|---|---|
+| R user | `library(DROMAS)` | talks to the engine directly; full feature surface, programmable |
+| Browser user | `http://<host>:8000` | all 16 capabilities as interactive pages, zero install |
+| AI user, own machine | one stdio MCP config | local mode: the MCP server spawns plumber itself, stops it on exit |
+| AI user, remote | `https://<host>/mcp` + Bearer key | your server computes; the agent only asks |
 
 ## Three interfaces, one engine
 
@@ -41,11 +66,14 @@ Conventions shared by all three: drug metrics are `auc` (default) and
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
 
 Figures carry a `surface`: `light` (default, white background) for the
-analysis pages, `dark` (transparent background with light green marks) for
-the front page hero plate and for dark-mode clients. It is a rendering
-option, not a different analysis — the numbers behind a figure are the same
-either way. The web front page requests `surface: "dark"`, and the MCP
-`drug_omic_pair` / `batch_screen` tools expose it as an argument.
+analysis pages, `dark` for the front page hero plate and for dark-mode
+clients. `dark` is not a recoloured analysis chart: it is the hero card's
+own visual language — a transparent background, the card's light green
+palette, density contours for a continuous pair and the card's
+beeswarm + half-violin + mini-box for an event pair, with no in-figure
+title because the card supplies its own. The numbers behind a figure are
+identical either way. The web front page requests `surface: "dark"`, and
+the MCP `drug_omic_pair` / `batch_screen` tools expose it as an argument.
 
 `GET /api/table_preview` is a test/debug endpoint and is deliberately not
 exposed to any user interface.
@@ -134,6 +162,29 @@ sqlite3 Input/droma.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"
 No other process may hold the database open while this runs. Forgetting the
 checkpoint is the reason a change can look "lost" to the API while it is
 already visible in an interactive SQLite client.
+
+## Service topology
+
+Both interfaces can be served from one host; the only difference is which
+port a client talks to. Public deployments put a TLS reverse proxy
+(caddy/nginx) in front and require `DROMAS_API_KEY`
+(see `deploy/README.md`):
+
+```
+                    ┌─────────────────────── host ────────────────────────┐
+ browser user  ───▶ │ :8000  plumber — web UI + /api/*   (one R process)  │
+ AI agent (MCP) ──▶ │ :8001  fastmcp :/mcp ──▶ api:8000 over loopback     │
+                    │                        │                             │
+                    │                        ▼  read-only                  │
+                    │              droma.sqlite + ctrdb.sqlite            │
+                    └─────────────────────────────────────────────────────┘
+```
+
+The MCP adapter runs in two modes with identical tools (details in
+`mcp/README.md`): **remote** — `DROMAS_API_URL` points at a running API,
+the mode shown above; **local** — `DROMAS_API_URL` unset, the MCP server
+starts plumber itself on a random loopback port and stops it on exit, so a
+user needs only the R package, the databases and one stdio config line.
 
 ## Quick start
 
