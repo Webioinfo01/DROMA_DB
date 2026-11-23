@@ -291,7 +291,10 @@ let datasetsRowsFull = [];
 // GDSC_mRNA, NCI60 can use CCLE_cnv). The pair inventory already records
 // exactly those resolvable combinations, so reuse it.
 function batchFeatureTypes(rows) {
-  const types = sortFeatureTypes(pairChoices(rows, "feature_type"));
+  // Batch screens correlate a continuous matrix; sparse event lists
+  // (mutations, fusions) belong to the Pair panel and cannot run here.
+  const types = sortFeatureTypes(pairChoices(rows, "feature_type"))
+    .filter(type => !isEventType(type));
   if (types.length || pairsLoaded) return types;
   return ["mRNA"];
 }
@@ -1744,9 +1747,13 @@ function refreshBatchAdvStatus() {
   const total = batchAdv.drugSet.size * batchAdv.omicSet.size;
   const matched = countBatchAdvPairs();
   let message = "Select at least one dataset on each side.";
-  if (total) message = matched
-    ? `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.`
-    : "The selected datasets do not share enough samples.";
+  if (total && !matched) {
+    message = "The selected datasets share no screenable combination for the current metric and feature type.";
+  } else if (total) {
+    message = matched === total
+      ? `${fmt(matched)} selected combinations can be screened.`
+      : `${fmt(matched)} of ${fmt(total)} selected combinations can be screened; the rest are reported as skipped.`;
+  }
   setStatus("batch-adv-status", message);
 }
 
@@ -1847,12 +1854,22 @@ function refreshCrossAnchor(refill = false) {
   ]);
 }
 
+// Changing the metric or feature type changes which datasets can take part.
+// Carry the user's selection over instead of resetting it: keep the names that
+// survive, fall back to all when none survive, and keep an explicit empty
+// selection empty. The Cross panel already behaves this way.
 function syncBatchAdvChips(pairs) {
+  const previousPairs = batchAdv.available;
   batchAdv.available = pairs;
   for (const side of batchAdv.sides) {
+    const key = `${side}_project`;
+    const names = pairChoices(pairs, key);
     const set = side === "drug" ? batchAdv.drugSet : batchAdv.omicSet;
+    const allSelected = pairChoices(previousPairs, key).every(name => set.has(name));
+    const stillSelected = names.filter(name => set.has(name));
+    const next = allSelected || (set.size && !stillSelected.length) ? names : stillSelected;
     set.clear();
-    for (const name of pairChoices(pairs, `${side}_project`)) set.add(name);
+    for (const name of next) set.add(name);
     renderBatchAdvChips(side);
   }
   refreshBatchAdvDatasets();
@@ -1860,7 +1877,10 @@ function syncBatchAdvChips(pairs) {
 
 function syncBatchAdvFields() {
   const previousType = batchAdv.ftype.value;
-  const pairs = compatiblePairs;
+  // Sparse event lists cannot back a batch screen: keep them out of the
+  // metric, type and dataset choices instead of offering combinations that
+  // are guaranteed to be skipped.
+  const pairs = compatiblePairs.filter(pair => !isEventType(pair.feature_type));
   const metric = batchAdv.metric.value || "auc";
   const withMetric = pairs.filter(pair => pair.metric === metric);
   const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));

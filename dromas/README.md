@@ -123,6 +123,13 @@ fix a feature and screen every drug. Single dataset runs one pair; Advanced
 runs every combination of the selected datasets and reports the pairs it had
 to skip.
 
+Advanced asks for the dataset sets first too: the metric and feature type
+decide which datasets can take part, the chips narrow that set, and the anchor
+is then searched inside the selection. Changing the metric or feature type
+keeps the selected datasets that survive instead of resetting the selection;
+the status line reports how many selected combinations can actually be
+screened.
+
 Single dataset asks for the two datasets first, then the anchor. The drug or
 feature search is scoped to those datasets, so every suggestion can actually be
 screened. When the typed anchor is not measured there, the field keeps the
