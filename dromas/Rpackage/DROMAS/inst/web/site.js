@@ -375,38 +375,59 @@ async function defaultFeatures(projects, type, metric, signal, collection = null
 // ---- Gene sets ----------------------------------------------------------
 //
 // One registry shared by the four analysis forms and the enrichment block.
-// A collection is a GMT file; users can add one by uploading a file or by
-// typing gene symbols. Every save refreshes the registry and keeps the
-// previous selection when it still exists.
+// A collection is a GMT file; users add one by pasting genes, uploading a
+// GMT file, or pasting GMT text. Saving selects the new collection only in
+// the entry that opened the dialog — the other forms keep their choice — and
+// replays that form's change handling so dependent fields revalidate. Every
+// save and delete refreshes every collection select, enrichment included.
 
-const collectionPrefixes = ["pair", "cross", "batch", "batch-adv"];
+const collectionContexts = ["pair", "cross", "batch", "batch-adv", "enrich"];
+const collectionContextLabels = {
+  pair: "Pair analysis",
+  cross: "Cross comparisons",
+  batch: "Batch screen",
+  "batch-adv": "Advanced batch",
+  enrich: "this screen's enrichment"
+};
+const genesetTabs = ["paste", "upload", "gmt"];
+let genesetActiveTab = "paste";
+let genesetContext = "pair";
 let geneSetRegistry = null;
+let genesetUploadText = "";
+let genesetSaving = false;
 
 async function loadGeneSets(force = false) {
   if (!geneSetRegistry || force) geneSetRegistry = await api("/api/genesets");
   return geneSetRegistry;
 }
 
-function collectionSelect(prefix) { return el(`${prefix}-collection`); }
+function collectionSelect(context) {
+  return document.querySelector(`.gene-collection[data-collection-context="${context}"]`);
+}
 
-function currentCollection(prefix) {
-  const select = collectionSelect(prefix);
+function currentCollection(context) {
+  const select = collectionSelect(context);
   return select ? select.value : "";
+}
+
+function collectionOptions(collections) {
+  return collections.map(c =>
+    new Option(`${c.label} · ${fmt(c.n_sets)} sets${c.source === "custom" ? " (custom)" : ""}`, c.id));
 }
 
 async function syncCollectionOptions(registry = null) {
   const data = registry || await loadGeneSets();
   const collections = data.collections || [];
-  for (const prefix of collectionPrefixes) {
-    const select = collectionSelect(prefix);
-    if (!select) continue;
+  for (const select of document.querySelectorAll(".gene-collection")) {
     const previous = select.value;
-    select.replaceChildren(...collections.map(c =>
-      new Option(`${c.label} · ${fmt(c.n_sets)} sets${c.source === "custom" ? " (custom)" : ""}`, c.id)));
+    select.replaceChildren(...collectionOptions(collections));
     const keep = collections.some(c => c.id === previous) ? previous
       : (collections.some(c => c.id === data.default) ? data.default : collections[0]?.id);
     if (keep) select.value = keep;
     select.disabled = !collections.length;
+    // A fallback after a delete invalidates whatever the form had selected;
+    // replay its own change handling so dependent fields revalidate.
+    if (previous && keep !== previous) select.dispatchEvent(new Event("change"));
   }
   renderCustomCollections(data);
 }
@@ -432,7 +453,10 @@ function renderCustomCollections(registry) {
   const body = el("geneset-custom-body");
   if (!body) return;
   const custom = (registry.collections || []).filter(c => c.source === "custom");
-  el("geneset-custom-count").textContent = fmt(custom.length);
+  for (const button of document.querySelectorAll(".collection-manage")) {
+    button.hidden = !custom.length;
+    button.textContent = custom.length ? `Manage (${fmt(custom.length)})` : "Manage";
+  }
   if (!custom.length) {
     body.innerHTML = `<p class="note">No custom collections yet.</p>`;
     return;
@@ -457,86 +481,261 @@ function renderCustomCollections(registry) {
         await api(`/api/genesets?collection=${encodeURIComponent(id)}`, { method: "DELETE" });
         geneSetRegistry = null;
         await syncCollectionOptions();
-        setStatus("geneset-status", `Deleted ${id}.`);
+        genesetStatus("manage", `Deleted ${id}.`);
       } catch (error) {
-        setStatus("geneset-status", error.message, true);
+        genesetStatus("manage", error.message, true);
       }
     });
   });
 }
 
-let genesetUploadText = "";
+// Dialog views and feedback ----------------------------------------------
 
-function openGeneSetDialog() {
+function genesetStatus(panel, message, isError = false) {
+  const node = document.querySelector(`[data-geneset-status="${panel}"]`);
+  if (!node) return;
+  node.textContent = message;
+  node.classList.toggle("error", Boolean(isError));
+}
+
+function genesetPreview(panel, message, isError = false) {
+  const node = document.querySelector(`[data-geneset-preview="${panel}"]`);
+  if (!node) return;
+  node.textContent = message;
+  node.classList.toggle("error", Boolean(isError));
+}
+
+function clearGeneSetFeedback() {
+  document.querySelectorAll("[data-geneset-status], [data-geneset-preview]").forEach(node => {
+    node.textContent = "";
+    node.classList.remove("error");
+  });
+}
+
+function setGeneSetView(view) {
+  const manage = view === "manage";
+  el("geneset-view-add").hidden = manage;
+  el("geneset-view-manage").hidden = !manage;
+  const title = el("geneset-dialog-title");
+  title.textContent = manage ? "Gene set collections" : "Add gene sets";
+  (manage ? title : el(`geneset-tab-${genesetActiveTab}`)).focus();
+}
+
+function openGeneSetDialog(context = "pair", view = "add") {
+  genesetContext = collectionSelect(context) ? context : "pair";
+  clearGeneSetFeedback();
   if (!el("geneset-dialog").open) el("geneset-dialog").showModal();
+  setGeneSetView(view);
   syncCollectionOptions().catch(() => {});
 }
 
 function genesetTab(which) {
-  const upload = which === "upload";
-  el("geneset-tab-upload").setAttribute("aria-selected", String(upload));
-  el("geneset-tab-type").setAttribute("aria-selected", String(!upload));
-  el("geneset-panel-upload").hidden = !upload;
-  el("geneset-panel-type").hidden = upload;
+  genesetActiveTab = which;
+  for (const name of genesetTabs) {
+    const active = name === which;
+    const tab = el(`geneset-tab-${name}`);
+    tab.setAttribute("aria-selected", String(active));
+    tab.tabIndex = active ? 0 : -1;
+    el(`geneset-panel-${name}`).hidden = !active;
+  }
+}
+
+// Local preview of the parser in R/genesets.R: same rules, same line
+// numbers, so "line 7: empty gene set" is visible before the round trip.
+function parseGmtPreview(text) {
+  const seen = new Set();
+  let nSets = 0;
+  let nGenes = 0;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, "");
+    if (!line.trim()) continue;
+    const fields = line.split("\t");
+    if (fields.length < 3) {
+      return { ok: false, message: `Line ${i + 1}: expected SET<TAB>description<TAB>genes, got ${fields.length} field(s).` };
+    }
+    const name = fields[0].trim();
+    if (!/^[A-Za-z0-9_.:-]+$/.test(name)) {
+      return { ok: false, message: `Line ${i + 1}: invalid set name '${name}'.` };
+    }
+    const genes = new Set(fields.slice(2).map(gene => gene.trim().toUpperCase()).filter(Boolean));
+    if (!genes.size) {
+      return { ok: false, message: `Line ${i + 1}: empty gene set '${name}'.` };
+    }
+    if (seen.has(name)) {
+      return { ok: false, message: `Line ${i + 1}: duplicate set name '${name}'.` };
+    }
+    seen.add(name);
+    nSets += 1;
+    nGenes += genes.size;
+  }
+  return nSets
+    ? { ok: true, nSets, nGenes }
+    : { ok: false, message: "No gene sets found." };
+}
+
+function geneCount(text) {
+  return new Set(text.split(/[,;\n\r\t ]+/)
+    .map(gene => gene.trim().toUpperCase()).filter(Boolean)).size;
+}
+
+let genesetPreviewTimer;
+
+function refreshGeneSetPreview(panel) {
+  clearTimeout(genesetPreviewTimer);
+  genesetPreviewTimer = setTimeout(() => {
+    if (panel === "paste") {
+      const text = el("geneset-genes").value;
+      genesetPreview("paste", text.trim() ? `${fmt(geneCount(text))} genes` : "");
+    } else if (panel === "gmt") {
+      const text = el("geneset-gmt").value;
+      if (!text.trim()) { genesetPreview("gmt", ""); return; }
+      const parsed = parseGmtPreview(text);
+      genesetPreview("gmt",
+        parsed.ok ? `${fmt(parsed.nSets)} sets · ${fmt(parsed.nGenes)} genes` : parsed.message,
+        !parsed.ok);
+    }
+  }, 200);
+}
+
+function collectionNameProblem(value, label) {
+  if (!value) return `${label} is required.`;
+  return /^[A-Za-z0-9_.:-]+$/.test(value) ? ""
+    : "Use letters, numbers, and _ . : - only.";
+}
+
+// Saved inputs clear for the next addition; a failed save keeps them so the
+// error can be fixed in place.
+function resetGeneSetPanel(panel) {
+  if (panel === "paste") {
+    el("geneset-name").value = "";
+    el("geneset-genes").value = "";
+    genesetPreview("paste", "");
+  } else if (panel === "upload") {
+    el("geneset-file").value = "";
+    el("geneset-file-name").textContent = "No file chosen";
+    el("geneset-upload-collection").value = "";
+    genesetUploadText = "";
+    genesetPreview("upload", "");
+  } else {
+    el("geneset-collection").value = "";
+    el("geneset-gmt").value = "";
+    genesetPreview("gmt", "");
+  }
 }
 
 async function saveGeneSets() {
-  const status = el("geneset-status");
-  const upload = !el("geneset-panel-upload").hidden;
+  if (genesetSaving) return;
+  const panel = genesetActiveTab;
   let payload;
-  if (upload) {
+  if (panel === "upload") {
     const file = el("geneset-file").files?.[0];
-    if (!file) { status.textContent = "Choose a .gmt file first."; return; }
-    const text = genesetUploadText || await file.text();
-    const collection = (el("geneset-collection").value.trim() ||
-      file.name.replace(/\.gmt$/i, ""));
-    payload = { mode: "multi", collection, gmt: text };
-  } else if (el("geneset-multi").checked) {
-    payload = { mode: "multi",
-                collection: el("geneset-collection").value.trim(),
-                gmt: el("geneset-gmt").value };
+    if (!file) { genesetStatus("upload", "Choose a .gmt file first.", true); return; }
+    const collection = el("geneset-upload-collection").value.trim();
+    const problem = collectionNameProblem(collection, "Collection name");
+    if (problem) { genesetStatus("upload", problem, true); return; }
+    payload = { mode: "multi", collection, gmt: genesetUploadText || await file.text() };
+  } else if (panel === "gmt") {
+    const collection = el("geneset-collection").value.trim();
+    const problem = collectionNameProblem(collection, "Collection name");
+    if (problem) { genesetStatus("gmt", problem, true); return; }
+    payload = { mode: "multi", collection, gmt: el("geneset-gmt").value };
   } else {
-    payload = { mode: "single", name: el("geneset-name").value.trim(),
-                genes: el("geneset-genes").value };
+    const name = el("geneset-name").value.trim();
+    const problem = collectionNameProblem(name, "Set name");
+    if (problem) { genesetStatus("paste", problem, true); return; }
+    payload = { mode: "single", name, genes: el("geneset-genes").value };
   }
+  const button = el("geneset-save");
+  genesetSaving = true;
+  button.disabled = true;
+  genesetStatus(panel, "Saving…");
   try {
-    status.textContent = "Saving…";
     const created = await post("/api/genesets", payload);
     geneSetRegistry = null;
     await syncCollectionOptions();
-    for (const prefix of collectionPrefixes) {
-      const select = collectionSelect(prefix);
-      if (select) select.value = created.id;
+    const select = collectionSelect(genesetContext);
+    if (select) {
+      select.value = created.id;
+      select.dispatchEvent(new Event("change"));
     }
-    status.textContent = `Saved ${created.id}: ${fmt(created.n_sets)} sets · ${fmt(created.n_genes)} genes.`;
+    resetGeneSetPanel(panel);
+    genesetStatus(panel,
+      `Saved ${created.id}: ${fmt(created.n_sets)} sets · ${fmt(created.n_genes)} genes · ` +
+      `selected for ${collectionContextLabels[genesetContext]}.`);
   } catch (error) {
-    status.textContent = error.message;
+    genesetStatus(panel, error.message, true);
+  } finally {
+    genesetSaving = false;
+    button.disabled = false;
   }
 }
 
 function wireGeneSetDialog() {
   el("geneset-close").addEventListener("click", () => el("geneset-dialog").close());
-  el("geneset-tab-upload").addEventListener("click", () => genesetTab("upload"));
-  el("geneset-tab-type").addEventListener("click", () => genesetTab("type"));
-  el("geneset-multi").addEventListener("change", () => {
-    const multi = el("geneset-multi").checked;
-    el("geneset-multi-fields").hidden = !multi;
-    document.querySelector('label[for="geneset-name"]').hidden = multi;
-    el("geneset-name").hidden = multi;
-    document.querySelector('label[for="geneset-genes"]').hidden = multi;
-    el("geneset-genes").hidden = multi;
+  for (const which of genesetTabs) {
+    el(`geneset-tab-${which}`).addEventListener("click", () => genesetTab(which));
+  }
+  el("geneset-tablist").addEventListener("keydown", event => {
+    const index = genesetTabs.indexOf(genesetActiveTab);
+    let next = null;
+    if (event.key === "ArrowRight") next = (index + 1) % genesetTabs.length;
+    else if (event.key === "ArrowLeft") next = (index - 1 + genesetTabs.length) % genesetTabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = genesetTabs.length - 1;
+    if (next === null) return;
+    event.preventDefault();
+    genesetTab(genesetTabs[next]);
+    el(`geneset-tab-${genesetTabs[next]}`).focus();
   });
   el("geneset-file").addEventListener("change", async event => {
     const file = event.target.files?.[0];
-    genesetUploadText = file ? await file.text() : "";
-    el("geneset-status").textContent = file
-      ? `Loaded ${file.name} — save to validate and register it.` : "";
+    el("geneset-file-name").textContent = file ? file.name : "No file chosen";
+    genesetStatus("upload", "");
+    if (!file) {
+      genesetUploadText = "";
+      genesetPreview("upload", "");
+      return;
+    }
+    genesetUploadText = await file.text();
+    const parsed = parseGmtPreview(genesetUploadText);
+    genesetPreview("upload",
+      parsed.ok ? `${fmt(parsed.nSets)} sets · ${fmt(parsed.nGenes)} genes` : parsed.message,
+      !parsed.ok);
+    // The file name is the natural collection id; prefill its legal form so
+    // a name with spaces is still one click from saving, and stay editable.
+    el("geneset-upload-collection").value = file.name
+      .replace(/\.gmt$/i, "")
+      .replace(/[^A-Za-z0-9_.:-]+/g, "_")
+      .replace(/^_+|_+$/g, "");
   });
-  el("geneset-save").addEventListener("click", saveGeneSets);
-  for (const prefix of collectionPrefixes) {
-    const button = el(`${prefix}-collection-add`);
-    if (button) button.addEventListener("click", openGeneSetDialog);
+  for (const [panel, inputs] of [
+    ["paste", ["geneset-name", "geneset-genes"]],
+    ["gmt", ["geneset-collection", "geneset-gmt"]]
+  ]) {
+    for (const id of inputs) {
+      el(id).addEventListener("input", () => {
+        genesetStatus(panel, "");
+        refreshGeneSetPreview(panel);
+      });
+    }
   }
+  el("geneset-save").addEventListener("click", saveGeneSets);
+  el("geneset-add-open").addEventListener("click", () => setGeneSetView("add"));
+  for (const context of collectionContexts) {
+    // The enrichment entry lives in a result block and is wired when that
+    // block is built; the four form entries are static.
+    const button = el(`${context}-collection-add`);
+    if (button) button.addEventListener("click", () => openGeneSetDialog(context));
+  }
+  // Manage buttons also appear inside freshly built enrichment blocks.
+  document.addEventListener("click", event => {
+    const button = event.target.closest?.(".collection-manage");
+    if (button) openGeneSetDialog(button.dataset.collectionContext, "manage");
+  });
+  // Populate selects and Manage buttons once so an existing custom
+  // collection is discoverable without touching a pathway form first.
+  syncCollectionOptions().catch(() => {});
 }
 
 // Enrichment block on a batch result --------------------------------------
@@ -573,7 +772,8 @@ function enrichBlock(payload, data) {
     <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.</p>
     <div class="collection-row">
       <label for="enrich-collection">Gene set collection</label>
-      <select id="enrich-collection"></select>
+      <select id="enrich-collection" class="gene-collection" data-collection-context="enrich"></select>
+      <button class="text-button collection-manage" data-collection-context="enrich" type="button" hidden>Manage</button>
       <button class="button secondary collection-add" id="enrich-add" type="button">+ Add gene sets</button>
     </div>
     <div class="enrich-cards">
@@ -594,11 +794,12 @@ function enrichBlock(payload, data) {
     <div class="enrich-result"></div>`;
   const select = block.querySelector("#enrich-collection");
   loadGeneSets().then(registry => {
-    select.replaceChildren(...(registry.collections || []).map(c =>
-      new Option(`${c.label} · ${fmt(c.n_sets)} sets`, c.id)));
+    select.replaceChildren(...collectionOptions(registry.collections || []));
     if (registry.default) select.value = registry.default;
+    // The block is attached by now, so this also settles its Manage button.
+    renderCustomCollections(registry);
   }).catch(() => {});
-  block.querySelector("#enrich-add").addEventListener("click", openGeneSetDialog);
+  block.querySelector("#enrich-add").addEventListener("click", () => openGeneSetDialog("enrich"));
   const result = block.querySelector(".enrich-result");
   const status = block.querySelector("#enrich-status");
   block.querySelectorAll("[data-enrich-method]").forEach(button => {

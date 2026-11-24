@@ -258,7 +258,8 @@
               <div class="group-field collection-field full-field" id="pair-collection-wrap" hidden>
                 <label for="pair-collection">Gene set collection</label>
                 <div class="collection-row">
-                  <select id="pair-collection"></select>
+                  <select id="pair-collection" class="gene-collection" data-collection-context="pair"></select>
+                  <button class="text-button collection-manage" data-collection-context="pair" type="button" hidden>Manage</button>
                   <button class="button secondary collection-add" id="pair-collection-add" type="button">+ Add gene sets</button>
                 </div>
               </div>
@@ -311,7 +312,8 @@
             <div class="collection-field full-field" id="cross-collection-wrap" hidden>
               <label for="cross-collection">Gene set collection</label>
               <div class="collection-row">
-                <select id="cross-collection"></select>
+                <select id="cross-collection" class="gene-collection" data-collection-context="cross"></select>
+                <button class="text-button collection-manage" data-collection-context="cross" type="button" hidden>Manage</button>
                 <button class="button secondary collection-add" id="cross-collection-add" type="button">+ Add gene sets</button>
               </div>
             </div>
@@ -381,7 +383,8 @@
               <div class="group-field collection-field full-field" id="batch-collection-wrap" hidden>
                 <label for="batch-collection">Gene set collection</label>
                 <div class="collection-row">
-                  <select id="batch-collection"></select>
+                  <select id="batch-collection" class="gene-collection" data-collection-context="batch"></select>
+                  <button class="text-button collection-manage" data-collection-context="batch" type="button" hidden>Manage</button>
                   <button class="button secondary collection-add" id="batch-collection-add" type="button">+ Add gene sets</button>
                 </div>
               </div>
@@ -464,7 +467,8 @@
               <div class="group-field collection-field full-field" id="batch-adv-collection-wrap" hidden>
                 <label for="batch-adv-collection">Gene set collection</label>
                 <div class="collection-row">
-                  <select id="batch-adv-collection"></select>
+                  <select id="batch-adv-collection" class="gene-collection" data-collection-context="batch-adv"></select>
+                  <button class="text-button collection-manage" data-collection-context="batch-adv" type="button" hidden>Manage</button>
                   <button class="button secondary collection-add" id="batch-adv-collection-add" type="button">+ Add gene sets</button>
                 </div>
               </div>
@@ -613,38 +617,60 @@
   <dialog id="geneset-dialog" aria-labelledby="geneset-dialog-title">
     <div class="geneset-dialog-body">
       <div class="geneset-dialog-head">
-        <h2 id="geneset-dialog-title">Add gene sets</h2>
-        <button class="text-button" id="geneset-close" type="button">Close</button>
+        <h2 id="geneset-dialog-title" tabindex="-1">Add gene sets</h2>
+        <button class="picker-close" id="geneset-close" type="button" aria-label="Close">&times;</button>
       </div>
-      <div class="geneset-tabs" role="tablist" aria-label="Gene set source">
-        <button class="button secondary" id="geneset-tab-upload" role="tab" aria-selected="true" type="button">Upload GMT</button>
-        <button class="button secondary" id="geneset-tab-type" role="tab" aria-selected="false" type="button">Type genes</button>
-      </div>
-      <div id="geneset-panel-upload">
-        <p class="hint">A GMT file is one set per line: <code>SET_NAME&lt;TAB&gt;description&lt;TAB&gt;GENE1&lt;TAB&gt;GENE2...</code></p>
-        <input id="geneset-file" type="file" accept=".gmt,text/plain">
-      </div>
-      <div id="geneset-panel-type" hidden>
-        <label for="geneset-name">Set name</label>
-        <input id="geneset-name" placeholder="MY_SIGNATURE" autocomplete="off">
-        <label for="geneset-genes">Genes</label>
-        <textarea id="geneset-genes" rows="5" placeholder="CDH1, VIM, CDH2&#10;newline / comma / space separated"></textarea>
-        <label class="inline-check"><input id="geneset-multi" type="checkbox"> More than one set (paste GMT text)</label>
-        <div id="geneset-multi-fields" hidden>
+
+      <div id="geneset-view-add">
+        <div class="geneset-tabs" id="geneset-tablist" role="tablist" aria-label="Gene set source">
+          <button class="button secondary" id="geneset-tab-paste" role="tab" aria-selected="true" aria-controls="geneset-panel-paste" type="button">Paste genes</button>
+          <button class="button secondary" id="geneset-tab-upload" role="tab" aria-selected="false" aria-controls="geneset-panel-upload" tabindex="-1" type="button">Upload GMT</button>
+          <button class="button secondary" id="geneset-tab-gmt" role="tab" aria-selected="false" aria-controls="geneset-panel-gmt" tabindex="-1" type="button">Paste GMT</button>
+        </div>
+
+        <div id="geneset-panel-paste" role="tabpanel" aria-labelledby="geneset-tab-paste">
+          <label for="geneset-name">Set name</label>
+          <input id="geneset-name" placeholder="MY_SIGNATURE" autocomplete="off">
+          <label for="geneset-genes">Genes</label>
+          <textarea id="geneset-genes" rows="6" placeholder="CDH1, VIM, CDH2&#10;newline / comma / space separated"></textarea>
+          <p class="geneset-preview" data-geneset-preview="paste"></p>
+          <p class="status" data-geneset-status="paste" role="status"></p>
+        </div>
+
+        <div id="geneset-panel-upload" role="tabpanel" aria-labelledby="geneset-tab-upload" hidden>
+          <p class="hint geneset-format">A GMT file is one set per line: <code>SET_NAME&lt;TAB&gt;description&lt;TAB&gt;GENE1&lt;TAB&gt;GENE2...</code></p>
+          <div class="file-row">
+            <input id="geneset-file" class="visually-hidden" type="file" accept=".gmt,text/plain">
+            <label class="file-button" for="geneset-file">Choose .gmt file</label>
+            <span class="file-name" id="geneset-file-name">No file chosen</span>
+          </div>
+          <label for="geneset-upload-collection">Collection name</label>
+          <input id="geneset-upload-collection" placeholder="MY_COLLECTION" autocomplete="off">
+          <p class="geneset-preview" data-geneset-preview="upload"></p>
+          <p class="status" data-geneset-status="upload" role="status"></p>
+        </div>
+
+        <div id="geneset-panel-gmt" role="tabpanel" aria-labelledby="geneset-tab-gmt" hidden>
           <label for="geneset-collection">Collection name</label>
           <input id="geneset-collection" placeholder="MY_COLLECTION" autocomplete="off">
           <label for="geneset-gmt">GMT text</label>
           <textarea id="geneset-gmt" rows="6" placeholder="SET_A&#9;description&#9;TP53&#9;BRCA1"></textarea>
+          <p class="geneset-preview" data-geneset-preview="gmt"></p>
+          <p class="status" data-geneset-status="gmt" role="status"></p>
+        </div>
+
+        <div class="geneset-dialog-actions">
+          <button class="button primary" id="geneset-save" type="button">Save &amp; use</button>
         </div>
       </div>
-      <p class="status" id="geneset-status" role="status"></p>
-      <div class="geneset-dialog-actions">
-        <button class="button primary" id="geneset-save" type="button">Save gene sets</button>
-      </div>
-      <details class="disclosure" id="geneset-custom-list">
-        <summary><span>Your collections</span><span class="disclosure-count" id="geneset-custom-count">0</span></summary>
+
+      <div id="geneset-view-manage" hidden>
         <div id="geneset-custom-body"></div>
-      </details>
+        <p class="status" data-geneset-status="manage" role="status"></p>
+        <div class="geneset-dialog-actions">
+          <button class="button secondary" id="geneset-add-open" type="button">&larr; Add gene sets</button>
+        </div>
+      </div>
     </div>
   </dialog>
 
