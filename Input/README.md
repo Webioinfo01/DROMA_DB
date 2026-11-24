@@ -10,7 +10,7 @@
 ```
 Input/
 ├── droma.sqlite            2.5G  预训练+微调主库（GDSC2 细胞系 + 全部类器官/PDX 药敏与组学 + CMP_mRNA）
-├── ctrdb.sqlite            350M  验证：46 张队列表（表达）；响应标注在 droma 的 sample_anno
+├── ctrdb.sqlite            426M  验证：46 张队列表（表达，全部 log2）；响应标注在 droma 的 sample_anno
 ├── raw/                     20G  验证原始数据（下载即得，不再变动）
 │   ├── TCGA_raw/                 10 项目 5,054 个 GDC STAR counts TSV
 │   ├── cbioportal_tcga/          临床 + 用药 + OS
@@ -367,8 +367,9 @@ GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺
 **46 张表的构成**：42 个 GEO/ArrayExpress + **4 个 TCGA**（`TCGA_PAAD` 46、`TCGA_CESC` 47、
 `TCGA_LGG` 55、`TCGA_PRAD` 21）。后三者不在 `processed/tcga/` 的 9 个瘤种里，无法使用。
 
-⚠️ **pancreatic/Gemcitabine 那 46 例不要用 `ctrdb.sqlite` 的表达**：该表是**原始整数计数**
-（中位 1.0、max 6,399,328），没做基因聚合也没转 log2。这 46 个样本**全部**已在
+⚠️ **pancreatic/Gemcitabine 那 46 例优先用 `processed/tcga/pancreatic`，而不是 `ctrdb.sqlite`**：
+`TCGA_PAAD` 现在已是 log2(count+1)（2026-11-24 转换），但它是**逐基因原始计数取对数**，
+没做 TPM 归一化，也没做基因聚合，与训练端的 log2(TPM+1) 不是同一测度。这 46 个样本**全部**已在
 `processed/tcga/pancreatic` 里（log2(TPM+1)，178 患者）。正确做法：
 **表达用 `processed/tcga/pancreatic`，标签用 CTRDB 的 R/NR**——同为 RNA-seq，省一次域对齐。
 
@@ -385,18 +386,37 @@ GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺
 5. ⚠️ **`2-Fluoropyrimidine`（colon 24 条，R 12/NR 12）疑似误标**：化学上是嘧啶片段
    而非临床药名，可能是 5-FU 或卡培他滨的类名。用前必须回原文核对。
 
-**数值尺度不统一**（2026-11-22 逐表实测，不是估计）：46 张表分三类——
-28 张已是 log2；15 张 RNA-seq 是**原始整数计数**（中位 0–32，max 10⁵–10⁷）；
-`GSE5122` 是线性强度（中位 286）；`GSE9782` 是含负值的 MAS5 signal（0.96% 为负，
-min −4,697）。`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，**不可用**。
+**数值尺度（2026-11-24 起库内统一为 log2）**：`ctrdb.sqlite` 的 46 张表**全部以 log2 存储**，
+由 `scripts/ctrdb_log2.py` 一次性转换写入（原始库留底在 `others/backup/ctrdb_raw.sqlite`，
+不入 git）。转换前的来源尺度分四类——28 张已是 log2；15 张 RNA-seq 是原始整数计数
+（max 10⁵–10⁷）；`GSE5122` 是线性强度（中位 286）；`GSE9782` 是含负值的 MAS5 signal。
+`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，**不可用**，未转换。
 
-各表口径与换算规则登记在包内清单
-`dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`（`dromas_ctrdb_cohorts()` 读取），
-`log2_rule` 三选一：`identity`（已 log2）/ `log2p1`（计数与线性强度）/ `log2clamp1`
-（MAS5，负数夹到 1）。读数一律走 `dromas_load_patient_expression()`，返回值都是 log2，
-46 个队列可并置比较；`dromas_ctrdb_matrix()` 给出同样的 features × samples 矩阵。
-换算规则按表固定，不再逐基因猜（旧实现用 `max > 50` 判断，计数表里 32–74% 的基因
-会被漏掉，同一张表内一半 log2 一半原始计数）。
+各表口径登记在包内清单 `dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`
+（`dromas_ctrdb_cohorts()` 读取），三列各管一件事：
+
+| 列 | 含义 | 现值 |
+|---|---|---|
+| `source_scale` | 来源原本的尺度 | `log2` / `counts` / `linear` / `mas5` / `constant` |
+| `applied_rule` | 转换时施加的规则 | `identity`（28）/ `log2p1`（16）/ `log2clamp1`（1） |
+| `log2_rule` | R 包读取时施加的规则 | **全部 `identity`**（已是 no-op） |
+
+同样的来源信息也写进了库内两张元数据表（`ctrdb_meta`、`ctrdb_cohorts`），
+所以直接用 sqlite3 打开也能查到每个队列的来源尺度，不必再翻清单。
+
+- **`log2p1` = `log2(max(x,0)+1)`**，可逆（`2^x − 1`）；**`log2clamp1` = `log2(max(x,1))`**，
+  **有损**：`GSE9782` 中 15,583 个小于 1 的值（含 README 旧版记的 0.96% 负值，以及 0–1 之间的正值）
+  全部压成 0，原值只在留底库里。
+- 逐基因猜尺度的旧实现（`max > 50`）已废弃：计数表里 32–74% 的基因会被漏掉，
+  同一张表内一半 log2 一半原始计数。读数一律走 `dromas_load_patient_expression()`，
+  返回值都是 log2；`log_transform = FALSE` 现在等价于 `TRUE`（规则为 identity）。
+- **验收**：新库按 `log_transform = FALSE` 读出的值与旧库按 `TRUE` 读出的值
+  在 45 张可用表上逐位相同（`identical()`，含 TCGA_PAAD 58,387×46 与 GSE9782 4,412×338 全矩阵），
+  所以任何已报告的数字都不变。
+- **三边同步**：`ctrdb.sqlite` 文件已换（350M → 426M），mlab / biotrainee / dinglab 上的副本
+  需要重新 rsync；旧副本在读取时仍会被 R 包按 `identity` 原样返回，即**变成未取 log 的原始计数**，
+  所以不同步会让临床验证结果静默出错。重建：`python3 Input/scripts/ctrdb_log2.py --check`
+  后 `--out <新文件>`，再 `--verify <新文件>`（逐格比对 5,312 万个单元格）。
 
 **换算后仍有平台偏移**：RNA-seq 的 `log2(count+1)` 与微阵列的 log2 强度同量纲，
 但整体偏高约 1–3 个单位（GAPDH 微阵列中位 ~13、RNA-seq ~16.5）。逐队列统计
@@ -476,8 +496,8 @@ Hanley-McNeil SE）。**不再把各队列原始表达值拼成一条合并 ROC 
 
 ### D. 已知异常数据集
 
-- CTRDB：GSE9782 含负值、GSE5122 非标准微阵列格式、GSE59515 有常数坏列。
-  **均不在可用列表内**。
+- CTRDB：`GSE9782` 的 MAS5 负值在转换时被夹到 0（有损，见 §3.4）；`GSE5122` 是非标准微阵列格式；
+  `GSE59515` 是常数坏表，**不可用**（清单 `usable=FALSE`，R 包拒读）。前两者可用。
 - GSE280749 个体 24 原文为 UTUC，全研究按膀胱癌统一报告。
 - droma.sqlite 多组学尺度：CCLE_meth beta 值、**z-score 域表统一带 `_zscore` 后缀**——
   `LICOB_mRNA_zscore`、`HKUPDO_mRNA_zscore`、`LICOB_meth_zscore`（标准化值，非原始 beta）、

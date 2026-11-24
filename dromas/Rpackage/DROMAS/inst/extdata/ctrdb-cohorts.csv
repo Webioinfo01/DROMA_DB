@@ -1,47 +1,47 @@
-cohort,table_name,platform,value_scale,log2_rule,usable,note
-E-MEXP-433,E_MEXP_433,Microarray,log2,identity,TRUE,2 CTR batches collapsed into one accession; 26 of 45 labelled samples imported
-E-MTAB-8208,E_MTAB_8208,RNAseq,counts,log2p1,TRUE,2 CTR batches collapsed into one accession; 20 of 39 labelled samples imported
-GSE101491,GSE101491,Microarray,log2,identity,TRUE,
-GSE10255,GSE10255,Microarray,log2,identity,TRUE,
-GSE122246,GSE122246,RNAseq,counts,log2p1,TRUE,
-GSE131978,GSE131978,Microarray,log2,identity,TRUE,
-GSE14671,GSE14671,Microarray,log2,identity,TRUE,
-GSE149723,GSE149723,RNAseq,counts,log2p1,TRUE,
-GSE150576,GSE150576,Microarray,log2,identity,TRUE,
-GSE153348,GSE153348,RNAseq,counts,log2p1,TRUE,2 CTR batches collapsed into one accession; 15 of 40 labelled samples imported
-GSE15622,GSE15622,Microarray,log2,identity,TRUE,2 CTR batches collapsed into one accession; 20 of 34 labelled samples imported
-GSE160568,GSE160568,RNAseq,counts,log2p1,TRUE,
-GSE163882,GSE163882,RNAseq,counts,log2p1,TRUE,
-GSE16446,GSE16446,Microarray,log2,identity,TRUE,
-GSE172022,GSE172022,RNAseq,counts,log2p1,TRUE,
-GSE181507,GSE181507,Microarray,log2,identity,TRUE,
-GSE186332,GSE186332,RNAseq,counts,log2p1,TRUE,
-GSE18864,GSE18864,Microarray,log2,identity,TRUE,
-GSE19293,GSE19293,Microarray,log2,identity,TRUE,
-GSE194040,GSE194040,Microarray,log2,identity,TRUE,
-GSE196434,GSE196434,RNAseq,counts,log2p1,TRUE,
-GSE19860,GSE19860,Microarray,log2,identity,TRUE,
-GSE19862,GSE19862,Microarray,log2,identity,TRUE,
-GSE20181,GSE20181,Microarray,log2,identity,TRUE,
-GSE23554,GSE23554,Microarray,log2,identity,TRUE,
-GSE2535,GSE2535,Microarray,log2,identity,TRUE,2 CTR batches collapsed into one accession; 12 of 28 labelled samples imported
-GSE34599,GSE34599,Microarray,log2,identity,TRUE,
-GSE48905,GSE48905,Microarray,log2,identity,TRUE,
-GSE50509,GSE50509,Microarray,log2,identity,TRUE,2 CTR batches collapsed into one accession; 10 of 27 labelled samples imported
-GSE5122,GSE5122,Microarray,linear,log2p1,TRUE,
-GSE51373,GSE51373,Microarray,log2,identity,TRUE,
-GSE58375,GSE58375,RNAseq,counts,log2p1,TRUE,
-GSE5851,GSE5851,Microarray,log2,identity,TRUE,
-GSE59515,GSE59515,Microarray,constant,identity,FALSE,"degenerate table: every value lies in [4.0104, 4.0461], no usable signal"
-GSE61162,GSE61162,RNAseq,counts,log2p1,TRUE,
-GSE65021,GSE65021,Microarray,log2,identity,TRUE,
-GSE73578,GSE73578,Microarray,log2,identity,TRUE,
-GSE82172,GSE82172,Microarray,log2,identity,TRUE,
-GSE84334,GSE84334,Microarray,log2,identity,TRUE,2 CTR batches collapsed into one accession; 20 of 38 labelled samples imported
-GSE8970,GSE8970,Microarray,log2,identity,TRUE,
-GSE93984,GSE93984,Microarray,log2,identity,TRUE,3 CTR batches collapsed into one accession; 28 of 60 labelled samples imported
-GSE9782,GSE9782,Microarray,mas5,log2clamp1,TRUE,2 CTR batches collapsed into one accession; 338 of 478 labelled samples imported
-TCGA_CESC,TCGA_CESC,RNAseq,counts,log2p1,TRUE,
-TCGA_LGG,TCGA_LGG,RNAseq,counts,log2p1,TRUE,3 CTR batches collapsed into one accession; 55 of 117 labelled samples imported
-TCGA_PAAD,TCGA_PAAD,RNAseq,counts,log2p1,TRUE,
-TCGA_PRAD,TCGA_PRAD,RNAseq,counts,log2p1,TRUE,
+cohort,table_name,platform,source_scale,applied_rule,log2_rule,usable,note
+E-MEXP-433,E_MEXP_433,Microarray,log2,identity,identity,TRUE,2 CTR batches collapsed into one accession; 26 of 45 labelled samples imported
+E-MTAB-8208,E_MTAB_8208,RNAseq,counts,log2p1,identity,TRUE,2 CTR batches collapsed into one accession; 20 of 39 labelled samples imported
+GSE101491,GSE101491,Microarray,log2,identity,identity,TRUE,
+GSE10255,GSE10255,Microarray,log2,identity,identity,TRUE,
+GSE122246,GSE122246,RNAseq,counts,log2p1,identity,TRUE,
+GSE131978,GSE131978,Microarray,log2,identity,identity,TRUE,
+GSE14671,GSE14671,Microarray,log2,identity,identity,TRUE,
+GSE149723,GSE149723,RNAseq,counts,log2p1,identity,TRUE,
+GSE150576,GSE150576,Microarray,log2,identity,identity,TRUE,
+GSE153348,GSE153348,RNAseq,counts,log2p1,identity,TRUE,2 CTR batches collapsed into one accession; 15 of 40 labelled samples imported
+GSE15622,GSE15622,Microarray,log2,identity,identity,TRUE,2 CTR batches collapsed into one accession; 20 of 34 labelled samples imported
+GSE160568,GSE160568,RNAseq,counts,log2p1,identity,TRUE,
+GSE163882,GSE163882,RNAseq,counts,log2p1,identity,TRUE,
+GSE16446,GSE16446,Microarray,log2,identity,identity,TRUE,
+GSE172022,GSE172022,RNAseq,counts,log2p1,identity,TRUE,
+GSE181507,GSE181507,Microarray,log2,identity,identity,TRUE,
+GSE186332,GSE186332,RNAseq,counts,log2p1,identity,TRUE,
+GSE18864,GSE18864,Microarray,log2,identity,identity,TRUE,
+GSE19293,GSE19293,Microarray,log2,identity,identity,TRUE,
+GSE194040,GSE194040,Microarray,log2,identity,identity,TRUE,
+GSE196434,GSE196434,RNAseq,counts,log2p1,identity,TRUE,
+GSE19860,GSE19860,Microarray,log2,identity,identity,TRUE,
+GSE19862,GSE19862,Microarray,log2,identity,identity,TRUE,
+GSE20181,GSE20181,Microarray,log2,identity,identity,TRUE,
+GSE23554,GSE23554,Microarray,log2,identity,identity,TRUE,
+GSE2535,GSE2535,Microarray,log2,identity,identity,TRUE,2 CTR batches collapsed into one accession; 12 of 28 labelled samples imported
+GSE34599,GSE34599,Microarray,log2,identity,identity,TRUE,
+GSE48905,GSE48905,Microarray,log2,identity,identity,TRUE,
+GSE50509,GSE50509,Microarray,log2,identity,identity,TRUE,2 CTR batches collapsed into one accession; 10 of 27 labelled samples imported
+GSE5122,GSE5122,Microarray,linear,log2p1,identity,TRUE,
+GSE51373,GSE51373,Microarray,log2,identity,identity,TRUE,
+GSE58375,GSE58375,RNAseq,counts,log2p1,identity,TRUE,
+GSE5851,GSE5851,Microarray,log2,identity,identity,TRUE,
+GSE59515,GSE59515,Microarray,constant,identity,identity,FALSE,"degenerate table: every value lies in [4.0104, 4.0461], no usable signal"
+GSE61162,GSE61162,RNAseq,counts,log2p1,identity,TRUE,
+GSE65021,GSE65021,Microarray,log2,identity,identity,TRUE,
+GSE73578,GSE73578,Microarray,log2,identity,identity,TRUE,
+GSE82172,GSE82172,Microarray,log2,identity,identity,TRUE,
+GSE84334,GSE84334,Microarray,log2,identity,identity,TRUE,2 CTR batches collapsed into one accession; 20 of 38 labelled samples imported
+GSE8970,GSE8970,Microarray,log2,identity,identity,TRUE,
+GSE93984,GSE93984,Microarray,log2,identity,identity,TRUE,3 CTR batches collapsed into one accession; 28 of 60 labelled samples imported
+GSE9782,GSE9782,Microarray,mas5,log2clamp1,identity,TRUE,"2 CTR batches collapsed into one accession; 338 of 478 labelled samples imported; MAS5 values below 1 were clamped to 0 when the file was built (15,583 cells), so the negatives survive only in the backup ctrdb_raw.sqlite"
+TCGA_CESC,TCGA_CESC,RNAseq,counts,log2p1,identity,TRUE,
+TCGA_LGG,TCGA_LGG,RNAseq,counts,log2p1,identity,TRUE,3 CTR batches collapsed into one accession; 55 of 117 labelled samples imported
+TCGA_PAAD,TCGA_PAAD,RNAseq,counts,log2p1,identity,TRUE,
+TCGA_PRAD,TCGA_PRAD,RNAseq,counts,log2p1,identity,TRUE,

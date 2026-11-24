@@ -54,24 +54,38 @@ dromas_clinical_samples <- function(con, drug, tumor_type = "all",
 
 #' CTRDB cohort manifest
 #'
-#' One row per expression table in `ctrdb.sqlite`: the platform, the scale its
-#' values are stored on, and the rule that brings them to log2.
+#' One row per expression table in `ctrdb.sqlite`: the platform, the scale
+#' the source used, the rule that was applied to bring it to log2, and the
+#' rule the loader applies now.
 #'
 #' The manifest ships with the package (`inst/extdata/ctrdb-cohorts.csv`)
-#' instead of living in the database: it records a decision about the data,
-#' taken after inspecting every table's value range, and it should be
-#' reviewable in a diff when a cohort is added. `log2_rule` is one of
+#' instead of living only in the database: it records a decision about the
+#' data, taken after inspecting every table's value range, and it should be
+#' reviewable in a diff when a cohort is added.
 #'
-#' - `identity`: already log2, leave alone;
-#' - `log2p1`: `log2(x + 1)`, for raw counts and linear intensities;
-#' - `log2clamp1`: `log2(pmax(x, 1))`, for MAS5 signal that carries negatives.
+#' The file is log2 by construction (`Input/scripts/ctrdb_log2.py`), so
+#' `log2_rule` is `identity` for every cohort and the read-time transform in
+#' [dromas_load_patient_expression()] is a no-op. The other two columns are
+#' provenance for what was done to the source, and cannot be recovered from
+#' the values:
+#'
+#' - `source_scale`: what the source used (`counts`, `linear`, `mas5`,
+#'   `log2`, `constant`);
+#' - `applied_rule`: the rule that was applied to it -- `identity` for the
+#'   28 tables that were already log2, `log2p1` (`log2(x + 1)`) for raw
+#'   counts and linear intensities, `log2clamp1` (`log2(pmax(x, 1))`) for
+#'   MAS5 signal that carries negatives.
+#'
+#' `log2clamp1` is the one lossy rule: every value below 1 collapses to 0
+#' (GSE9782: 15,583 cells). The unclamped values survive only in the
+#' backup `Input/others/backup/ctrdb_raw.sqlite`.
 #'
 #' @param ctrdb Optional connection to `ctrdb.sqlite`. When supplied the
 #'   manifest is annotated with `present` (the table exists) and
 #'   `n_expression` (its number of sample columns).
 #' @return A data.frame with `cohort`, `table_name`, `platform`,
-#'   `value_scale`, `log2_rule`, `usable` and `note`, plus `present` and
-#'   `n_expression` when `ctrdb` is given.
+#'   `source_scale`, `applied_rule`, `log2_rule`, `usable` and `note`, plus
+#'   `present` and `n_expression` when `ctrdb` is given.
 #' @export
 dromas_ctrdb_cohorts <- function(ctrdb = NULL) {
   path <- system.file("extdata", "ctrdb-cohorts.csv", package = "DROMAS")
@@ -133,17 +147,20 @@ dromas_ctrdb_cohorts <- function(ctrdb = NULL) {
 #' Load one feature for one CTRDB cohort, on the log2 scale
 #'
 #' Reads the rows for `features` and returns a feature-by-sample matrix. The
-#' values are brought to log2 with the cohort's `log2_rule` from
-#' [dromas_ctrdb_cohorts()], which is what makes the 46 cohorts comparable:
-#' 15 of them store raw counts, two store linear intensities and the rest are
-#' already log2. The rule is fixed per cohort; it does not depend on the
-#' feature being read.
+#' file is log2 by construction, so the values are already comparable across
+#' the 46 cohorts and this is a plain read. `log_transform` applies the
+#' cohort's `log2_rule` from [dromas_ctrdb_cohorts()], which is `identity`
+#' for every cohort today; it is kept so the call that produced every
+#' reported number before the file was converted still reads the same, and so
+#' a rebuilt file that is not yet converted cannot be read untransformed by
+#' mistake.
 #'
 #' @param ctrdb A read-only connection to `ctrdb.sqlite`.
 #' @param patient_id Cohort id (uses the table name with `-` replaced by `_`).
 #' @param features Feature ids to read; `NULL` reads every row.
-#' @param log_transform Apply the cohort's log2 rule (the default). `FALSE`
-#'   returns the stored values, which are not comparable across cohorts.
+#' @param log_transform Apply the cohort's `log2_rule` (the default). `FALSE`
+#'   returns the stored values whatever they are, which is only meaningful
+#'   when you already know the file's scale.
 #' @return Numeric matrix (features x samples).
 #' @export
 dromas_load_patient_expression <- function(ctrdb, patient_id, features,

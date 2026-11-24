@@ -18,17 +18,20 @@ dromas_load_patient_expression(
 
 \item{features}{Feature ids to read; \code{NULL} reads every row.}
 
-\item{log_transform}{Apply the cohort's log2 rule (the default). \code{FALSE}
-returns the stored values, which are not comparable across cohorts.}
+\item{log_transform}{Apply the cohort's \code{log2_rule} (the default). \code{FALSE}
+returns the stored values whatever they are, which is only meaningful
+when you already know the file's scale.}
 }
 \value{
 Numeric matrix (features x samples).
 }
 \description{
 Reads the rows for \code{features} and returns a feature-by-sample matrix. The
-values are brought to log2 with the cohort's \code{log2_rule} from
-\code{\link[=dromas_ctrdb_cohorts]{dromas_ctrdb_cohorts()}}, which is what makes the 46 cohorts comparable:
-15 of them store raw counts, two store linear intensities and the rest are
-already log2. The rule is fixed per cohort; it does not depend on the
-feature being read.
+file is log2 by construction, so the values are already comparable across
+the 46 cohorts and this is a plain read. \code{log_transform} applies the
+cohort's \code{log2_rule} from \code{\link[=dromas_ctrdb_cohorts]{dromas_ctrdb_cohorts()}}, which is \code{identity}
+for every cohort today; it is kept so the call that produced every
+reported number before the file was converted still reads the same, and so
+a rebuilt file that is not yet converted cannot be read untransformed by
+mistake.
 }

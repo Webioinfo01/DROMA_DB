@@ -130,7 +130,11 @@ test_that("the CTRDB manifest covers every expression table", {
   on.exit(dromas_disconnect(ctrdb), add = TRUE)
 
   manifest <- dromas_ctrdb_cohorts(ctrdb)
-  expect_setequal(manifest$table_name, DBI::dbListTables(ctrdb))
+  # The file also carries its own provenance (ctrdb_meta, ctrdb_cohorts,
+  # written by Input/scripts/ctrdb_log2.py); those are not cohorts.
+  expression_tables <- setdiff(DBI::dbListTables(ctrdb),
+                               c("ctrdb_meta", "ctrdb_cohorts"))
+  expect_setequal(manifest$table_name, expression_tables)
   expect_true(all(manifest$present))
   expect_true(all(manifest$n_expression > 0L))
   # an unusable cohort has to say why
@@ -157,7 +161,7 @@ test_that("every usable cohort comes back on the log2 scale", {
   }
 })
 
-test_that("the log2 rule is fixed per cohort, not guessed per feature", {
+test_that("the manifest rule is fixed per cohort, not guessed per feature", {
   skip_if_no_ctrdb()
   ctrdb <- dromas_connect(dromas_ctrdb_db())
   on.exit(dromas_disconnect(ctrdb), add = TRUE)
@@ -169,10 +173,11 @@ test_that("the log2 rule is fixed per cohort, not guessed per feature", {
   expect_lt(max(low), 4)  # log2(10 + 1) = 3.46
   expect_gt(max(low), 0)
 
-  # the escape hatch still returns the stored values
+  # The rule is a no-op on the log2 file: the stored values are returned
+  # as they are, by both paths.
   raw <- dromas_load_patient_expression(ctrdb, "GSE163882", "A1CF",
                                         log_transform = FALSE)
-  expect_identical(max(raw), 10)
+  expect_identical(max(raw), unname(max(low)))
 })
 
 test_that("a degenerated cohort is refused instead of returning noise", {
@@ -182,6 +187,55 @@ test_that("a degenerated cohort is refused instead of returning noise", {
 
   expect_error(dromas_load_patient_expression(ctrdb, "GSE59515", "ESR1"),
                "holds no usable signal")
+})
+
+test_that("ctrdb.sqlite stores every usable cohort on the log2 scale", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  # The file is log2 by construction (Input/scripts/ctrdb_log2.py). The
+  # read-time rule is therefore a no-op: the stored value is the analysed
+  # value, which is what lets the database answer "is this logged?" alone.
+  manifest <- dromas_ctrdb_cohorts(ctrdb)
+  expect_true(all(manifest$log2_rule[manifest$usable] == "identity"))
+  expect_true(all(manifest$stored_scale[manifest$usable] == "log2"))
+
+  # and the values themselves agree: nothing left on the count scale
+  for (i in which(manifest$usable)) {
+    stored <- dromas_load_patient_expression(ctrdb, manifest$cohort[[i]],
+                                             NULL, log_transform = FALSE)
+    expect_gte(min(stored, na.rm = TRUE), 0)
+    expect_lt(max(stored, na.rm = TRUE), 30)
+  }
+})
+
+test_that("the file records where each cohort came from", {
+  skip_if_no_ctrdb()
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit(dromas_disconnect(ctrdb), add = TRUE)
+
+  # The scale a cohort was stored on before conversion is provenance now:
+  # it cannot be recovered from the values, so the file carries it.
+  provenance <- DBI::dbReadTable(ctrdb, "ctrdb_cohorts")
+  manifest <- dromas_ctrdb_cohorts(ctrdb)
+  expect_setequal(provenance$table_name, manifest$table_name)
+  # the 17 converted cohorts: 15 counts + 1 linear + 1 MAS5
+  expect_identical(sum(provenance$converted), 17L)
+  converted <- provenance[provenance$converted == 1L, ]
+  tally <- table(converted$source_scale)
+  expect_identical(names(tally), c("counts", "linear", "mas5"))
+  expect_identical(unname(as.integer(tally)), c(15L, 1L, 1L))
+  # log2p1 and log2clamp1 are the two rules that were applied
+  expect_setequal(provenance$log2_rule[provenance$converted == 1L],
+                  c("log2p1", "log2clamp1"))
+  # the manifest repeats the same facts, so the two cannot drift apart
+  m <- manifest[match(provenance$table_name, manifest$table_name), ]
+  expect_identical(m$source_scale, provenance$source_scale)
+  expect_identical(m$applied_rule, provenance$log2_rule)
+
+  meta <- DBI::dbReadTable(ctrdb, "ctrdb_meta")
+  expect_identical(meta$value[meta$key == "expression_scale"], "log2")
 })
 
 test_that("dromas_ctrdb_matrix() mirrors dromas_load_matrix()", {

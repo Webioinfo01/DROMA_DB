@@ -13,21 +13,35 @@ manifest is annotated with \code{present} (the table exists) and
 }
 \value{
 A data.frame with \code{cohort}, \code{table_name}, \code{platform},
-\code{value_scale}, \code{log2_rule}, \code{usable} and \code{note}, plus \code{present} and
-\code{n_expression} when \code{ctrdb} is given.
+\code{source_scale}, \code{applied_rule}, \code{log2_rule}, \code{usable} and \code{note}, plus
+\code{present} and \code{n_expression} when \code{ctrdb} is given.
 }
 \description{
-One row per expression table in \code{ctrdb.sqlite}: the platform, the scale its
-values are stored on, and the rule that brings them to log2.
+One row per expression table in \code{ctrdb.sqlite}: the platform, the scale
+the source used, the rule that was applied to bring it to log2, and the
+rule the loader applies now.
 }
 \details{
 The manifest ships with the package (\code{inst/extdata/ctrdb-cohorts.csv})
-instead of living in the database: it records a decision about the data,
-taken after inspecting every table's value range, and it should be
-reviewable in a diff when a cohort is added. \code{log2_rule} is one of
+instead of living only in the database: it records a decision about the
+data, taken after inspecting every table's value range, and it should be
+reviewable in a diff when a cohort is added.
+
+The file is log2 by construction (\code{Input/scripts/ctrdb_log2.py}), so
+\code{log2_rule} is \code{identity} for every cohort and the read-time transform in
+\code{\link[=dromas_load_patient_expression]{dromas_load_patient_expression()}} is a no-op. The other two columns are
+provenance for what was done to the source, and cannot be recovered from
+the values:
 \itemize{
-\item \code{identity}: already log2, leave alone;
-\item \code{log2p1}: \code{log2(x + 1)}, for raw counts and linear intensities;
-\item \code{log2clamp1}: \code{log2(pmax(x, 1))}, for MAS5 signal that carries negatives.
+\item \code{source_scale}: what the source used (\code{counts}, \code{linear}, \code{mas5},
+\code{log2}, \code{constant});
+\item \code{applied_rule}: the rule that was applied to it -- \code{identity} for the
+28 tables that were already log2, \code{log2p1} (\code{log2(x + 1)}) for raw
+counts and linear intensities, \code{log2clamp1} (\code{log2(pmax(x, 1))}) for
+MAS5 signal that carries negatives.
 }
+
+\code{log2clamp1} is the one lossy rule: every value below 1 collapses to 0
+(GSE9782: 15,583 cells). The unclamped values survive only in the
+backup \code{Input/others/backup/ctrdb_raw.sqlite}.
 }
