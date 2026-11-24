@@ -46,6 +46,7 @@ so nothing is web-only or MCP-only:
 | Capability | Web (interactive) | R (programmers) | HTTP | MCP (AI clients) |
 |---|---|---|---|---|
 | Inventory: projects, metrics, feature types | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
+| Stored scale of every omics table (log2(TPM+1) / z-score / 0-1 fraction / log2 ratio / microarray), CTRDB cohort tally included | Dataset inventory "Omics data" column, written as `mRNA expression (z-score)` | `dromas_feature_scale("LICOB_mRNA_zscore")` | `feature_scales` in `GET /api/projects` | `feature_scales` in `list_projects` |
 | Gene-set collections (built-in MSigDB, pasted genes, uploaded or pasted GMT) | Gene set picker + Add dialog (Paste genes / Upload GMT / Paste GMT) + Manage | `dromas_geneset_collections()` / `dromas_geneset_create()` | `GET/POST/DELETE /api/genesets` | `list_gene_sets`, `gene_set_genes`, `save_gene_set` |
 | Pathway scores as a feature type (GSVA) | Feature type "Pathway score (GSVA)" + collection select | `dromas_gsva_scores()` | `feature_type="pathway"` on pair/cross/batch endpoints | `gene_set_collection` on the analysis tools |
 | Enrichment: ORA + pre-ranked GSEA on screen results | "What do these hits tell us?" block in Batch results | `dromas_enrich()` + `plotEnrichGsea()` / `plotEnrichOra()` | `POST /api/enrich` | `enrich` |
@@ -62,7 +63,7 @@ so nothing is web-only or MCP-only:
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
 | Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
-| Sample / drug annotation lookup | Browse Data tab | `dromas_api_annotations()` | `GET /api/annotations` | `search_annotations` |
+| Sample / drug annotation lookup (CTRDB rows included: search the cohort, the drug or the response) | Browse Data tab, Datasets / Samples / Drugs views | `dromas_api_annotations()` | `GET /api/annotations` | `search_annotations` |
 | Figure / table downloads (PNG, SVG, PDF + the data behind the figure) | every figure and result table has a download bar | `dromas_to_base64()`, `dromas_plot_data()` | `format=` on plot endpoints, `plot_data` in the response | figures already arrive as images; no file download |
 
 Conventions shared by all three: drug metrics are `auc` (default) and

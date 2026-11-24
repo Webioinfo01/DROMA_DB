@@ -341,8 +341,13 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
     clauses <- c(clauses, "TumorType = ?")
     params <- c(params, list(as.character(tumor_type)[[1]]))
   }
+  # CTRDB rows carry their facts in the clinical columns: PatientID is the
+  # cohort (not a patient), CliUsedDrug the treatment, Response the label.
+  # The generic columns (Cellosaurus ID, subtype) are empty for them. The
+  # search is a case-insensitive substring match over every text column.
   text_cols <- if (identical(kind, "samples")) {
-    c("SampleID", "HarmonizedIdentifier", "TumorType", "MolecularSubtype")
+    c("SampleID", "HarmonizedIdentifier", "TumorType", "MolecularSubtype",
+      "PatientID", "CliUsedDrug", "Response")
   } else {
     c("DrugName", "MOA", "Targets")
   }

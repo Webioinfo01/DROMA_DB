@@ -308,8 +308,13 @@ def list_projects() -> list[TextContent]:
     """List every DROMAS project with its dataset type and available drug metrics.
 
     Returns project name, dataset type (CellLine/PDO/PDC/PDX/Clinical/...),
-    sample and drug counts, available metrics ('auc', 'log10_ic50') and omics
-    feature types.
+    sample and drug counts, available metrics ('auc', 'log10_ic50'), omics
+    feature types and `feature_scales`: the scale each omics table is stored
+    on ('log2(TPM+1)', 'z-score', 'log2 ratio', '0-1 fraction',
+    'log2 microarray', 'categorical'). A z-score table is irreversible and
+    must not be pooled with a log2(TPM+1) one. For CTRDB, `ctrdb_scales`
+    tallies its 46 cohorts by the scale they came from and names the ones
+    not used.
     """
     data = _get("/api/projects")
     compact = [
@@ -321,6 +326,9 @@ def list_projects() -> list[TextContent]:
             "analyzable": item["analyzable"],
             "metrics": item["metrics"],
             "feature_types": item["feature_types"],
+            "feature_scales": item.get("feature_scales") or {},
+            **({"ctrdb_scales": item["ctrdb_scales"]}
+               if item.get("ctrdb_scales") else {}),
         }
         for item in data["projects"]
     ]

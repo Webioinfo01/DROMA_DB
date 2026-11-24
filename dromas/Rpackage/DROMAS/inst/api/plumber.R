@@ -156,7 +156,7 @@ pr <- plumber::pr_get(pr, "/api/health", function(res) {
 })
 
 pr <- plumber::pr_get(pr, "/api/projects", function(res) {
-  .handle(res, dromas_api_projects(con))
+  .handle(res, dromas_api_projects(con, ctrdb = ctrdb))
 })
 
 pr <- plumber::pr_get(pr, "/api/drugs",

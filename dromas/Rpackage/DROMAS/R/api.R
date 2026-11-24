@@ -57,14 +57,21 @@
 #' Project, metric and feature-type inventory for the web UI
 #'
 #' @param con A read-only DROMAS connection.
-#' @return A list with `projects`, each carrying its available metrics and
-#'   omics feature types.
+#' @param ctrdb Optional read-only connection to `ctrdb.sqlite`. When given,
+#'   the CTRDB row carries `feature_scales` (one entry, the scale every usable
+#'   cohort is stored on) and `ctrdb_scales`, a tally of the cohorts by the
+#'   scale they came from, the unusable ones by name. Without it the CTRDB
+#'   row has no omics, because its tables live in the other database.
+#' @return A list with `projects`, each carrying its available metrics, its
+#'   omics feature types and the scale each is stored on.
 #' @export
-dromas_api_projects <- function(con) {
+dromas_api_projects <- function(con, ctrdb = NULL) {
   projects <- dromas_project_info(con)
   tables <- .dromas_table_names(con)
+  ctrdb_scales <- if (!is.null(ctrdb)) .dromas_ctrdb_scale_tally(ctrdb) else NULL
   rows <- lapply(seq_len(nrow(projects)), function(i) {
     p <- projects$project_name[[i]]
+    is_ctrdb <- identical(p, "CTRDB")
     metrics <- tryCatch(dromas_available_metrics(con, p),
                         error = function(e) character(0))
     # models that actually carry a response measurement = sample columns of
@@ -87,6 +94,28 @@ dromas_api_projects <- function(con) {
       }
       n_response <- length(seen)
     }
+    # The scale of every feature type this project stores, read off the
+    # physical table names (the `_zscore` suffix is the signal), so the
+    # browse table can show it next to the type the way Table 1 does.
+    # CTRDB has no table in this database; its cohorts are summarised from
+    # the other database instead.
+    screenable <- if (is_ctrdb) character(0) else
+      .dromas_screenable_feature_types(con, p)
+    sparse <- if (is_ctrdb) character(0) else
+      .dromas_long_table_feature_types(con, p)
+    feature_scales <- local({
+      if (is_ctrdb) {
+        if (is.null(ctrdb_scales)) return(setNames(list(), character(0)))
+        return(list(mRNA = ctrdb_scales$stored))
+      }
+      types <- c(screenable, sparse)
+      tables <- vapply(types, function(t) {
+        .dromas_feature_type_tables(con, p, t)[[1]]
+      }, character(1))
+      scales <- vapply(tables, function(x) dromas_feature_scale(x)$scale,
+                       character(1), USE.NAMES = FALSE)
+      stats::setNames(as.list(scales), types)
+    })
     list(
       project_name = p,
       dataset_type = projects$dataset_type[[i]],
@@ -96,11 +125,50 @@ dromas_api_projects <- function(con) {
       n_response_samples = n_response,
       analyzable = length(metrics) > 0L,
       metrics = as.list(metrics),
-      feature_types = as.list(.dromas_screenable_feature_types(con, p)),
-      sparse_feature_types = as.list(.dromas_long_table_feature_types(con, p))
+      feature_types = as.list(screenable),
+      sparse_feature_types = as.list(sparse),
+      feature_scales = feature_scales,
+      ctrdb_scales = if (is_ctrdb) ctrdb_scales else NULL
     )
   })
   list(status = "ok", n = length(rows), projects = rows)
+}
+
+#' Tally the CTRDB cohorts by the scale they are stored on and came from
+#' @inheritParams dromas_api_projects
+#' @return A list with `stored` (one scale for every usable cohort), `source`
+#'   (cohort counts by source scale), `unusable` (table names) and `note`, or
+#'   `NULL` when the manifest does not cover the database.
+#' @noRd
+.dromas_ctrdb_scale_tally <- function(ctrdb) {
+  manifest <- tryCatch(dromas_ctrdb_cohorts(ctrdb), error = function(e) NULL)
+  if (is.null(manifest) || !all(manifest$present)) return(NULL)
+  usable <- manifest[manifest$usable, ]
+  stored <- unique(usable$log2_rule)
+  if (length(stored) != 1L || !identical(stored, "identity")) {
+    # the file is not the converted one: say what it is rather than "log2"
+    return(list(
+      stored = paste0("mixed (", paste(sort(unique(usable$log2_rule)),
+                                        collapse = ", "), ")"),
+      source = as.list(table(manifest$source_scale)),
+      unusable = as.list(manifest$table_name[!manifest$usable]),
+      note = "cohort tables are not on one scale; run Input/scripts/ctrdb_log2.py"
+    ))
+  }
+  bad <- manifest[!manifest$usable, ]
+  list(
+    stored = "log2",
+    # usable cohorts only, so the tally adds up to the cohorts that are
+    # analysed; the unusable one is named separately below
+    source = as.list(table(usable$source_scale)),
+    unusable = as.list(bad$table_name),
+    note = if (nrow(bad)) {
+      # only what the other fields do not say: the file being log2 is
+      # `stored`, and the names are `unusable`
+      paste0(bad$table_name, " is stored as is but not used: ",
+             paste0(bad$source_scale, collapse = ", "), ", no usable signal.")
+    } else ""
+  )
 }
 
 #' Database-wide coverage counts

@@ -4,14 +4,20 @@
 \alias{dromas_api_projects}
 \title{Project, metric and feature-type inventory for the web UI}
 \usage{
-dromas_api_projects(con)
+dromas_api_projects(con, ctrdb = NULL)
 }
 \arguments{
 \item{con}{A read-only DROMAS connection.}
+
+\item{ctrdb}{Optional read-only connection to \code{ctrdb.sqlite}. When given,
+the CTRDB row carries \code{feature_scales} (one entry, the scale every usable
+cohort is stored on) and \code{ctrdb_scales}, a tally of the cohorts by the
+scale they came from, the unusable ones by name. Without it the CTRDB
+row has no omics, because its tables live in the other database.}
 }
 \value{
-A list with \code{projects}, each carrying its available metrics and
-omics feature types.
+A list with \code{projects}, each carrying its available metrics, its
+omics feature types and the scale each is stored on.
 }
 \description{
 Project, metric and feature-type inventory for the web UI

@@ -202,6 +202,31 @@ test_that("drug feature rejects an unknown drug or metric", {
                "Unsupported metric")
 })
 
+test_that("annotation search reaches the clinical columns of CTRDB samples", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  # A CTRDB sample's useful facts are its cohort, its drug and its response;
+  # none of them is a Cellosaurus ID or a subtype, so the generic search
+  # columns would never match one.
+  by_cohort <- dromas_api_annotations(con, "samples", project = "CTRDB",
+                                      query = "GSE5122", limit = 5)
+  expect_gt(by_cohort$total, 0L)
+  expect_true(all(vapply(by_cohort$rows, function(r) r$PatientID, character(1))
+                  == "GSE5122"))
+
+  by_drug <- dromas_api_annotations(con, "samples", project = "CTRDB",
+                                    query = "Tipifarnib", limit = 5)
+  expect_gt(by_drug$total, 0L)
+  expect_true(all(vapply(by_drug$rows, function(r) r$CliUsedDrug, character(1))
+                  == "Tipifarnib"))
+
+  # the search stays case-insensitive across every column
+  expect_gt(dromas_api_annotations(con, "samples", project = "CTRDB",
+                                   query = "tipifarnib", limit = 1)$total, 0L)
+})
+
 test_that("annotation tables can be searched and paged", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

@@ -255,6 +255,122 @@ dromas_metric_info <- function(metric) {
   metrics[[metric]]
 }
 
+#' Scale an omics feature type is stored on
+#'
+#' The counterpart of [dromas_metric_info()] for omics: what the numbers in a
+#' `<project>_<feature_type>` table mean. Two tables can carry the same
+#' feature type and a different scale (`CCLE_meth` is a 0-1 fraction,
+#' `LICOB_meth_zscore` a z-score), so the scale is a property of the physical
+#' table and the table name is the key. Resolve the name first with
+#' [dromas_matrix_table()] or the internal `.dromas_feature_type_tables()`.
+#'
+#' The answer is looked up from the name, not read from the data: it is a
+#' decision about what a table means, recorded once here after inspecting the
+#' values, the same way the CTRDB manifest is. `reversible` says whether the
+#' stored scale can be undone -- a log can, a z-score cannot, so z-score
+#' tables must not be pooled with log2(TPM+1) matrices.
+#'
+#' @param table A physical table name, e.g. `"CCLE_mRNA"` or
+#'   `"LICOB_meth_zscore"`.
+#' @return A list with `table`, `project`, `feature_type`, `scale`,
+#'   `reversible` and `note`.
+#' @examples
+#' dromas_feature_scale("CCLE_mRNA")$scale          # "log2(TPM+1)"
+#' dromas_feature_scale("LICOB_meth_zscore")$scale  # "z-score"
+#' @export
+dromas_feature_scale <- function(table) {
+  parts <- .dromas_split_scale_table(table)
+  rule <- .dromas_feature_scales()[[parts$feature_type]]
+  list(
+    table = table,
+    project = parts$project,
+    feature_type = parts$feature_type,
+    scale = rule$scale(table),
+    reversible = rule$reversible(table),
+    note = rule$note(table)
+  )
+}
+
+#' Feature types and the rules that read their scale off the table name
+#' @noRd
+.dromas_feature_scales <- function() {
+  zscored <- function(table) grepl("_zscore$", table)
+  list(
+    mRNA = list(
+      scale = function(table) {
+        if (zscored(table)) return("z-score")
+        if (table %in% c("NCI60_mRNA", "Tavor_mRNA")) "log2 microarray"
+        else "log2(TPM+1)"
+      },
+      reversible = function(table) !zscored(table),
+      note = function(table) {
+        if (!zscored(table)) return("")
+        if (identical(table, "HKUPDO_mRNA_zscore")) {
+          paste0("95% of its values are exactly 0 and the whole table holds only ",
+                 "7,046 distinct values: whatever produced it collapsed most ",
+                 "values to zero before scaling, so rank statistics here are ",
+                 "dominated by ties.")
+        } else {
+          "Irreversible: cannot be brought back to log2(TPM+1)."
+        }
+      }
+    ),
+    cnv = list(
+      scale = function(table) "log2 ratio",
+      reversible = function(table) TRUE,
+      note = function(table) if (identical(table, "Xeva_cnv")) {
+        "log2(CN/2) with a diploid baseline, the same scale as the other CNV tables."
+      } else ""
+    ),
+    meth = list(
+      scale = function(table) if (zscored(table)) "z-score" else "0-1 fraction",
+      reversible = function(table) FALSE,
+      note = function(table) if (zscored(table)) "" else
+        "Beta values; 0 and 1 are saturated, so the raw signal is not recoverable."
+    ),
+    proteinrppa = list(
+      scale = function(table) "z-score",
+      reversible = function(table) FALSE,
+      note = function(table) ""
+    ),
+    proteinms = list(
+      scale = function(table) "z-score",
+      reversible = function(table) FALSE,
+      note = function(table) ""
+    ),
+    mutation_gene = .dromas_categorical_scale(),
+    mutation_site = .dromas_categorical_scale(),
+    fusion = .dromas_categorical_scale()
+  )
+}
+
+#' The scale of an event list: one row per observed event, no numbers
+#' @noRd
+.dromas_categorical_scale <- function() {
+  list(
+    scale = function(table) "categorical",
+    reversible = function(table) TRUE,
+    note = function(table) ""
+  )
+}
+
+#' Split a physical table name into project and feature type
+#'
+#' Recognises the `_zscore` suffix; anything that is not a known feature type
+#' (a drug table, an annotation table) is refused rather than guessed.
+#' @noRd
+.dromas_split_scale_table <- function(table) {
+  base <- sub("_zscore$", "", table)
+  types <- names(.dromas_feature_scales())
+  hit <- types[vapply(types, function(t) endsWith(base, paste0("_", t)),
+                      logical(1))]
+  if (length(hit) != 1L) {
+    stop("Unknown feature type in table: ", table, call. = FALSE)
+  }
+  list(project = substr(base, 1L, nchar(base) - nchar(hit) - 1L),
+       feature_type = hit)
+}
+
 #' Metadata of the projects table
 #'
 #' @param con A read-only connection created by [dromas_connect()].

@@ -73,6 +73,15 @@ async def main() -> None:
         assert {"cmp_broad", "cmp_sanger", "cmp_pdo"} <= names
         cmp_row = next(p for p in projects["projects"] if p["project"] == "cmp_sanger")
         assert not cmp_row["analyzable"]
+        # the stored scale of each omics, so an AI client can tell a z-score
+        # table (LICOB) from a log2(TPM+1) one before pooling anything
+        licob = next(p for p in projects["projects"] if p["project"] == "LICOB")
+        assert licob["feature_scales"]["mRNA"] == "z-score"
+        ccle = next(p for p in projects["projects"] if p["project"] == "CCLE")
+        assert ccle["feature_scales"]["mRNA"] == "log2(TPM+1)"
+        ctrdb = next(p for p in projects["projects"] if p["project"] == "CTRDB")
+        assert ctrdb["feature_scales"] == {"mRNA": "log2"}
+        assert ctrdb["ctrdb_scales"]["unusable"] == ["GSE59515"]
 
         tumors = _json_block(await client.call_tool("list_tumor_types",
                                                     {"project": "CCLE"}))

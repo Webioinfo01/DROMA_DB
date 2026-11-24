@@ -924,6 +924,42 @@ function renderCoverage(coverage) {
 // keeping the table's "w/ response" column aligned with the Table 1
 // "# Models" vs "models with a measurement" distinction.
 
+// Table 1's "Collected Omics Data" column writes the scale in brackets after
+// each omics, e.g. "Methylation (0-1 fraction)", and the inventory says the
+// same thing so the two cannot disagree. A type is listed once with its
+// scale; "categorical" (event lists) is left out because it is not a number.
+function omicsWithScale(project, sparse = false) {
+  const types = sparse ? (project.sparse_feature_types || []) : (project.feature_types || []);
+  const scales = project.feature_scales || {};
+  return types
+    .filter(t => t !== "pathway")
+    .map(t => {
+      const scale = scales[t];
+      return scale && scale !== "categorical"
+        ? `${featureLabel(t)} (${scale})`
+        : featureLabel(t);
+    });
+}
+
+// The CTRDB row has no table in the main database, so its omics cell is
+// written from the cohort summary the API attaches to it. Returns "" for
+// every other project, so renderDatasets() can fall through to its own cell.
+function ctrdbCell(project) {
+  const tally = project.ctrdb_scales;
+  if (!tally) return "";
+  const sources = Object.entries(tally.source || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([scale, n]) => `${fmt(n)} ${scale}`);
+  const usable = Object.values(tally.source || {}).reduce((a, b) => a + b, 0);
+  let text = `mRNA expression (${tally.stored}; ${fmt(usable)} cohorts: ${sources.join(", ")})`;
+  const unusable = tally.unusable || [];
+  // `note` is a complete sentence from the API that names the cohort and
+  // says why it is not analysed; it is not rewritten here, where the reason
+  // could drift from the manifest.
+  if (unusable.length) text += `; ${tally.note || unusable.join(", ")}`;
+  return text;
+}
+
 let datasetsRowsFull = [];
 
 function renderDatasets() {
@@ -937,10 +973,13 @@ function renderDatasets() {
     // One compact column mirroring the coverage matrix's three states:
     // screenable matrices plain, sparse event tables marked. The CSV
     // export carries the same list, so the file stays complete.
-    omics: (p.feature_types || []).map(featureLabel).join(", ") || null,
+    // CTRDB has no omics table in the main database: its cohort tables
+    // live in ctrdb.sqlite, so both the cell and the CSV say what they are
+    // stored as and name the cohort that is kept but not used.
+    omics: ctrdbCell(p) || omicsWithScale(p).join(", ") || null,
     sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null,
-    omicsCell: [
-      (p.feature_types || []).map(featureLabel).join(", "),
+    omicsCell: ctrdbCell(p) || [
+      omicsWithScale(p).join(", "),
       (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ")
     ].filter(Boolean).join("; ") || null
   }));
@@ -1063,9 +1102,12 @@ function syncBatchProjects() {
 
 async function loadProjects() {
   const data = await api("/api/projects");
-  // CTRDB lives in its own database and is reachable only through Clinical
-  // validation; hiding it here keeps the inventory to the analysable datasets.
-  projects = (data.projects || []).filter(p => p.project_name !== "CTRDB");
+  // Every registered project is listed, CTRDB included: it is a dataset of
+  // the library (25 rows, the same count as Table 1), and its samples and
+  // drugs are browsable. It cannot be analysed like the others -- its
+  // expression tables live in ctrdb.sqlite -- which `analyzable: false`
+  // encodes, and every analysis picker filters on.
+  projects = data.projects || [];
   renderDatasets();
   syncModelOptions();
   syncDrugFeatureOptions();
@@ -3280,7 +3322,12 @@ function browseDrugFeature(initialQuery = "") {
 el("df-browse-drugs").addEventListener("click", () => browseDrugFeature());
 
 function dfModelOptions() {
-  const types = [...new Set(projects.map(p => p.dataset_type).filter(Boolean))].sort();
+  // Only datasets with a drug-response table can feed this panel. CTRDB is
+  // in the inventory (its samples and drugs are browsable) but carries no
+  // AUC / IC50 table, so "Clinical" must not be offered here as a filter
+  // that can only return nothing.
+  const types = [...new Set(projects.filter(p => p.analyzable)
+    .map(p => p.dataset_type).filter(Boolean))].sort();
   return ["all", ...types];
 }
 
@@ -3571,7 +3618,13 @@ const browseForm = {
       { key: "MolecularSubtype", label: "Subtype" },
       { key: "DataType", label: "Model type" },
       { key: "Gender", label: "Gender" },
-      { key: "Age", label: "Age" }
+      { key: "Age", label: "Age" },
+      // Clinical rows (CTRDB) have no Cellosaurus ID, subtype or age; what
+      // they carry instead is the cohort, the treatment and the response.
+      // They stay in the same column set so the table keeps its shape.
+      { key: "PatientID", label: "Cohort" },
+      { key: "CliUsedDrug", label: "Treatment" },
+      { key: "Response", label: "Response" }
     ],
     // The visible table stays lean; the CSV additionally carries the
     // primary/metastatic status that the annotation query already selects.
@@ -3584,7 +3637,10 @@ const browseForm = {
       { key: "DataType", label: "Model type" },
       { key: "Gender", label: "Gender" },
       { key: "Age", label: "Age" },
-      { key: "Primary_Metastasis", label: "Primary/Metastatic" }
+      { key: "Primary_Metastasis", label: "Primary/Metastatic" },
+      { key: "PatientID", label: "Cohort" },
+      { key: "CliUsedDrug", label: "Treatment" },
+      { key: "Response", label: "Response" }
     ],
     params: () => {
       const p = new URLSearchParams({ kind: "samples", limit: 20, offset: browseState.samples.offset });
