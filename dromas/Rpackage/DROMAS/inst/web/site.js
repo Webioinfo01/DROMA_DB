@@ -741,8 +741,9 @@ function renderDatasets() {
   details.open = true;
   const actions = document.createElement("div");
   actions.className = "table-actions";
-  actions.innerHTML = `<button class="button secondary" id="datasets-download" type="button">Download CSV</button>`;
-  actions.querySelector("button").addEventListener("click", downloadDatasets);
+  actions.innerHTML = `<span class="figure-status" role="status"></span>
+    <button class="button secondary" id="datasets-download" type="button">Download CSV</button>`;
+  actions.querySelector("button").addEventListener("click", () => downloadDatasets(actions));
   details.querySelector(".result-details-body").append(actions);
   el("browse-result").replaceChildren(details);
   setStatus("browse-status", "");
@@ -750,7 +751,7 @@ function renderDatasets() {
 
 // Full data travels with the page (omics lists included), so the CSV is
 // built locally — no extra request.
-function downloadDatasets() {
+function downloadDatasets(actions) {
   const columns = [
     { key: "project", label: "Dataset" },
     { key: "type", label: "Model type" },
@@ -767,7 +768,8 @@ function downloadDatasets() {
     lines.push(keys.map(k => `"${String(browseColumnValue(row, k)).replace(/"/g, '""')}"`).join(","));
   }
   downloadText("DROMAS_datasets.csv", lines.join("\n"));
-  setStatus("browse-status", `Downloaded ${fmt(datasetsRowsFull.length)} datasets.`);
+  const status = actions?.querySelector(".figure-status");
+  if (status) status.textContent = `Saved ${fmt(datasetsRowsFull.length)} rows.`;
 }
 
 // Batch screens can borrow an omics matrix from another project (GDSC1 uses
