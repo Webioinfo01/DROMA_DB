@@ -2407,9 +2407,7 @@ function refreshBatchAdvStatus() {
   if (total && !matched) {
     message = "The selected datasets share no screenable combination for the current metric and feature type.";
   } else if (total) {
-    message = matched === total
-      ? `${fmt(matched)} selected combinations can be screened.`
-      : `${fmt(matched)} of ${fmt(total)} selected combinations can be screened; the rest are reported as skipped.`;
+    message = "";
   }
   setStatus("batch-adv-status", message);
 }

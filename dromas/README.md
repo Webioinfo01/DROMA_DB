@@ -142,9 +142,7 @@ to skip.
 Advanced asks for the dataset sets first too: the metric and feature type
 decide which datasets can take part, the chips narrow that set, and the anchor
 is then searched inside the selection. Changing the metric or feature type
-keeps the selected datasets that survive instead of resetting the selection;
-the status line reports how many selected combinations can actually be
-screened.
+keeps the selected datasets that survive instead of resetting the selection.
 
 Single dataset asks for the two datasets first, then the anchor. The drug or
 feature search is scoped to those datasets, so every suggestion can actually be
