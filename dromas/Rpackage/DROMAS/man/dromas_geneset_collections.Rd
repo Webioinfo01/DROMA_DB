@@ -14,5 +14,8 @@ data.frame with \code{id}, \code{label}, \code{source}, \code{version}, \code{n_
 \code{n_genes}.
 }
 \description{
-List available gene-set collections
+One row per collection. When several MSigDB releases of the same collection
+sit side by side (say \code{h.all.v2025.1} and \code{h.all.v2026.1}), only the newest
+is listed, so every picker shows one HALLMARK row; older files stay
+resolvable by their full id.
 }

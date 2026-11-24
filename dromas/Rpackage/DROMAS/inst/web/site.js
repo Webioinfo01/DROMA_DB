@@ -411,15 +411,20 @@ async function syncCollectionOptions(registry = null) {
   renderCustomCollections(data);
 }
 
-function syncCollectionVisibility(prefix, isPathway) {
+async function syncCollectionVisibility(prefix, isPathway) {
   const wrap = el(`${prefix}-collection-wrap`);
   if (!wrap) return;
   wrap.hidden = !isPathway;
   const browse = el(`${prefix}-browse-features`);
   if (browse) browse.hidden = isPathway;
-  if (isPathway) {
-    syncCollectionOptions().catch(error =>
-      setStatus(`${prefix}-status`, `Could not load gene sets. ${error.message}`, true));
+  // A pathway picker searches gene sets, not genes. Say so in the field.
+  const feature = el(`${prefix}-feature`);
+  if (feature) feature.placeholder = isPathway ? "Search gene sets" : "Search features";
+  if (!isPathway) return;
+  try {
+    await syncCollectionOptions();
+  } catch (error) {
+    setStatus(`${prefix}-status`, `Could not load gene sets. ${error.message}`, true);
   }
 }
 
@@ -569,7 +574,7 @@ function enrichBlock(payload, data) {
     <div class="collection-row">
       <label for="enrich-collection">Gene set collection</label>
       <select id="enrich-collection"></select>
-      <button class="text-button" id="enrich-add" type="button">＋ Add gene sets</button>
+      <button class="button secondary collection-add" id="enrich-add" type="button">+ Add gene sets</button>
     </div>
     <div class="enrich-cards">
       <div class="enrich-card">
@@ -642,7 +647,7 @@ function enrichBlock(payload, data) {
 }
 
 // Fill the Pair form with a pathway score and jump there.
-function openPathwayInPair(collection, set, payload) {
+async function openPathwayInPair(collection, set, payload) {
   if (!pairsLoaded) return;
   // A batch result can be the first thing the pair form ever receives: fill
   // its selects, and mark the panel primed so the queued hash change does not
@@ -658,7 +663,10 @@ function openPathwayInPair(collection, set, payload) {
   syncPairFields();
   typeSelect.value = "pathway";
   syncPairFields(true);
-  syncCollectionVisibility("pair", true);
+  // Wait for the collection options: assigning a value to a <select> without
+  // a matching option is silently dropped, which would fall back to the
+  // default collection and lose the clicked pathway's set.
+  await syncCollectionVisibility("pair", true);
   el("pair-collection").value = collection;
   omicSelect.value = payload.omics_project;
   pairDrug.value = payload.drug;
@@ -1162,6 +1170,10 @@ projectSelect.addEventListener("change", () => syncPairFields());
 omicSelect.addEventListener("change", () => syncPairFields());
 metricSelect.addEventListener("change", () => syncPairFields());
 typeSelect.addEventListener("change", () => syncPairFields(true));
+el("pair-collection").addEventListener("change", () => {
+  closePairFeature();
+  checkPairSelection({ clearUnavailable: true });
+});
 tumorSelect.addEventListener("change", () => checkPairSelection());
 modelSelect.addEventListener("change", () => {
   omicSelect.value = "";
@@ -1372,6 +1384,14 @@ crossModel.addEventListener("change", syncCrossFields);
 crossType.addEventListener("change", () => {
   crossFeature.value = "";
   syncCrossFields();
+});
+el("cross-collection").addEventListener("change", () => {
+  // Collection names do not carry over: clear the anchor and re-scope both
+  // the coverage note and the run status to the newly chosen collection.
+  crossFeature.value = "";
+  closeCrossFeature();
+  refreshCrossAnchor();
+  refreshCrossSelection();
 });
 crossTumor.addEventListener("change", syncCrossFields);
 for (const input of [crossDrug, crossFeature]) {
@@ -2245,7 +2265,19 @@ el("batch-metric").addEventListener("change", () => {
   syncBatchFields();
   refreshBatchAnchor();
 });
-el("batch-ftype").addEventListener("change", refreshBatchAnchor);
+// Switching to pathway scores changes what the Feature field can hold: a
+// pathway set is not a gene. Start the anchor empty, reveal the collection
+// picker, and validate against that collection instead of carrying the old
+// value over. The Pair and Cross panels behave the same way.
+el("batch-ftype").addEventListener("change", async () => {
+  batchFeature.value = "";
+  await syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
+  refreshBatchAnchor();
+});
+el("batch-collection").addEventListener("change", () => {
+  batchFeature.value = "";
+  refreshBatchAnchor();
+});
 for (const input of [batchDrug, batchFeature]) {
   input.addEventListener("input", () => {
     const value = input.value.trim();
@@ -2557,6 +2589,10 @@ batchAdv.metric.addEventListener("change", syncBatchAdvFields);
 batchAdv.ftype.addEventListener("change", () => {
   batchAdv.feature.value = "";
   syncBatchAdvFields();
+});
+el("batch-adv-collection").addEventListener("change", () => {
+  batchAdv.feature.value = "";
+  refreshBatchAdvAnchor(true);
 });
 for (const input of [batchAdv.drug, batchAdv.feature]) {
   input.addEventListener("input", () => batchAdvAnalysis.reset());

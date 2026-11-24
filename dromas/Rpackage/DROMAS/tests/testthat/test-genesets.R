@@ -121,6 +121,25 @@ test_that("delete removes user sets only", {
                "cannot be deleted")
 })
 
+test_that("several releases of one collection list once, newest first", {
+  builtin <- withr::local_tempdir()
+  custom <- withr::local_tempdir()
+  writeLines("OLD_SET\td\tTP53",
+             file.path(builtin, "h.all.v2025.1.Hs.symbols.gmt"))
+  writeLines(c("NEW_1\td\tTP53", "NEW_2\td\tBRCA1"),
+             file.path(builtin, "h.all.v2026.1.Hs.symbols.gmt"))
+  withr::local_envvar(
+    c(DROMAS_MSIGDB_DIR = builtin, DROMAS_GENESETS_DIR = custom)
+  )
+
+  cols <- dromas_geneset_collections()
+  expect_equal(cols$id, "h.all.v2026.1.Hs")
+  expect_equal(cols$version, "2026.1.Hs")
+  expect_equal(cols$n_sets, 2L)
+  # the older release is hidden from pickers, not deleted
+  expect_equal(dromas_geneset_sets("h.all.v2025.1.Hs")$set, "OLD_SET")
+})
+
 test_that("collections discovery is honest when directories are empty", {
   withr::local_envvar(c(
     DROMAS_MSIGDB_DIR = withr::local_tempdir(),

@@ -57,8 +57,12 @@ dromas_geneset_custom_dir <- function() {
   if (length(m) == 1L) sub("^\\.v", "", m) else NA_character_
 }
 
+.dromas_geneset_stem <- function(id) {
+  sub("\\.v[0-9][0-9A-Za-z.]*$", "", id)
+}
+
 .dromas_geneset_label <- function(id) {
-  stem <- sub("\\.v[0-9][0-9A-Za-z.]*$", "", id)
+  stem <- .dromas_geneset_stem(id)
   known <- c(
     "h.all" = "HALLMARK",
     "c2.cp.reactome" = "REACTOME",
@@ -196,6 +200,11 @@ dromas_parse_gene_list <- function(text) {
 
 #' List available gene-set collections
 #'
+#' One row per collection. When several MSigDB releases of the same collection
+#' sit side by side (say `h.all.v2025.1` and `h.all.v2026.1`), only the newest
+#' is listed, so every picker shows one HALLMARK row; older files stay
+#' resolvable by their full id.
+#'
 #' @param geneset_dir,custom_dir Override the built-in / user directories.
 #' @return data.frame with `id`, `label`, `source`, `version`, `n_sets`,
 #'   `n_genes`.
@@ -220,6 +229,17 @@ dromas_geneset_collections <- function(geneset_dir = NULL, custom_dir = NULL) {
                       n_sets = integer(0), n_genes = integer(0),
                       stringsAsFactors = FALSE))
   }
+  # Several releases of one collection must not show up as identical rows in
+  # a picker. Keep the newest release per collection; ordering ascending and
+  # dropping all but the last row of each group does that, and gives an
+  # unversioned file the oldest rank.
+  files$stem <- vapply(files$id, .dromas_geneset_stem, character(1))
+  files$version <- vapply(files$id, .dromas_geneset_version, character(1))
+  files$rank <- ifelse(is.na(files$version), "", files$version)
+  files <- files[order(files$source, files$stem, files$rank), , drop = FALSE]
+  files <- files[!duplicated(paste(files$source, files$stem), fromLast = TRUE), ,
+                 drop = FALSE]
+  files <- files[order(files$source, files$id), , drop = FALSE]
   stats <- lapply(seq_len(nrow(files)), function(i) {
     sets <- .dromas_read_gmt_file(files$file[[i]])
     data.frame(n_sets = length(sets),
@@ -228,7 +248,7 @@ dromas_geneset_collections <- function(geneset_dir = NULL, custom_dir = NULL) {
   out <- cbind(files[, c("id", "source")],
                do.call(rbind, stats))
   out$label <- vapply(out$id, .dromas_geneset_label, character(1))
-  out$version <- vapply(out$id, .dromas_geneset_version, character(1))
+  out$version <- files$version
   out[, c("id", "label", "source", "version", "n_sets", "n_genes")]
 }
 
