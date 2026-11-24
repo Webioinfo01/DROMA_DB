@@ -55,12 +55,34 @@ To use a frozen paper snapshot instead, mount it and set `DROMAS_DB`:
       - ../data/snapshots:/data/snapshots:ro
 ```
 
+## Gene sets
+
+Pathway scores and enrichment read GMT collections from
+`$DROMAS_MSIGDB_DIR` (default: `Input/others/gene/msigdb`, mounted read-only
+with the rest of `Input`). Collections saved from the web page are written to
+`$DROMAS_GENESETS_DIR` (default: `<msigdb>/custom`); in a container that
+directory must be a writable volume, otherwise the "Add gene sets" action
+fails with a permission error:
+
+```yaml
+    environment:
+      DROMAS_GENESETS_DIR: /data/custom-genesets
+    volumes:
+      - ../data/custom-genesets:/data/custom-genesets
+```
+
+`DROMAS_GSVA_CACHE_SIZE` (default 6) caps the in-process GSVA matrix cache;
+it is a performance knob only and holds no semantically meaningful state.
+MSigDB is CC BY 4.0 — keep the attribution in any redistribution. The
+`KEGG_LEGACY` / `KEGG_MEDICUS` subsets carry extra conditions.
+
 ## Without Docker
 
 ```bash
 # API
 DROMAS_DB=$PWD/Input/droma.sqlite \
 DROMAS_CTRDB=$PWD/Input/ctrdb.sqlite \
+DROMAS_MSIGDB_DIR=$PWD/Input/others/gene/msigdb \
 DROMAS_PORT=8000 \
 Rscript dromas/Rpackage/DROMAS/inst/api/plumber.R
 

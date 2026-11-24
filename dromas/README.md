@@ -21,7 +21,7 @@ Single-package drug–omic analysis stack — one engine, three interfaces:
       │ no shell     │        ▼         ▼
       │ needed       │  ┌──────────┐  ┌──────────────────────┐
       └──────────────┘  │ web page │  │ MCP adapter (fastmcp)│
-                        │ browser  │  │ 15 tools, pure       │
+                        │ browser  │  │ 19 tools, pure       │
                         │ human    │  │ forwarding, AI agent │
                         └──────────┘  └──────────────────────┘
 ```
@@ -34,7 +34,7 @@ diverge. Each interface is tuned for its audience:
 | Audience | Entry point | Experience |
 |---|---|---|
 | R user | `library(DROMAS)` | talks to the engine directly; full feature surface, programmable |
-| Browser user | `http://<host>:8000` | all 17 capabilities as interactive pages, zero install |
+| Browser user | `http://<host>:8000` | all 20 capabilities as interactive pages, zero install |
 | AI user, own machine | one stdio MCP config | local mode: the MCP server spawns plumber itself, stops it on exit |
 | AI user, remote | `https://<host>/mcp` + Bearer key | your server computes; the agent only asks |
 
@@ -46,6 +46,9 @@ so nothing is web-only or MCP-only:
 | Capability | Web (interactive) | R (programmers) | HTTP | MCP (AI clients) |
 |---|---|---|---|---|
 | Inventory: projects, metrics, feature types | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
+| Gene-set collections (built-in MSigDB, uploaded GMT, typed genes) | Gene set picker + Add dialog | `dromas_geneset_collections()` / `dromas_geneset_create()` | `GET/POST/DELETE /api/genesets` | `list_gene_sets`, `gene_set_genes`, `save_gene_set` |
+| Pathway scores as a feature type (GSVA) | Feature type "Pathway score (GSVA)" + collection select | `dromas_gsva_scores()` | `feature_type="pathway"` on pair/cross/batch endpoints | `gene_set_collection` on the analysis tools |
+| Enrichment: ORA + pre-ranked GSEA on screen results | "What do these hits tell us?" block in Batch results | `dromas_enrich()` + `plotEnrichGsea()` / `plotEnrichOra()` | `POST /api/enrich` | `enrich` |
 | Search genes / drugs / features | suggestion dropdowns | `dromas_api_features()` | `GET /api/features` | `list_features` |
 | Drug catalogue (search, browse all, metric-scoped) | Drug pickers | `dromas_api_drug_catalog()` | `GET /api/drugs` (`metric=` scopes it) | `drug_catalog` |
 | Tumor types per project | Tumor type dropdown | `dromas_api_tumor_types()` | `GET /api/tumor_types` | `list_tumor_types` |

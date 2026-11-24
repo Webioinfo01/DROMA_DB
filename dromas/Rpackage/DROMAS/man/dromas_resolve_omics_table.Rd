@@ -9,7 +9,8 @@ dromas_resolve_omics_table(
   project,
   feature_type,
   samples = NULL,
-  min_overlap = 3L
+  min_overlap = 3L,
+  geneset_collection = NULL
 )
 }
 \arguments{

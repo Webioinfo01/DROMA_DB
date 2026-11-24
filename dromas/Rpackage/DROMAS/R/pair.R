@@ -80,7 +80,8 @@
 #' @noRd
 .dromas_pair_one <- function(con, project, feature, drug, feature_type,
                              metric, zscore, min_samples, censor_filter,
-                             tumor_type, omic_project = NULL) {
+                             tumor_type, omic_project = NULL,
+                             geneset_collection = NULL) {
   drug_table <- dromas_resolve_table(con, project, type = "drug",
                                      metric = metric)
   drug_all <- dromas_load_drug(con, project, drug, metric = metric,
@@ -88,11 +89,13 @@
 
   omics <- if (is.null(omic_project)) {
     dromas_resolve_omics_table(
-      con, project, feature_type, samples = names(drug_all)
+      con, project, feature_type, samples = names(drug_all),
+      geneset_collection = geneset_collection
     )
   } else {
     list(
-      table = dromas_matrix_table(con, omic_project, feature_type),
+      table = dromas_matrix_table(con, omic_project, feature_type,
+                                  geneset_collection = geneset_collection),
       project = omic_project
     )
   }
@@ -151,7 +154,8 @@ analyzeDrugOmicPair <- function(con, project, feature, drug,
                                 zscore = TRUE, min_samples = 3L,
                                 censor_filter = c("all", "measured"),
                                 tumor_type = "all",
-                                omic_project = NULL) {
+                                omic_project = NULL,
+                                geneset_collection = NULL) {
   censor_filter <- match.arg(censor_filter)
   info <- dromas_metric_info(metric)
   if (length(drug) != 1L || length(feature) != 1L) {
@@ -166,7 +170,8 @@ analyzeDrugOmicPair <- function(con, project, feature, drug,
   results <- lapply(project, function(p) {
     .dromas_pair_one(
       con, p, feature, drug, feature_type, metric, zscore,
-      min_samples, censor_filter, tumor_type, omic_project
+      min_samples, censor_filter, tumor_type, omic_project,
+      geneset_collection = geneset_collection
     )
   })
   names(results) <- project

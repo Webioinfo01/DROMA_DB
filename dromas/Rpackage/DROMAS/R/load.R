@@ -191,7 +191,14 @@ dromas_cmp_subsets <- function(con) {
 #' @param metric Drug metric when `feature_type = "drug"`.
 #' @return Table name.
 #' @export
-dromas_matrix_table <- function(con, project, feature_type, metric = "auc") {
+dromas_matrix_table <- function(con, project, feature_type, metric = "auc",
+                                geneset_collection = NULL) {
+  if (.dromas_is_pathway_type(feature_type)) {
+    parsed <- .dromas_pathway_params(feature_type, geneset_collection)
+    .dromas_geneset_resolve(parsed$collection)
+    .dromas_pathway_mrna_table(con, project)
+    return(dromas_pathway_table(project, parsed$collection))
+  }
   supported <- c("mRNA", "cnv", "meth", "proteinrppa", "proteinms",
                  "mutation_gene", "mutation_site", "fusion", "drug")
   if (!feature_type %in% supported) {
@@ -262,6 +269,11 @@ dromas_matrix_table <- function(con, project, feature_type, metric = "auc") {
 #' @export
 dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
                                feature_col = "feature_id") {
+  parsed <- dromas_pathway_parse(table)
+  if (!is.null(parsed)) {
+    return(.dromas_load_pathway(con, parsed, features = features,
+                                samples = samples))
+  }
   if (!.dromas_table_exists(con, table)) {
     stop("Table not found: ", table, call. = FALSE)
   }
@@ -469,7 +481,28 @@ dromas_load_drug_censor <- function(con, project, drug,
 #'   `overlap` (integer sample count).
 #' @export
 dromas_resolve_omics_table <- function(con, project, feature_type,
-                                       samples = NULL, min_overlap = 3L) {
+                                       samples = NULL, min_overlap = 3L,
+                                       geneset_collection = NULL) {
+  if (.dromas_is_pathway_type(feature_type)) {
+    parsed <- .dromas_pathway_params(feature_type, geneset_collection)
+    .dromas_geneset_resolve(parsed$collection)
+    mrna <- .dromas_pathway_mrna_table(con, project)
+    cols <- .dromas_sample_columns(con, mrna)
+    overlap <- if (is.null(samples)) length(cols) else
+      length(intersect(samples, cols))
+    if (!is.null(samples) && overlap < min_overlap) {
+      stop("No pathway samples overlap for project ", project,
+           " (best overlap: ", overlap, ")", call. = FALSE)
+    }
+    return(list(
+      table = dromas_pathway_table(project, parsed$collection),
+      project = project,
+      overlap = as.integer(overlap),
+      layout = "matrix",
+      pathway = TRUE,
+      collection = parsed$collection
+    ))
+  }
   direct <- tryCatch(
     dromas_matrix_table(con, project, feature_type),
     error = function(e) e

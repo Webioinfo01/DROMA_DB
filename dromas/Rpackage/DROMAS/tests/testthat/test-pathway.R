@@ -1,0 +1,152 @@
+# Pathway scores as a virtual feature type.
+
+skip_if_no_genesets <- function() {
+  if (!length(dromas_geneset_collections()$id)) {
+    testthat::skip("no gene-set collections available")
+  }
+}
+
+test_that("pathway table names round-trip", {
+  key <- dromas_pathway_table("CCLE", "h.all.v2026.1.Hs")
+  expect_equal(key, "CCLE__pathway__h.all.v2026.1.Hs")
+  parsed <- dromas_pathway_parse(key)
+  expect_equal(parsed$project, "CCLE")
+  expect_equal(parsed$collection, "h.all.v2026.1.Hs")
+  expect_null(dromas_pathway_parse("CCLE_mRNA"))
+})
+
+test_that("GSVA scores have the matrix shape the loaders promise", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("GSVA")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  collection <- dromas_geneset_collections()$id[[1]]
+  scores <- dromas_gsva_scores(con, "CCLE", collection)
+  expect_true(is.matrix(scores$scores))
+  expect_equal(length(rownames(scores$scores)),
+               scores$meta$n_sets_used)
+  expect_gt(ncol(scores$scores), 100L)
+  expect_equal(scores$meta$project, "CCLE")
+  expect_equal(scores$meta$collection, collection)
+  expect_true(all(c("expression_scale", "n_sets_dropped", "elapsed_sec") %in%
+                    names(scores$meta)))
+
+  # the cache returns the same scores
+  again <- dromas_gsva_scores(con, "CCLE", collection)
+  expect_equal(again$scores, scores$scores)
+})
+
+test_that("dromas_load_matrix dispatches pathway tables", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("GSVA")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  collection <- dromas_geneset_collections()$id[[1]]
+  table <- dromas_pathway_table("CCLE", collection)
+  m <- dromas_load_matrix(con, table)
+  expect_true(is.matrix(m))
+  expect_equal(nrow(m), dromas_gsva_scores(con, "CCLE", collection)$meta$n_sets_used)
+  one <- rownames(m)[[1]]
+  sub <- dromas_load_matrix(con, table, features = one,
+                            samples = colnames(m)[1:5])
+  expect_equal(dim(sub), c(1L, 5L))
+  expect_error(dromas_load_matrix(con, table, features = "NOT_A_SET"),
+               "None of the requested gene sets")
+})
+
+test_that("a pathway pair equals manual GSVA + Spearman", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("GSVA")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  collection <- dromas_geneset_collections()$id[[1]]
+  scores <- dromas_gsva_scores(con, "CCLE", collection)$scores
+  set <- rownames(scores)[[1]]
+
+  res <- analyzeDrugOmicPair(con, "CCLE", feature = set, drug = "Paclitaxel",
+                             feature_type = "pathway",
+                             geneset_collection = collection,
+                             zscore = FALSE)
+  expect_equal(res$feature_type, "pathway")
+  expect_equal(nrow(res$data), 1L)
+
+  drug_table <- dromas_resolve_table(con, "CCLE", type = "drug",
+                                     metric = "auc")
+  matched <- dromas_match_samples(con, dromas_pathway_table("CCLE", collection),
+                                  drug_table)
+  drug <- dromas_load_drug(con, "CCLE", "Paclitaxel", metric = "auc")
+  x <- scores[set, matched$a]
+  y <- drug[matched$b]
+  keep <- is.finite(x) & is.finite(y)
+  expected <- suppressWarnings(stats::cor(x[keep], y[keep],
+                                          method = "spearman"))
+  expect_equal(res$data$effect[[1]], unname(expected), tolerance = 1e-10)
+  expect_equal(res$data$n[[1]], sum(keep))
+})
+
+test_that("pathway screens list gene sets and require an mRNA project", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("GSVA")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  collection <- dromas_geneset_collections()$id[[1]]
+  expect_true("CCLE" %in% dromas_projects_with_feature_type(con, "pathway"))
+  expect_error(.dromas_pathway_mrna_table(con, "CTRDB"), "no mRNA")
+
+  listed <- dromas_api_features(con, "CCLE", type = "pathway",
+                                limit = 5, geneset_collection = collection)
+  expect_equal(listed$status, "ok")
+  expect_equal(listed$n, 5L)
+  catalog <- dromas_api_feature_catalog(con, "CCLE", feature_type = "pathway",
+                                        limit = 3,
+                                        geneset_collection = collection)
+  expect_equal(length(catalog$features), 3L)
+  expect_true(catalog$total > 3L)
+})
+
+test_that("pair selection accepts pathway sets without computing scores", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  collection <- dromas_geneset_collections()$id[[1]]
+  set <- dromas_geneset_sets(collection, limit = 1)$set[[1]]
+  res <- dromas_api_pair_selection(
+    con, "CCLE", "CCLE", feature_type = "pathway", metric = "auc",
+    drug = "Paclitaxel", feature = set,
+    geneset_collection = collection
+  )
+  expect_equal(res$status, "ok")
+  expect_equal(res$feature, set)
+  expect_true(res$ready)
+  expect_gt(res$n_samples, 100L)
+  expect_null(dromas_api_pair_selection(
+    con, "CCLE", "CCLE", feature_type = "pathway", metric = "auc",
+    drug = "Paclitaxel", feature = "NOT_A_SET",
+    geneset_collection = collection
+  )$feature)
+})
+
+test_that("pair sides advertise pathway pairs wherever mRNA exists", {
+  skip_if_no_db()
+  sides <- dromas_api_pair_sides(con <- dromas_connect(dromas_test_db()),
+                                 feature_type = "mRNA", metric = "auc")
+  on.exit(dromas_disconnect(con), add = TRUE)
+  types <- vapply(sides$compatible_pairs, `[[`, "", "feature_type")
+  expect_true("pathway" %in% types)
+  mrna <- Filter(function(p) p$feature_type == "mRNA", sides$compatible_pairs)
+  pathway <- Filter(function(p) p$feature_type == "pathway",
+                    sides$compatible_pairs)
+  expect_equal(length(pathway), length(mrna))
+  # identical matched-sample counts: scores ride on the mRNA matrix
+  expect_equal(sort(vapply(pathway, `[[`, 0L, "n_matched")),
+               sort(vapply(mrna, `[[`, 0L, "n_matched")))
+})

@@ -36,11 +36,15 @@ batchFindSignificantFeatures <- function(con, project, drug,
                                          effect_threshold = 0,
                                          adjust_method = "BH",
                                          max_features = NULL,
-                                         censor_filter = c("all", "measured")) {
+                                         censor_filter = c("all", "measured"),
+                                         geneset_collection = NULL) {
   censor_filter <- match.arg(censor_filter)
   if (length(project) != 1L) {
     stop("batchFindSignificantFeatures() screens one project per call",
          call. = FALSE)
+  }
+  if (identical(feature_type, "pathway")) {
+    geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
   }
   info <- dromas_metric_info(metric)
   drug_table <- dromas_resolve_table(con, project, type = "drug",
@@ -49,7 +53,8 @@ batchFindSignificantFeatures <- function(con, project, drug,
                                censor_filter = censor_filter)
 
   omics <- dromas_resolve_omics_table(
-    con, project, feature_type, samples = names(drug_all)
+    con, project, feature_type, samples = names(drug_all),
+    geneset_collection = geneset_collection
   )
   matched <- dromas_match_samples(con, omics$table, drug_table)
 

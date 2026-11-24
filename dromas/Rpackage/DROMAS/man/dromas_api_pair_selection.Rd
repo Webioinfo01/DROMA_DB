@@ -12,7 +12,8 @@ dromas_api_pair_selection(
   metric = "auc",
   drug = NULL,
   feature = NULL,
-  tumor_type = "all"
+  tumor_type = "all",
+  geneset_collection = NULL
 )
 }
 \arguments{

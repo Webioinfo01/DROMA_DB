@@ -398,10 +398,21 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
 dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
                                        query = NULL, limit = 100L,
                                        offset = 0L,
-                                       sort = c("name", "prevalence")) {
+                                       sort = c("name", "prevalence"),
+                                       geneset_collection = NULL) {
   sort <- match.arg(sort)
   limit <- max(1L, min(500L, as.integer(limit)))
   offset <- max(0L, as.integer(offset))
+  if (identical(feature_type, "pathway")) {
+    collection <- .dromas_geneset_default_if_null(geneset_collection)
+    sets <- dromas_geneset_sets(collection, query = query, limit = limit,
+                                offset = offset)
+    total <- if (nrow(sets)) sets$n_total[[1]] else 0L
+    return(list(status = "ok", project = project, feature_type = "pathway",
+                table = paste0("geneset:", collection),
+                total = as.integer(total), features = as.list(sets$set),
+                has_more = (offset + limit) < total))
+  }
   event <- feature_type %in% c("mutation_gene", "mutation_site", "fusion")
   if (event) {
     table <- dromas_event_table(con, project, feature_type)

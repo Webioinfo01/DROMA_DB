@@ -4,7 +4,13 @@
 \alias{dromas_matrix_table}
 \title{Physical table for an omics feature type}
 \usage{
-dromas_matrix_table(con, project, feature_type, metric = "auc")
+dromas_matrix_table(
+  con,
+  project,
+  feature_type,
+  metric = "auc",
+  geneset_collection = NULL
+)
 }
 \arguments{
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}

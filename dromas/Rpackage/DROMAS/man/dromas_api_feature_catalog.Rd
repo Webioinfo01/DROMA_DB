@@ -11,7 +11,8 @@ dromas_api_feature_catalog(
   query = NULL,
   limit = 100L,
   offset = 0L,
-  sort = c("name", "prevalence")
+  sort = c("name", "prevalence"),
+  geneset_collection = NULL
 )
 }
 \arguments{

@@ -263,6 +263,13 @@
                 <label for="pair-ftype">Feature type</label>
                 <select id="pair-ftype" required><option value="">Loading&hellip;</option></select>
               </div>
+              <div class="group-field collection-field" id="pair-collection-wrap" hidden>
+                <label for="pair-collection">Gene set collection</label>
+                <div class="collection-row">
+                  <select id="pair-collection"></select>
+                  <button class="text-button" id="pair-collection-add" type="button">&#65291; Add gene sets</button>
+                </div>
+              </div>
               <div class="group-field full-field">
                 <label for="pair-feature">Feature</label>
                 <div class="suggest-field"><input id="pair-feature" value="TP53" placeholder="Search features" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
@@ -309,6 +316,13 @@
           <div class="cross-filters">
             <div class="field-wide"><label for="cross-metric">Drug sensitivity metric</label><select id="cross-metric" required><option value="">Loading&hellip;</option></select></div>
             <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
+            <div class="collection-field" id="cross-collection-wrap" hidden>
+              <label for="cross-collection">Gene set collection</label>
+              <div class="collection-row">
+                <select id="cross-collection"></select>
+                <button class="text-button" id="cross-collection-add" type="button">&#65291; Add gene sets</button>
+              </div>
+            </div>
             <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
             <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
             <div><label for="cross-min-samples">Minimum samples <span class="optional">per dataset</span></label><input id="cross-min-samples" type="number" value="3" min="3" step="1" required></div>
@@ -371,6 +385,13 @@
               <div class="group-field">
                 <label for="batch-ftype">Feature type</label>
                 <select id="batch-ftype" required><option value="">Loading&hellip;</option></select>
+              </div>
+              <div class="group-field collection-field" id="batch-collection-wrap" hidden>
+                <label for="batch-collection">Gene set collection</label>
+                <div class="collection-row">
+                  <select id="batch-collection"></select>
+                  <button class="text-button" id="batch-collection-add" type="button">&#65291; Add gene sets</button>
+                </div>
               </div>
             </div>
             <div class="form-group form-anchor" role="group" aria-labelledby="batch-group-anchor">
@@ -447,6 +468,13 @@
               <div class="group-field">
                 <label for="batch-adv-ftype">Feature type</label>
                 <select id="batch-adv-ftype" required><option value="">Loading&hellip;</option></select>
+              </div>
+              <div class="group-field collection-field" id="batch-adv-collection-wrap" hidden>
+                <label for="batch-adv-collection">Gene set collection</label>
+                <div class="collection-row">
+                  <select id="batch-adv-collection"></select>
+                  <button class="text-button" id="batch-adv-collection-add" type="button">&#65291; Add gene sets</button>
+                </div>
               </div>
               <div class="full-field">
                 <details class="disclosure cross-datasets" open>
@@ -589,6 +617,44 @@
 
     <noscript><p class="wrap note">Enable JavaScript to browse the database and run analyses.</p></noscript>
   </main>
+
+  <dialog id="geneset-dialog" aria-labelledby="geneset-dialog-title">
+    <div class="geneset-dialog-body">
+      <div class="geneset-dialog-head">
+        <h2 id="geneset-dialog-title">Add gene sets</h2>
+        <button class="text-button" id="geneset-close" type="button">Close</button>
+      </div>
+      <div class="geneset-tabs" role="tablist" aria-label="Gene set source">
+        <button class="button secondary" id="geneset-tab-upload" role="tab" aria-selected="true" type="button">Upload GMT</button>
+        <button class="button secondary" id="geneset-tab-type" role="tab" aria-selected="false" type="button">Type genes</button>
+      </div>
+      <div id="geneset-panel-upload">
+        <p class="hint">A GMT file is one set per line: <code>SET_NAME&lt;TAB&gt;description&lt;TAB&gt;GENE1&lt;TAB&gt;GENE2...</code></p>
+        <input id="geneset-file" type="file" accept=".gmt,text/plain">
+      </div>
+      <div id="geneset-panel-type" hidden>
+        <label for="geneset-name">Set name</label>
+        <input id="geneset-name" placeholder="MY_SIGNATURE" autocomplete="off">
+        <label for="geneset-genes">Genes</label>
+        <textarea id="geneset-genes" rows="5" placeholder="CDH1, VIM, CDH2&#10;newline / comma / space separated"></textarea>
+        <label class="inline-check"><input id="geneset-multi" type="checkbox"> More than one set (paste GMT text)</label>
+        <div id="geneset-multi-fields" hidden>
+          <label for="geneset-collection">Collection name</label>
+          <input id="geneset-collection" placeholder="MY_COLLECTION" autocomplete="off">
+          <label for="geneset-gmt">GMT text</label>
+          <textarea id="geneset-gmt" rows="6" placeholder="SET_A&#9;description&#9;TP53&#9;BRCA1"></textarea>
+        </div>
+      </div>
+      <p class="status" id="geneset-status" role="status"></p>
+      <div class="geneset-dialog-actions">
+        <button class="button primary" id="geneset-save" type="button">Save gene sets</button>
+      </div>
+      <details class="disclosure" id="geneset-custom-list">
+        <summary><span>Your collections</span><span class="disclosure-count" id="geneset-custom-count">0</span></summary>
+        <div id="geneset-custom-body"></div>
+      </details>
+    </div>
+  </dialog>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">

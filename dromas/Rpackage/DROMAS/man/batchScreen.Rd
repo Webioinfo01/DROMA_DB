@@ -18,7 +18,8 @@ batchScreen(
   effect_threshold = 0,
   adjust_method = "BH",
   max_features = NULL,
-  censor_filter = "all"
+  censor_filter = "all",
+  geneset_collection = NULL
 )
 }
 \arguments{

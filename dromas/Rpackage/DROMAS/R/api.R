@@ -292,8 +292,18 @@ dromas_api_features <- function(con, project, type = "mRNA",
                                 metric = "auc", query = NULL,
                                 limit = 1000L,
                                 match_response = FALSE,
-                                sort = c("name", "prevalence")) {
+                                sort = c("name", "prevalence"),
+                                geneset_collection = NULL) {
   sort <- match.arg(sort)
+  if (identical(type, "pathway")) {
+    collection <- .dromas_geneset_default_if_null(geneset_collection)
+    sets <- dromas_geneset_sets(collection, query = query,
+                                limit = limit, offset = 0L)
+    ids <- sets$set
+    return(list(status = "ok", project = project, type = "pathway",
+                table = paste0("geneset:", collection),
+                n = length(ids), features = as.list(ids)))
+  }
   if (type %in% c("mutation_gene", "mutation_site", "fusion")) {
     # sparse event list: search the distinct features of the event table
     table <- dromas_event_table(con, project, type)
@@ -501,6 +511,15 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
     }
   }
 
+  # Pathway scores ride on the mRNA matrix: every mRNA pair can also be
+  # analysed as pathway scores over the same matched samples.
+  mrna_pairs <- Filter(function(pair) identical(pair$feature_type, "mRNA"),
+                       pairs)
+  pairs <- c(pairs, lapply(mrna_pairs, function(pair) {
+    pair$feature_type <- "pathway"
+    pair
+  }))
+
   .dromas_pair_inventory_cache[[key]] <- pairs
   pairs
 }
@@ -541,8 +560,36 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
 #' @export
 dromas_api_pair_selection <- function(con, project, omic_project,
                                       feature_type = "mRNA", metric = "auc",
-                                      drug = NULL, feature = NULL, tumor_type = "all") {
+                                      drug = NULL, feature = NULL,
+                                      tumor_type = "all",
+                                      geneset_collection = NULL) {
   drug_table <- dromas_resolve_table(con, project, metric = metric)
+  if (identical(feature_type, "pathway")) {
+    # Validate the set name against the registry and estimate the matched
+    # sample count from the mRNA columns; computing the scores here would make
+    # every keystroke pay the first GSVA run.
+    collection <- .dromas_geneset_default_if_null(geneset_collection)
+    omics_table <- dromas_matrix_table(con, omic_project, feature_type,
+                                       geneset_collection = collection)
+    drug <- .dromas_exact_feature_id(con, drug_table, drug)
+    sets <- dromas_geneset_sets(collection)$set
+    feature <- if (!is.null(feature) && nzchar(feature) &&
+                   toupper(feature) %in% toupper(sets)) {
+      toupper(feature)
+    } else {
+      NULL
+    }
+    n <- NA_integer_
+    ready <- FALSE
+    if (!is.null(drug) && !is.null(feature)) {
+      matched <- dromas_match_samples(con, omics_table, drug_table)
+      matched <- .dromas_filter_pair_samples(con, project, matched, tumor_type)
+      n <- nrow(matched)
+      ready <- n >= 3L
+    }
+    return(list(status = "ok", drug = drug, feature = feature,
+                n_samples = n, ready = ready))
+  }
   if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
     # Event tables can live in a different project than the drug response
     # (CTRP1 pairs with CCLE's fusion list, GDSC2 with GDSC's mutations).
@@ -724,6 +771,7 @@ dromas_api_pair <- function(con, params) {
     stop("'surface' must be 'light' or 'dark'", call. = FALSE)
   }
   format <- .dromas_param_format(params)
+  geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
 
   if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
     return(.dromas_api_pair_event(con, params, project, drug, feature,
@@ -741,7 +789,8 @@ dromas_api_pair <- function(con, params) {
     min_samples = .dromas_param_num(params, "min_samples", 3L),
     censor_filter = .dromas_param_chr(params, "censor_filter", "all"),
     tumor_type = .dromas_param(params, "tumor_type", "all"),
-    omic_project = omic_project
+    omic_project = omic_project,
+    geneset_collection = geneset_collection
   )
 
   scatter_plot <- if (length(res$pairs) > 1L) {
@@ -923,7 +972,8 @@ dromas_api_cross <- function(con, params) {
     zscore = .dromas_param_lgl(params, "zscore", TRUE),
     min_samples = .dromas_param_num(params, "min_samples", 3L),
     censor_filter = .dromas_param_chr(params, "censor_filter", "all"),
-    tumor_type = .dromas_param(params, "tumor_type", "all")
+    tumor_type = .dromas_param(params, "tumor_type", "all"),
+    geneset_collection = .dromas_param_chr(params, "geneset_collection", NULL)
   )
 
   if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
@@ -988,6 +1038,10 @@ dromas_api_batch <- function(con, params) {
   min_samples <- .dromas_param_num(params, "min_samples", 3L)
   max_features <- .dromas_param_int(params, "max_features", NULL)
   censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
+  geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
+  if (identical(feature_type, "pathway")) {
+    geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
+  }
 
   if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
     stop("Feature type '", feature_type, "' is stored as a sparse event list. ",
@@ -1011,7 +1065,7 @@ dromas_api_batch <- function(con, params) {
       drug = drug, feature_type = feature_type, metric = metric,
       min_samples = min_samples, p_threshold = p_threshold,
       effect_threshold = effect_threshold, max_features = max_features,
-      censor_filter = censor_filter
+      censor_filter = censor_filter, geneset_collection = geneset_collection
     )
   } else {
     dp <- .dromas_param_chr(params, "drug_project")
@@ -1028,7 +1082,7 @@ dromas_api_batch <- function(con, params) {
       feature = feature, feature_type = feature_type, metric = metric,
       min_samples = min_samples, p_threshold = p_threshold,
       effect_threshold = effect_threshold, max_features = max_features,
-      censor_filter = censor_filter
+      censor_filter = censor_filter, geneset_collection = geneset_collection
     )
   }
 

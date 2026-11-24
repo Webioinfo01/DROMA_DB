@@ -14,8 +14,10 @@ dromas_api_batch_advanced(con, params)
 with the response.}
 }
 \value{
-A list with \code{data} (capped hits), \code{summary}, \code{skipped}, a volcano
-image of all retained hits and \code{plot_data} (the table behind it).
+A list with \code{data} (one pooled row per screened feature, capped at
+\code{top_n}), \code{studies} (the per-dataset statistics those rows were pooled
+from, capped the same way), \code{summary}, \code{skipped}, a volcano image of all
+retained hits and \code{plot_data} (the table behind it).
 }
 \description{
 POST /api/batch_advanced handler

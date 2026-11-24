@@ -13,6 +13,13 @@
 #' @return Character vector of feature ids in table order.
 #' @noRd
 .dromas_first_feature_ids <- function(con, table, limit) {
+  parsed <- dromas_pathway_parse(table)
+  if (!is.null(parsed)) {
+    if (is.null(limit)) return(NULL)
+    scores <- dromas_gsva_scores(con, parsed$project, parsed$collection)$scores
+    ids <- rownames(scores)
+    return(if (is.finite(limit)) utils::head(ids, as.integer(limit)) else ids)
+  }
   if (is.null(limit)) return(NULL)
   sql <- sprintf("SELECT feature_id FROM %s",
                  as.character(DBI::dbQuoteIdentifier(con, table)))
@@ -38,14 +45,16 @@ batchScreen <- function(con, direction = c("features", "drugs"),
                         feature = NULL, feature_type = "mRNA", metric = "auc",
                         min_samples = 3L, p_threshold = 0.05,
                         effect_threshold = 0, adjust_method = "BH",
-                        max_features = NULL, censor_filter = "all") {
+                        max_features = NULL, censor_filter = "all",
+                        geneset_collection = NULL) {
   direction <- match.arg(direction)
   info <- dromas_metric_info(metric)
   drug_table <- dromas_resolve_table(con, drug_project, type = "drug",
                                      metric = metric)
   resolved <- dromas_resolve_omics_table(
     con, omics_project, feature_type,
-    samples = .dromas_sample_columns(con, drug_table)
+    samples = .dromas_sample_columns(con, drug_table),
+    geneset_collection = geneset_collection
   )
   omics_table <- resolved$table
   matched <- dromas_match_samples(con, omics_table, drug_table)
@@ -164,6 +173,10 @@ batchScreenAdvanced <- function(con, params) {
   metric <- .dromas_param_chr(params, "metric", "auc")
   censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
   tumor_type <- .dromas_param_chr(params, "tumor_type", "all")
+  geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
+  if (identical(feature_type, "pathway")) {
+    geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
+  }
 
   if (identical(direction, "features")) {
     anchor <- .dromas_param_chr(params, "drug")
@@ -185,7 +198,8 @@ batchScreenAdvanced <- function(con, params) {
     screen_projects <- if (identical(direction, "features")) omic_projects else drug_projects
     tables <- lapply(screen_projects, function(p) {
       if (identical(direction, "features")) {
-        dromas_matrix_table(con, p, feature_type)
+        dromas_matrix_table(con, p, feature_type,
+                            geneset_collection = geneset_collection)
       } else {
         dromas_resolve_table(con, p, type = "drug", metric = metric)
       }
@@ -200,7 +214,7 @@ batchScreenAdvanced <- function(con, params) {
   setup <- .dromas_cross_setup(
     con, direction, drug_projects, omic_projects, anchor,
     feature_type, metric, censor_filter, tumor_type, min_samples,
-    features = feature_ids
+    features = feature_ids, geneset_collection = geneset_collection
   )
 
   skipped <- .dromas_skipped_frame()

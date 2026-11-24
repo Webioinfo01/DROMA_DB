@@ -11,7 +11,8 @@ const featureLabels = {
   proteinms: "Proteomics (MS)",
   mutation_gene: "Gene mutations",
   mutation_site: "Site mutations",
-  fusion: "Gene fusions"
+  fusion: "Gene fusions",
+  pathway: "Pathway score (GSVA)"
 };
 
 const datasetLabels = {
@@ -321,10 +322,11 @@ function fillSelect(node, values, selected, label = value => value) {
 }
 
 async function searchFeatures(project, type, metric, query, signal, limit = suggestionLimit,
-                               sort = null) {
+                               sort = null, collection = null) {
   if (!project) return [];
   const params = new URLSearchParams({ project, type, metric, q: query, limit });
   if (sort) params.set("sort", sort);
+  if (type === "pathway" && collection) params.set("geneset_collection", collection);
   const data = await api(`/api/features?${params}`, { signal });
   return data.features || [];
 }
@@ -354,12 +356,13 @@ async function defaultDrugs(projects, metric, signal) {
   return { values, note };
 }
 
-async function defaultFeatures(projects, type, metric, signal) {
+async function defaultFeatures(projects, type, metric, signal, collection = null) {
   const names = [...new Set(projects.filter(Boolean))];
   if (!names.length || !type) return { values: [], note: "" };
   const sort = isEventType(type) ? "prevalence" : null;
   const pages = await Promise.all(names.map(project =>
-    searchFeatures(project, type, metric, "", signal, suggestionDefaultLimit, sort)));
+    searchFeatures(project, type, metric, "", signal, suggestionDefaultLimit, sort,
+                   collection)));
   const values = [...new Set(pages.flat())].slice(0, suggestionDefaultLimit);
   const note = isEventType(type)
     ? `Most frequent ${featureLabel(type).toLowerCase()} — keep typing to narrow the list.`
@@ -369,7 +372,304 @@ async function defaultFeatures(projects, type, metric, signal) {
   return { values, note };
 }
 
-function loadClinicalOptions() {
+// ---- Gene sets ----------------------------------------------------------
+//
+// One registry shared by the four analysis forms and the enrichment block.
+// A collection is a GMT file; users can add one by uploading a file or by
+// typing gene symbols. Every save refreshes the registry and keeps the
+// previous selection when it still exists.
+
+const collectionPrefixes = ["pair", "cross", "batch", "batch-adv"];
+let geneSetRegistry = null;
+
+async function loadGeneSets(force = false) {
+  if (!geneSetRegistry || force) geneSetRegistry = await api("/api/genesets");
+  return geneSetRegistry;
+}
+
+function collectionSelect(prefix) { return el(`${prefix}-collection`); }
+
+function currentCollection(prefix) {
+  const select = collectionSelect(prefix);
+  return select ? select.value : "";
+}
+
+async function syncCollectionOptions(registry = null) {
+  const data = registry || await loadGeneSets();
+  const collections = data.collections || [];
+  for (const prefix of collectionPrefixes) {
+    const select = collectionSelect(prefix);
+    if (!select) continue;
+    const previous = select.value;
+    select.replaceChildren(...collections.map(c =>
+      new Option(`${c.label} · ${fmt(c.n_sets)} sets${c.source === "custom" ? " (custom)" : ""}`, c.id)));
+    const keep = collections.some(c => c.id === previous) ? previous
+      : (collections.some(c => c.id === data.default) ? data.default : collections[0]?.id);
+    if (keep) select.value = keep;
+    select.disabled = !collections.length;
+  }
+  renderCustomCollections(data);
+}
+
+function syncCollectionVisibility(prefix, isPathway) {
+  const wrap = el(`${prefix}-collection-wrap`);
+  if (!wrap) return;
+  wrap.hidden = !isPathway;
+  const browse = el(`${prefix}-browse-features`);
+  if (browse) browse.hidden = isPathway;
+  if (isPathway) {
+    syncCollectionOptions().catch(error =>
+      setStatus(`${prefix}-status`, `Could not load gene sets. ${error.message}`, true));
+  }
+}
+
+function renderCustomCollections(registry) {
+  const body = el("geneset-custom-body");
+  if (!body) return;
+  const custom = (registry.collections || []).filter(c => c.source === "custom");
+  el("geneset-custom-count").textContent = fmt(custom.length);
+  if (!custom.length) {
+    body.innerHTML = `<p class="note">No custom collections yet.</p>`;
+    return;
+  }
+  body.innerHTML = custom.map(c => `
+    <div class="collection-item">
+      <span>${esc(c.label)} <span class="collection-meta">${fmt(c.n_sets)} sets · ${fmt(c.n_genes)} genes</span></span>
+      <button class="text-button" type="button" data-collection-delete="${esc(c.id)}">Delete</button>
+    </div>`).join("");
+  body.querySelectorAll("[data-collection-delete]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const id = button.dataset.collectionDelete;
+      if (button.dataset.confirmed !== "1") {
+        button.dataset.confirmed = "1";
+        button.textContent = "Confirm delete";
+        setTimeout(() => {
+          if (button.isConnected) { button.dataset.confirmed = ""; button.textContent = "Delete"; }
+        }, 4000);
+        return;
+      }
+      try {
+        await api(`/api/genesets?collection=${encodeURIComponent(id)}`, { method: "DELETE" });
+        geneSetRegistry = null;
+        await syncCollectionOptions();
+        setStatus("geneset-status", `Deleted ${id}.`);
+      } catch (error) {
+        setStatus("geneset-status", error.message, true);
+      }
+    });
+  });
+}
+
+let genesetUploadText = "";
+
+function openGeneSetDialog() {
+  if (!el("geneset-dialog").open) el("geneset-dialog").showModal();
+  syncCollectionOptions().catch(() => {});
+}
+
+function genesetTab(which) {
+  const upload = which === "upload";
+  el("geneset-tab-upload").setAttribute("aria-selected", String(upload));
+  el("geneset-tab-type").setAttribute("aria-selected", String(!upload));
+  el("geneset-panel-upload").hidden = !upload;
+  el("geneset-panel-type").hidden = upload;
+}
+
+async function saveGeneSets() {
+  const status = el("geneset-status");
+  const upload = !el("geneset-panel-upload").hidden;
+  let payload;
+  if (upload) {
+    const file = el("geneset-file").files?.[0];
+    if (!file) { status.textContent = "Choose a .gmt file first."; return; }
+    const text = genesetUploadText || await file.text();
+    const collection = (el("geneset-collection").value.trim() ||
+      file.name.replace(/\.gmt$/i, ""));
+    payload = { mode: "multi", collection, gmt: text };
+  } else if (el("geneset-multi").checked) {
+    payload = { mode: "multi",
+                collection: el("geneset-collection").value.trim(),
+                gmt: el("geneset-gmt").value };
+  } else {
+    payload = { mode: "single", name: el("geneset-name").value.trim(),
+                genes: el("geneset-genes").value };
+  }
+  try {
+    status.textContent = "Saving…";
+    const created = await post("/api/genesets", payload);
+    geneSetRegistry = null;
+    await syncCollectionOptions();
+    for (const prefix of collectionPrefixes) {
+      const select = collectionSelect(prefix);
+      if (select) select.value = created.id;
+    }
+    status.textContent = `Saved ${created.id}: ${fmt(created.n_sets)} sets · ${fmt(created.n_genes)} genes.`;
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+function wireGeneSetDialog() {
+  el("geneset-close").addEventListener("click", () => el("geneset-dialog").close());
+  el("geneset-tab-upload").addEventListener("click", () => genesetTab("upload"));
+  el("geneset-tab-type").addEventListener("click", () => genesetTab("type"));
+  el("geneset-multi").addEventListener("change", () => {
+    const multi = el("geneset-multi").checked;
+    el("geneset-multi-fields").hidden = !multi;
+    document.querySelector('label[for="geneset-name"]').hidden = multi;
+    el("geneset-name").hidden = multi;
+    document.querySelector('label[for="geneset-genes"]').hidden = multi;
+    el("geneset-genes").hidden = multi;
+  });
+  el("geneset-file").addEventListener("change", async event => {
+    const file = event.target.files?.[0];
+    genesetUploadText = file ? await file.text() : "";
+    el("geneset-status").textContent = file
+      ? `Loaded ${file.name} — save to validate and register it.` : "";
+  });
+  el("geneset-save").addEventListener("click", saveGeneSets);
+  for (const prefix of collectionPrefixes) {
+    const button = el(`${prefix}-collection-add`);
+    if (button) button.addEventListener("click", openGeneSetDialog);
+  }
+}
+
+// Enrichment block on a batch result --------------------------------------
+//
+// Only screens whose ranked unit is a gene offer this. Drug screens rank
+// drugs and pathway screens rank gene sets; neither can be enriched.
+
+function enrichSource(payload) {
+  return {
+    kind: "screen",
+    direction: payload.direction,
+    drug_project: payload.drug_project,
+    omics_project: payload.omics_project,
+    drug: payload.drug,
+    feature: payload.feature,
+    feature_type: payload.feature_type,
+    metric: payload.metric,
+    p_threshold: payload.p_threshold,
+    effect_threshold: payload.effect_threshold,
+    min_samples: payload.min_samples,
+    max_features: payload.max_features
+  };
+}
+
+function enrichBlock(payload, data) {
+  if (payload.direction !== "features" || data.feature_type === "pathway") return null;
+  if (!data.n_features) return null;
+  const block = document.createElement("section");
+  block.className = "enrich-block";
+  const gseaReady = data.n_features >= 10;
+  const oraReady = data.n_significant >= 3;
+  block.innerHTML = `
+    <h3>What do these hits tell us?</h3>
+    <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.</p>
+    <div class="collection-row">
+      <label for="enrich-collection">Gene set collection</label>
+      <select id="enrich-collection"></select>
+      <button class="text-button" id="enrich-add" type="button">＋ Add gene sets</button>
+    </div>
+    <div class="enrich-cards">
+      <div class="enrich-card">
+        <h4>GSEA</h4>
+        <p>Ranks all ${fmt(data.n_features)} screened features by sign(ρ) × −log10(p).</p>
+        <button class="button secondary" type="button" data-enrich-method="gsea"
+          ${gseaReady ? "" : "disabled"}>Run GSEA</button>
+      </div>
+      <div class="enrich-card">
+        <h4>ORA</h4>
+        <p>Uses the ${fmt(data.n_significant)} features that passed this screen's thresholds.</p>
+        <button class="button secondary" type="button" data-enrich-method="ora"
+          ${oraReady ? "" : "disabled"}>Run ORA</button>
+      </div>
+    </div>
+    <p class="status" id="enrich-status" role="status"></p>
+    <div class="enrich-result"></div>`;
+  const select = block.querySelector("#enrich-collection");
+  loadGeneSets().then(registry => {
+    select.replaceChildren(...(registry.collections || []).map(c =>
+      new Option(`${c.label} · ${fmt(c.n_sets)} sets`, c.id)));
+    if (registry.default) select.value = registry.default;
+  }).catch(() => {});
+  block.querySelector("#enrich-add").addEventListener("click", openGeneSetDialog);
+  const result = block.querySelector(".enrich-result");
+  const status = block.querySelector("#enrich-status");
+  block.querySelectorAll("[data-enrich-method]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const method = button.dataset.enrichMethod;
+      status.textContent = method === "gsea" ? "Running GSEA…" : "Running ORA…";
+      result.replaceChildren();
+      try {
+        const res = await post("/api/enrich", {
+          collection: select.value,
+          method,
+          source: enrichSource(payload)
+        });
+        const table = method === "gsea" ? res.data.gsea : res.data.ora;
+        const caption = method === "gsea" ? "GSEA enrichment" : "Over-representation";
+        status.textContent = table?.length
+          ? `${fmt(table.length)} gene sets tested.`
+          : "No gene set passed the size filter.";
+        const figure = res.plots?.[method];
+        if (figure) {
+          const img = document.createElement("img");
+          img.src = `data:image/png;base64,${figure}`;
+          img.alt = caption;
+          result.append(img);
+        }
+        if (table?.length) {
+          const columns = method === "gsea"
+            ? [{ key: "set", label: "Gene set" }, { key: "nes", label: "NES", digits: 3 },
+               { key: "p_value", label: "p-value" }, { key: "p_adjust", label: "FDR" },
+               { key: "set_size", label: "Size" }, { key: "leading_edge", label: "Leading edge", wide: true }]
+            : [{ key: "set", label: "Gene set" }, { key: "n_overlap", label: "Hits" },
+               { key: "set_size", label: "Size" }, { key: "p_value", label: "p-value" },
+               { key: "p_adjust", label: "FDR" }, { key: "genes", label: "Genes", wide: true }];
+          result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
+            method === "gsea"
+              ? { header: "Pair", label: "Inspect →",
+                  onClick: row => openPathwayInPair(select.value, row.set, payload) }
+              : null));
+        }
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
+  });
+  return block;
+}
+
+// Fill the Pair form with a pathway score and jump there.
+function openPathwayInPair(collection, set, payload) {
+  if (!pairsLoaded) return;
+  // A batch result can be the first thing the pair form ever receives: fill
+  // its selects, and mark the panel primed so the queued hash change does not
+  // sync it a second time.
+  if (!pairPanelPrimed) {
+    pairPanelPrimed = true;
+    syncPairFields();
+  }
+  modelSelect.value = "all";
+  projectSelect.value = payload.drug_project;
+  syncPairFields();
+  metricSelect.value = payload.metric;
+  syncPairFields();
+  typeSelect.value = "pathway";
+  syncPairFields(true);
+  syncCollectionVisibility("pair", true);
+  el("pair-collection").value = collection;
+  omicSelect.value = payload.omics_project;
+  pairDrug.value = payload.drug;
+  pairFeature.value = set;
+  checkPairSelection();
+  location.hash = "pair";
+  renderNavigation(true);
+  setStatus("pair-status", `Pathway scores for ${set} — press Run analysis.`, false);
+}
+
+async function loadClinicalOptions() {
   clinicalOptionsRequest ??= api("/api/clinical_options").then(data => {
     const tumorTypes = (data.tumor_types || []).map(t => t.value);
     const selected = tumorTypes.includes("breast cancer") ? "breast cancer" : "all";
@@ -510,6 +810,7 @@ function syncBatchFields() {
     pair.omic_project === el("batch-omic-project").value);
   syncSelect(el("batch-ftype"), batchFeatureTypes(withOmic),
     el("batch-ftype").value, "mRNA", featureLabel);
+  syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
 }
 
 function batchMatchedCount(pairs, omicProject) {
@@ -590,10 +891,12 @@ const closePairDrug = wireSuggestions(pairDrug, (query, signal) =>
   browse: { label: "Browse all drugs", run: query => browsePairDrugs(query) }
 });
 const closePairFeature = wireSuggestions(pairFeature, (query, signal) =>
-  searchFeatures(activePair?.omic_project, activePair?.feature_type, activePair?.metric, query, signal), {
+  searchFeatures(activePair?.omic_project, activePair?.feature_type, activePair?.metric,
+    query, signal, suggestionLimit, null, currentCollection("pair")), {
   limit: suggestionLimit,
   defaultSearch: (_query, signal) => defaultFeatures(
-    [activePair?.omic_project], activePair?.feature_type, activePair?.metric, signal),
+    [activePair?.omic_project], activePair?.feature_type, activePair?.metric, signal,
+    currentCollection("pair")),
   empty: featureSearchHint,
   blocked: () => activePair ? "" : "Choose compatible datasets first.",
   browse: { label: "Browse all features", run: query => browsePairFeatures(query) }
@@ -767,6 +1070,7 @@ function syncPairFields(featureTypeChanged = false) {
   fillSelect(typeSelect, sortFeatureTypes(pairChoices(matchesMetric.filter(matchesPin), "feature_type")),
     typeSelect.value || "mRNA", featureLabel);
   syncPairHint();
+  syncCollectionVisibility("pair", typeSelect.value === "pathway");
 
   const omicChoices = matchesMetric.filter(pair => pair.feature_type === typeSelect.value);
   omicChoices.sort((a, b) => (b.omic_project === projectSelect.value) - (a.omic_project === projectSelect.value) ||
@@ -816,6 +1120,9 @@ function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
     project: drug_project, omic_project, metric, feature_type, drug, feature,
     tumor_type: tumorSelect.value
   });
+  if (feature_type === "pathway") {
+    params.set("geneset_collection", currentCollection("pair"));
+  }
   pairCheckTimer = setTimeout(async () => {
     try {
       const selection = await api(`/api/pair_selection?${params}`, { signal: controller.signal });
@@ -930,8 +1237,10 @@ const crossState = {
 
 async function searchCrossFeatures(side, query, signal) {
   const type = side === "drug" ? "drug" : crossType.value;
+  const collection = type === "pathway" ? currentCollection("cross") : null;
   const values = await Promise.all(Array.from(crossState[side], project =>
-    searchFeatures(project, type, crossMetric.value, query, signal)));
+    searchFeatures(project, type, crossMetric.value, query, signal,
+      suggestionLimit, null, collection)));
   const term = query.toLowerCase();
   const rank = value => {
     if (value === query) return 0;
@@ -957,7 +1266,8 @@ const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) =>
   searchCrossFeatures("omic", query, signal), {
   limit: suggestionLimit,
   defaultSearch: (_query, signal) =>
-    defaultFeatures([...crossState.omic], crossType.value, crossMetric.value, signal),
+    defaultFeatures([...crossState.omic], crossType.value, crossMetric.value, signal,
+      crossType.value === "pathway" ? currentCollection("cross") : null),
   empty: featureSearchHint,
   blocked: () => crossState.omic.size ? "" : "Select at least one omics dataset.",
   browse: { label: "Browse all features", run: query => browseCrossFeatures(query) }
@@ -1052,6 +1362,7 @@ function syncCrossFields() {
   syncSelect(crossTumor, ["all", ...Array.from(tumors).sort()],
     crossTumor.value, "all", tumorLabel);
   syncCrossChips(eligible);
+  syncCollectionVisibility("cross", crossType.value === "pathway");
 }
 
 crossMetric.addEventListener("change", syncCrossFields);
@@ -1232,7 +1543,9 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
     feature_type: crossType.value,
     metric: crossMetric.value,
     tumor_type: crossTumor.value,
-    min_samples: minSamples(el("cross-min-samples"))
+    min_samples: minSamples(el("cross-min-samples")),
+    geneset_collection: crossType.value === "pathway"
+      ? currentCollection("cross") : undefined
   };
   const data = await post("/api/cross", payload, signal);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
@@ -1436,7 +1749,9 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
     feature: pairSelection.feature,
     feature_type: activePair.feature_type,
     metric: activePair.metric,
-    tumor_type: tumorSelect.value
+    tumor_type: tumorSelect.value,
+    geneset_collection: activePair.feature_type === "pathway"
+      ? currentCollection("pair") : undefined
   };
   const data = await post("/api/pair", payload, signal);
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
@@ -1749,7 +2064,8 @@ const searchBatchDrugs = (query, signal, limit) => searchFeatures(
   el("batch-project").value, "drug", el("batch-metric").value, query, signal, limit);
 const searchBatchFeatures = (query, signal, limit) => searchFeatures(
   el("batch-omic-project").value, el("batch-ftype").value,
-  el("batch-metric").value, query, signal, limit);
+  el("batch-metric").value, query, signal, limit ?? suggestionLimit, null,
+  el("batch-ftype").value === "pathway" ? currentCollection("batch") : null);
 const closeBatchDrug = wireSuggestions(batchDrug, searchBatchDrugs, {
   limit: suggestionLimit,
   defaultSearch: (_query, signal) => defaultDrugs(
@@ -1761,7 +2077,8 @@ const closeBatchFeature = wireSuggestions(batchFeature, searchBatchFeatures, {
   limit: suggestionLimit,
   defaultSearch: (_query, signal) => defaultFeatures(
     [el("batch-omic-project").value], el("batch-ftype").value,
-    el("batch-metric").value, signal),
+    el("batch-metric").value, signal,
+    el("batch-ftype").value === "pathway" ? currentCollection("batch") : null),
   empty: featureSearchHint,
   browse: { label: "Browse all features", run: query => browseBatchFeatures(query) }
 });
@@ -1957,7 +2274,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
     top_n: 25,
     // The volcano draws every hit; shipping all of them would triple the
     // page payload. The CSV download re-requests them on demand.
-    plot_data: false
+    plot_data: false,
+    geneset_collection: el("batch-ftype").value === "pathway"
+      ? currentCollection("batch") : undefined
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
   if (maxRaw) payload.max_features = Number(maxRaw);
@@ -1996,6 +2315,8 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
           { key: "direction", label: "Direction" }
         ], "Batch screen results", 10, "DROMAS_batch_results"));
       }
+      const enrich = enrichBlock(payload, data);
+      if (enrich) result.append(enrich);
     }
   };
 }, () => Boolean(el("batch-project").value &&
@@ -2038,11 +2359,13 @@ function syncBatchAdvAnchor() {
 async function searchBatchAdvAnchor(query, signal) {
   const features = batchAdvFeatures();
   const type = features ? "drug" : batchAdv.ftype.value;
+  const collection = type === "pathway" ? currentCollection("batch-adv") : null;
   const selected = features ? batchAdv.drugSet : batchAdv.omicSet;
   const projects = [...selected];
   if (!projects.length) return [];
   const values = await Promise.all(projects.map(project =>
-    searchFeatures(project, type, batchAdv.metric.value, query, signal)));
+    searchFeatures(project, type, batchAdv.metric.value, query, signal,
+      suggestionLimit, null, collection)));
   const term = query.toLowerCase();
   const rank = value => value === query ? 0 : value.toLowerCase() === term ? 1
     : value.toLowerCase().startsWith(term) ? 2 : 3;
@@ -2062,7 +2385,8 @@ const closeAdvDrug = wireSuggestions(batchAdv.drug, (q, s) => searchBatchAdvAnch
 const closeAdvFeature = wireSuggestions(batchAdv.feature, (q, s) => searchBatchAdvAnchor(q, s), {
   limit: suggestionLimit,
   defaultSearch: (_query, signal) => defaultFeatures(
-    [...batchAdv.omicSet], batchAdv.ftype.value, batchAdv.metric.value, signal),
+    [...batchAdv.omicSet], batchAdv.ftype.value, batchAdv.metric.value, signal,
+    batchAdv.ftype.value === "pathway" ? currentCollection("batch-adv") : null),
   empty: featureSearchHint,
   blocked: () => batchAdv.omicSet.size ? "" : "Select at least one omics dataset.",
   browse: { label: "Browse all features", run: query => browseBatchAdvFeatures(query) }
@@ -2122,6 +2446,7 @@ function refreshBatchAdvDatasets() {
     ` · ${metricLabel(batchAdv.metric.value)}`;
   refreshBatchAdvAnchor(true);
   refreshBatchAdvStatus();
+  syncCollectionVisibility("batch-adv", batchAdv.ftype.value === "pathway");
 }
 
 // The anchor is a single value applied to every selected dataset, but the
@@ -2130,15 +2455,17 @@ function refreshBatchAdvDatasets() {
 // exist in CMP (PDO). A dataset without the anchor makes that combination
 // fail, so report the coverage up front and fall back to a value that exists.
 async function anchorCoverage(value, type, projects, metric) {
+  const collection = type === "pathway" ? currentCollection("batch-adv") : null;
   const hits = await Promise.all(projects.map(project =>
-    searchFeatures(project, type, metric, value, undefined, 1)));
+    searchFeatures(project, type, metric, value, undefined, 1, null, collection)));
   return hits.filter(list =>
     list.some(item => item.toLowerCase() === value.toLowerCase())).length;
 }
 
 async function firstAvailableAnchor(type, projects, metric) {
+  const collection = type === "pathway" ? currentCollection("batch-adv") : null;
   const hits = await Promise.all(projects.map(project =>
-    searchFeatures(project, type, metric, "", undefined, 1)));
+    searchFeatures(project, type, metric, "", undefined, 1, null, collection)));
   return hits.flat().sort((a, b) => a.localeCompare(b))[0] ?? null;
 }
 
@@ -2269,7 +2596,9 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
     effect_threshold: Number(el("batch-adv-effect").value),
     min_samples: minSamples(el("batch-adv-min-samples")),
     top_n: 100,
-    plot_data: false
+    plot_data: false,
+    geneset_collection: batchAdv.ftype.value === "pathway"
+      ? currentCollection("batch-adv") : undefined
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
   if (maxRaw) payload.max_features = Number(maxRaw);
@@ -3407,6 +3736,7 @@ window.addEventListener("hashchange", () => {
   ensureViewData();
 });
 renderNavigation();
+wireGeneSetDialog();
 
 // The landing page asks for the coverage counts and nothing else: the dataset
 // inventory and the compatible-pair list belong to views that show them. Each

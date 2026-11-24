@@ -92,51 +92,6 @@
        samples = values$samples, censor = values$censor, drug_metric = metric)
 }
 
-#' Analyse one drug x feature pair in one project
-#' @noRd
-.dromas_pair_one <- function(con, project, feature, drug, feature_type,
-                             metric, zscore, min_samples, censor_filter,
-                             tumor_type, omic_project = NULL) {
-  drug_table <- dromas_resolve_table(con, project, type = "drug",
-                                     metric = metric)
-  drug_all <- dromas_load_drug(con, project, drug, metric = metric,
-                               censor_filter = censor_filter)
-
-  omics <- if (is.null(omic_project)) {
-    dromas_resolve_omics_table(
-      con, project, feature_type, samples = names(drug_all)
-    )
-  } else {
-    list(
-      table = dromas_matrix_table(con, omic_project, feature_type),
-      project = omic_project
-    )
-  }
-  matched <- dromas_match_samples(con, omics$table, drug_table)
-  if (nrow(matched) < min_samples) {
-    stop("Only ", nrow(matched), " matched samples for ", project,
-         " / ", feature_type, " / ", drug,
-         " (min_samples = ", min_samples, ")", call. = FALSE)
-  }
-  matched <- .dromas_filter_pair_samples(con, project, matched, tumor_type)
-  if (nrow(matched) < min_samples) {
-    stop("Only ", nrow(matched), " matched samples after tumor filtering",
-         " (min_samples = ", min_samples, ")", call. = FALSE)
-  }
-
-  expr <- dromas_load_matrix(con, omics$table, features = feature, samples = matched$a)
-  values <- .dromas_pair_values(expr, drug_all, matched)
-  n <- length(values$samples)
-  if (n < min_samples) {
-    stop("Only ", n, " complete pairs for ", project, " / ", feature,
-         " / ", drug, " (min_samples = ", min_samples, ")", call. = FALSE)
-  }
-
-  project_info <- dromas_project_info(con, project)
-  .dromas_pair_result(values, project, project_info$dataset_type[[1]],
-                      omics, metric, zscore)
-}
-
 #' Resolve one side of a cross run: table, sample columns and (optionally) values
 #'
 #' `features` names the rows to keep on the screen side; `NULL` loads every
@@ -158,7 +113,8 @@
                                                           "omic_matrix"),
                                   anchor, feature_type, metric,
                                   censor_filter = "all", features = NULL,
-                                  samples = NULL, load = TRUE) {
+                                  samples = NULL, load = TRUE,
+                                  geneset_collection = NULL) {
   kind <- match.arg(kind)
   per_project <- function(project) {
     if (is.list(features)) features[[project]] else features
@@ -172,7 +128,8 @@
         table <- dromas_resolve_table(con, project, metric = metric)
         dataset_type <- dromas_project_info(con, project)$dataset_type[[1]]
       } else {
-        table <- dromas_matrix_table(con, project, feature_type)
+        table <- dromas_matrix_table(con, project, feature_type,
+                                     geneset_collection = geneset_collection)
         dataset_type <- NULL
       }
       columns <- .dromas_sample_columns(con, table)
@@ -304,7 +261,8 @@
                                 drug_projects, omic_projects, anchor,
                                 feature_type = "mRNA", metric = "auc",
                                 censor_filter = "all", tumor_type = "all",
-                                min_samples = 3L, features = NULL) {
+                                min_samples = 3L, features = NULL,
+                                geneset_collection = NULL) {
   direction <- match.arg(direction)
   if (identical(direction, "features")) {
     anchor_kind <- "drug_vector"
@@ -322,11 +280,12 @@
   # names, so no matrix is read before we know which combinations survive.
   anchor_sources <- .dromas_cross_sources(
     con, anchor_projects, anchor_kind, anchor, feature_type, metric,
-    censor_filter, load = FALSE
+    censor_filter, load = FALSE, geneset_collection = geneset_collection
   )
   screen_sources <- .dromas_cross_sources(
     con, screen_projects, screen_kind, anchor, feature_type, metric,
-    censor_filter, features = features, load = FALSE
+    censor_filter, features = features, load = FALSE,
+    geneset_collection = geneset_collection
   )
   combos <- .dromas_cross_matched(
     con, direction, drug_projects, omic_projects, anchor_sources,
@@ -339,13 +298,13 @@
   # about 467 of them).
   anchor_sources <- .dromas_cross_sources(
     con, anchor_projects, anchor_kind, anchor, feature_type, metric,
-    censor_filter, load = TRUE
+    censor_filter, load = TRUE, geneset_collection = geneset_collection
   )
   screen_sources <- .dromas_cross_sources(
     con, screen_projects, screen_kind, anchor, feature_type, metric,
     censor_filter, features = features,
     samples = .dromas_cross_screen_samples(combos, screen_projects),
-    load = TRUE
+    load = TRUE, geneset_collection = geneset_collection
   )
 
   # A table that fails to load now invalidates its combinations exactly like a
@@ -502,11 +461,15 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
                                  feature_type = "mRNA", metric = "auc",
                                  zscore = TRUE, min_samples = 3L,
                                  censor_filter = c("all", "measured"),
-                                 tumor_type = "all") {
+                                 tumor_type = "all",
+                                 geneset_collection = NULL) {
   censor_filter <- match.arg(censor_filter)
   if (length(drug) != 1L || length(feature) != 1L) {
     stop("analyzeDrugOmicCross() analyses one drug and one feature at a time",
          call. = FALSE)
+  }
+  if (identical(feature_type, "pathway")) {
+    geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
   }
 
   if (identical(drug_projects, "auto")) {
@@ -525,7 +488,7 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
   setup <- .dromas_cross_setup(
     con, "features", drug_projects, omic_projects, drug,
     feature_type, metric, censor_filter, tumor_type, min_samples,
-    features = feature
+    features = feature, geneset_collection = geneset_collection
   )
 
   rows <- list()
@@ -615,6 +578,9 @@ dromas_projects_with_metric <- function(con, metric) {
 #' @return A character vector of project names.
 #' @export
 dromas_projects_with_feature_type <- function(con, feature_type) {
+  if (identical(feature_type, "pathway")) {
+    return(dromas_projects_with_pathway(con))
+  }
   info <- tryCatch(dromas_project_info(con), error = function(e) NULL)
   if (is.null(info)) return(character(0))
   info$project_name[

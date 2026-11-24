@@ -73,6 +73,11 @@ dromas_disconnect <- function(con) {
 #' Read-only sample columns of a table (metadata columns removed)
 #' @noRd
 .dromas_sample_columns <- function(con, table, exclude = dromas_meta_columns()) {
+  # A virtual pathway table shares the sample columns of its mRNA table.
+  parsed <- dromas_pathway_parse(table)
+  if (!is.null(parsed)) {
+    table <- .dromas_pathway_mrna_table(con, parsed$project)
+  }
   fields <- DBI::dbListFields(con, table)
   setdiff(fields, exclude)
 }
