@@ -263,6 +263,24 @@ What to do depends on how the API was started:
 `DROMAS_WEB_DIR` still overrides the static directory when set. The installed
 copy is what the containers run; they hold no checkout.
 
+### Logs
+
+The API writes one line per API call and one for every failed request to
+stderr: method, path with query, status and duration. A failed call also
+carries the serialized error body, so the R reason behind a 400 is in the
+log. Static files are not logged, so a page load does not bury the calls that
+do work.
+
+Local runs redirect both services (`>> scratch/logs/api.log 2>&1`):
+
+```bash
+tail -f scratch/logs/api.log    # R API: the lines above, plus R's warnings
+tail -f scratch/logs/mcp.log    # MCP adapter: one INFO line per HTTP request
+```
+
+Every MCP tool call becomes an API call, so the API log is where a failing
+tool shows its cause.
+
 ## Drug sensitivity metrics
 
 | metric | table | scale | direction |

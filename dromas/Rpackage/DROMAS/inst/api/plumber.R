@@ -338,6 +338,42 @@ pr <- plumber::pr_post(pr, "/api/enrich", function(req, res) {
   })
 })
 
+# ---- request log -------------------------------------------------------
+#
+# One line per completed API call, plus any request that failed (a missing
+# asset included). Static files bypass plumber's hooks, so a page load does
+# not bury the calls that do work. message() writes to stderr, so the line
+# lands in the service log next to R's warnings and errors. A failed call
+# also carries the serialized body, which is how .handle() surfaces the R
+# error message: a 400 in the browser, its cause in the log.
+pr <- plumber::pr_hook(pr, "preroute", function(req) {
+  req$dromas_started <- proc.time()[["elapsed"]]
+})
+pr <- plumber::pr_hook(pr, "postserialize", function(req, res) {
+  status <- as.integer(res$status %||% 200L)
+  path <- as.character(req$PATH_INFO %||% "")
+  if (!startsWith(tolower(path), "/api/") && status < 400L) {
+    return(invisible())
+  }
+  started <- req$dromas_started %||% proc.time()[["elapsed"]]
+  ms <- round((proc.time()[["elapsed"]] - started) * 1000)
+  query <- sub("^\\?", "", as.character(req$QUERY_STRING %||% ""))
+  target <- if (nzchar(query)) {
+    paste0(path, "?", substr(query, 1L, 120L))
+  } else {
+    path
+  }
+  line <- sprintf("[%s] %s %s -> %d (%d ms)",
+                  format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+                  req$REQUEST_METHOD %||% "?", target, status, ms)
+  if (status >= 400L) {
+    body <- tryCatch(paste(as.character(res$body), collapse = ""),
+                     error = function(e) "")
+    if (nzchar(body)) line <- paste0(line, " | ", substr(body, 1L, 300L))
+  }
+  message(line)
+})
+
 # ---- web assets --------------------------------------------------------
 #
 # The page must never mix an old script with a new page. Two rules make
