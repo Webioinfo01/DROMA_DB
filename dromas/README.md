@@ -281,6 +281,15 @@ tail -f scratch/logs/mcp.log    # MCP adapter: one INFO line per HTTP request
 Every MCP tool call becomes an API call, so the API log is where a failing
 tool shows its cause.
 
+### Service panel
+
+`python3 dromas/scripts/panel.py` serves a status page for both services at
+http://127.0.0.1:8010/ (standard library only). It shows up/down, PID,
+uptime, the API's health fields and the tail of both logs, refreshed every
+two seconds. It is its own process and probes each side separately, so one
+service being down never hides the other's status. Health probes stay out of
+the request log.
+
 ## Drug sensitivity metrics
 
 | metric | table | scale | direction |
