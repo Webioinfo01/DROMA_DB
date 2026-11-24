@@ -850,7 +850,7 @@ function syncBatchProjects() {
     : (names.includes("CCLE") ? "CCLE" : names[0]);
   fillSelect(select, names, chosen, projectLabel);
   syncBatchFields();
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 }
 
 async function loadProjects() {
@@ -2110,7 +2110,7 @@ function syncBatchAnchor() {
   for (const node of document.querySelectorAll("[data-batch-anchor]")) {
     node.hidden = (node.dataset.batchAnchor === "drug") !== features;
   }
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 }
 
 let batchCheck;
@@ -2118,6 +2118,32 @@ let batchCheck;
 // Only a known miss disables the run button; a pending check does not, so a
 // click is never swallowed between blur and validation.
 let batchAnchorState = { value: null, ok: null, canonical: null };
+
+// A dataset switch carries the anchor into a scope where it may not exist.
+// Remember the last value that worked in each scope so returning to a dataset
+// restores what the user had there, and pick a measured value on a first
+// visit instead of dead-ending on a red warning. Typing by hand still gets
+// the miss-and-suggest treatment: only cascades auto-pick.
+const batchAnchorMemory = new Map();
+
+function batchAnchorKey(features) {
+  return features
+    ? ["drug", el("batch-project").value, el("batch-metric").value].join("|")
+    : ["feature", el("batch-omic-project").value, el("batch-ftype").value,
+       currentCollection("batch")].join("|");
+}
+
+async function firstBatchAnchor(features, signal) {
+  if (!features) {
+    const list = await searchBatchFeatures("", signal, 1);
+    return list[0] ?? null;
+  }
+  // The empty drug picker suggests the most-measured drugs; take its first
+  // entry so an automatic pick matches what the picker would offer.
+  const { values } = await defaultDrugs([el("batch-project").value],
+    el("batch-metric").value, signal);
+  return values[0] ?? null;
+}
 
 function batchFrame(features) {
   return features
@@ -2145,8 +2171,10 @@ function clearAnchorWarning(nodes) {
 }
 
 // A miss is reported next to the field, with a few values the dataset does
-// measure. The input keeps what the user typed: changing the anchor for them
-// silently would make the result provenance a guess.
+// measure. A value the user typed is kept as typed — silently replacing it
+// would make the result provenance a guess. Scope changes (dataset, metric,
+// omics, feature type, collection) are allowed to pick a measured value
+// instead; see refreshBatchAnchor(autoPick).
 function showAnchorProblem(nodes, message, choices) {
   nodes.text.textContent = message;
   nodes.choices.replaceChildren(...choices.map(choice => {
@@ -2178,14 +2206,28 @@ async function availableBatchAnchor(signal) {
   return results[0]?.toLowerCase() === value.toLowerCase() ? results[0] : null;
 }
 
-async function checkBatchAnchor(features, signal) {
+async function checkBatchAnchor(features, signal, autoPick = false) {
   const nodes = batchAnchorNodes(features);
   const frame = batchFrame(features);
   const value = nodes.input.value.trim();
   if (batchAnchorState.ok === true && batchAnchorState.value === value) {
     return batchAnchorState.canonical;
   }
+  const pick = async () => {
+    const key = batchAnchorKey(features);
+    const next = batchAnchorMemory.get(key) ?? await firstBatchAnchor(features, signal);
+    if (!next) return null;
+    nodes.input.value = next;
+    batchAnchorState = { value: next, ok: true, canonical: next };
+    batchAnchorMemory.set(key, next);
+    clearAnchorWarning(nodes);
+    return next;
+  };
   if (!value) {
+    if (autoPick) {
+      const picked = await pick();
+      if (picked) return picked;
+    }
     batchAnchorState = { value: "", ok: false, canonical: null };
     showAnchorProblem(nodes,
       `Search for a ${features ? "drug" : "feature"} measured in ${frame.dataset}.`,
@@ -2195,8 +2237,13 @@ async function checkBatchAnchor(features, signal) {
   const available = await availableBatchAnchor(signal);
   if (available) {
     batchAnchorState = { value, ok: true, canonical: available };
+    batchAnchorMemory.set(batchAnchorKey(features), available);
     clearAnchorWarning(nodes);
     return available;
+  }
+  if (autoPick) {
+    const picked = await pick();
+    if (picked) return picked;
   }
   batchAnchorState = { value, ok: false, canonical: null };
   showAnchorProblem(nodes,
@@ -2205,7 +2252,7 @@ async function checkBatchAnchor(features, signal) {
   return null;
 }
 
-async function refreshBatchAnchor() {
+async function refreshBatchAnchor(autoPick = false) {
   closeBatchDrug();
   closeBatchFeature();
   batchCheck?.abort();
@@ -2215,6 +2262,7 @@ async function refreshBatchAnchor() {
   const features = batchDirectionValue() === "features";
   const nodes = batchAnchorNodes(features);
   const frame = batchFrame(features);
+  const before = nodes.input.value.trim();
   nodes.scope.textContent = `${frame.dataset} · ${frame.qualifier}`;
   clearAnchorWarning(nodes);
   batchAnchorState = { value: null, ok: null, canonical: null };
@@ -2230,15 +2278,17 @@ async function refreshBatchAnchor() {
     return;
   }
   try {
-    const anchor = await checkBatchAnchor(features, controller.signal);
+    const anchor = await checkBatchAnchor(features, controller.signal, autoPick);
     if (!controller.signal.aborted && anchor) {
       const pair = compatiblePairs.find(entry =>
         entry.drug_project === el("batch-project").value &&
         entry.omic_project === el("batch-omic-project").value &&
         entry.metric === el("batch-metric").value &&
         entry.feature_type === el("batch-ftype").value);
+      const switched = autoPick && anchor !== before
+        ? ` Switched to ${anchor}, which ${frame.dataset} measures.` : "";
       setStatus("batch-status",
-        `${fmt(pair?.n_matched ?? 0)} matched samples.`);
+        `${fmt(pair?.n_matched ?? 0)} matched samples.${switched}`);
     }
   } catch (error) {
     if (!controller.signal.aborted) {
@@ -2255,15 +2305,15 @@ async function refreshBatchAnchor() {
 batchDirection.addEventListener("change", syncBatchAnchor);
 el("batch-project").addEventListener("change", () => {
   syncBatchFields();
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 });
 el("batch-omic-project").addEventListener("change", () => {
   syncBatchFields();
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 });
 el("batch-metric").addEventListener("change", () => {
   syncBatchFields();
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 });
 // Switching to pathway scores changes what the Feature field can hold: a
 // pathway set is not a gene. Start the anchor empty, reveal the collection
@@ -2272,11 +2322,11 @@ el("batch-metric").addEventListener("change", () => {
 el("batch-ftype").addEventListener("change", async () => {
   batchFeature.value = "";
   await syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 });
 el("batch-collection").addEventListener("change", () => {
   batchFeature.value = "";
-  refreshBatchAnchor();
+  refreshBatchAnchor(true);
 });
 for (const input of [batchDrug, batchFeature]) {
   input.addEventListener("input", () => {
@@ -2285,7 +2335,9 @@ for (const input of [batchDrug, batchFeature]) {
     clearAnchorWarning(batchAnchorNodes(input === batchDrug));
     batchAnalysis.reset();
   });
-  input.addEventListener("change", refreshBatchAnchor);
+  // An arrow, not the function itself: the change event would arrive as the
+  // autoPick argument and turn a typed value into an automatic pick.
+  input.addEventListener("change", () => refreshBatchAnchor());
 }
 
 const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
