@@ -254,12 +254,19 @@ async function downloadFigure(button) {
   const buttons = [...actions.querySelectorAll("button")];
   const label = button.textContent;
   buttons.forEach(control => { control.disabled = true; });
-  button.textContent = "Preparing…";
+  // the server recomputes the analysis to produce the table
+  button.textContent = button.dataset.figureData ? "Fetching table…" : "Preparing…";
   try {
     if (button.dataset.figureData) {
       let rows = figureRows(options.data, name);
       if (!rows?.length && options.dataRequest) {
+        // The server recomputes the whole analysis to answer this, so keep
+        // the table on the panel: a second click on the same figure reuses it.
         rows = figureRows(await options.dataRequest(), name);
+        if (rows?.length) {
+          options.data = options.data
+            ? { ...options.data, [name]: rows } : { [name]: rows };
+        }
       }
       if (!rows?.length) throw new Error("This figure has no table to download.");
       downloadText(`${options.name || "DROMAS"}_${name}.csv`, rowsCsv(rows));
