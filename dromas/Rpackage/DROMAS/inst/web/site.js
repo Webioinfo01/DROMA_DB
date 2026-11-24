@@ -296,11 +296,11 @@ function tableBlock(rows, columns, label, emptyMessage, filename) {
   const id = `table-set-${++tableSetCount}`;
   tableSets.set(id, { rows, columns, filename });
   return `<div class="table-block" data-table-set="${id}">
-    <div class="table-actions" role="group" aria-label="Download table">
-      <button class="button secondary" type="button" data-table-download="${id}">Download CSV</button>
-      <span class="figure-status" role="status"></span>
-    </div>
     ${table(rows, columns, label, emptyMessage)}
+    <div class="table-actions" role="group" aria-label="Download table">
+      <span class="figure-status" role="status"></span>
+      <button class="button secondary" type="button" data-table-download="${id}">Download CSV</button>
+    </div>
   </div>`;
 }
 
@@ -740,10 +740,10 @@ function renderDatasets() {
   ], "Dataset inventory", 20, false);
   details.open = true;
   const actions = document.createElement("div");
-  actions.className = "form-actions";
+  actions.className = "table-actions";
   actions.innerHTML = `<button class="button secondary" id="datasets-download" type="button">Download CSV</button>`;
   actions.querySelector("button").addEventListener("click", downloadDatasets);
-  details.querySelector(".result-details-body").prepend(actions);
+  details.querySelector(".result-details-body").append(actions);
   el("browse-result").replaceChildren(details);
   setStatus("browse-status", "");
 }
@@ -1406,13 +1406,12 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
   const safeName = filename || `DROMAS_${label.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
   const download = rows.length && filename !== false
     ? `<div class="table-actions" role="group" aria-label="Download table">
-        <button class="button secondary table-download" type="button">Download CSV</button>
         <span class="figure-status" role="status"></span>
+        <button class="button secondary table-download" type="button">Download CSV</button>
       </div>`
     : "";
   details.innerHTML = `<summary><span>${esc(label)}</span><span class="disclosure-count">${fmt(rows.length)}</span></summary>
     <div class="result-details-body">
-      ${download}
       <div class="result-table"></div>
       <div class="table-pagination"${rows.length <= pageSize ? " hidden" : ""}>
         <p class="status" role="status"></p>
@@ -1421,6 +1420,7 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
           <button class="button secondary" type="button">Next</button>
         </div>
       </div>
+      ${download}
     </div>`;
   const [previous, next] = details.querySelectorAll(".page-buttons button");
   const downloadButton = details.querySelector(".table-download");
@@ -3075,9 +3075,10 @@ function renderDrugFeature(data, drug) {
     const safeName = d.project.replace(/[^A-Za-z0-9_-]/g, "_");
     html += `<details class="disclosure df-detail"><summary><span>${esc(d.project)} response values</span><span class="disclosure-count">${fmt(d.n_measured)} of ${fmt(d.n_samples)} measured</span></summary>`;
     html += `<div class="df-detail-body">`;
-    html += `<div class="df-detail-actions"><button class="button secondary" type="button" data-df-download="${esc(d.project)}">Download CSV</button>`;
+    html += pagedDetails(d.values, cols, `${d.project} samples`, 10, false);
+    html += `<div class="table-actions df-detail-actions">`;
+    html += `<button class="button secondary" type="button" data-df-download="${esc(d.project)}">Download CSV</button>`;
     html += `<button class="button secondary" type="button" data-df-pair="${esc(d.project)}">Open in Pair analysis &rarr;</button></div>`;
-    html += pagedDetails(d.values, cols, `${d.project} samples`);
     html += `</div></details>`;
   }
   result.innerHTML = html;
@@ -3264,7 +3265,7 @@ dfDrug.addEventListener("input", () => {
 const browseForm = {
   samples: {
     project: el("sa-project"), tumor: el("sa-tumor"), q: el("sa-q"),
-    status: "sa-status", result: "samples-result", download: "sa-download",
+    status: "sa-status", result: "samples-result",
     summaryLabel: "Sample annotations",
     columns: [
       { key: "SampleID", label: "Sample ID" },
@@ -3300,7 +3301,7 @@ const browseForm = {
   },
   drugs: {
     project: el("da-project"), q: el("da-q"),
-    status: "da-status", result: "drugs-result", download: "da-download",
+    status: "da-status", result: "drugs-result",
     summaryLabel: "Drug annotations",
     columns: [
       { key: "DrugName", label: "Drug" },
@@ -3343,9 +3344,11 @@ function renderBrowseTable(kind, data) {
   state.total = data.total || 0;
   state.has_more = data.has_more || false;
 
+  const previousDetails = result.querySelector("details");
   const details = document.createElement("details");
   details.className = "disclosure result-details";
-  details.open = true;
+  // Keep a reader's collapsed/expanded choice when filters refresh the table.
+  details.open = previousDetails ? previousDetails.open : true;
   details.innerHTML = `<summary><span>${esc(cfg.summaryLabel)}</span>
       <span class="disclosure-count">${fmt(state.total)} rows</span></summary>
     <div class="result-details-body">
@@ -3361,6 +3364,10 @@ function renderBrowseTable(kind, data) {
           <span data-browse-page-total></span>
         </label>
       </div>
+      <div class="table-actions" role="group" aria-label="Download table">
+        <span class="figure-status" data-browse-download-status role="status"></span>
+        <button class="button secondary" type="button" data-browse-download>Download CSV</button>
+      </div>
     </div>`;
   result.replaceChildren(details);
 
@@ -3370,6 +3377,13 @@ function renderBrowseTable(kind, data) {
   const pageInput = details.querySelector("[data-browse-page-input]");
   const pageTotal = details.querySelector("[data-browse-page-total]");
   const [previous, next] = details.querySelectorAll("[data-browse-page]");
+  const downloadButton = details.querySelector("[data-browse-download]");
+  const downloadStatus = details.querySelector("[data-browse-download-status]");
+  downloadButton.disabled = !state.total;
+  downloadButton.textContent = state.total
+    ? `Download CSV (${fmt(state.total)} rows)`
+    : "Download CSV";
+  downloadButton.addEventListener("click", () => downloadBrowse(kind, downloadButton, downloadStatus));
 
   function showPage() {
     const from = state.total ? state.offset + 1 : 0;
@@ -3406,15 +3420,31 @@ function renderBrowseTable(kind, data) {
   setStatus(cfg.status, "");
 }
 
+// Auto-refresh can overlap (tumour options resolve asynchronously, the
+// debounced search fires while a page request is in flight), so only the
+// newest request for a table is allowed to render.
+const browseRequest = { samples: 0, drugs: 0 };
+
 async function loadBrowse(kind) {
   const cfg = browseForm[kind];
+  const seq = ++browseRequest[kind];
   setStatus(cfg.status, `Loading ${kind}…`);
   try {
     const data = await api(`/api/annotations?${cfg.params()}`);
+    if (seq !== browseRequest[kind]) return;
     renderBrowseTable(kind, data);
   } catch (error) {
+    if (seq !== browseRequest[kind]) return;
     setStatus(cfg.status, `Could not load ${kind}. ${error.message}`, true);
   }
+}
+
+// Filters apply as soon as they change: annotation tables are cheap paged
+// queries, and an explicit "Show" click only stood between the reader and
+// the rows they had already chosen.
+function reloadBrowse(kind) {
+  browseState[kind].offset = 0;
+  loadBrowse(kind);
 }
 
 // The tumour-type select follows the chosen dataset: values come from
@@ -3473,22 +3503,33 @@ function fillBrowseTumorSelect(select, types) {
 }
 
 el("sa-project").addEventListener("change", () => {
-  browseState.samples.offset = 0;
+  // A tumour-type value from the previous dataset may not exist in the new
+  // one; reset it so the reload is computed from the filters on screen.
+  el("sa-tumor").value = "all";
   syncBrowseTumorOptions();
+  reloadBrowse("samples");
 });
+el("sa-tumor").addEventListener("change", () => reloadBrowse("samples"));
+el("da-project").addEventListener("change", () => reloadBrowse("drugs"));
 
 // CSV download walks every page so the file holds all matching rows, not just
 // the visible page. The 1000-row page size matches the API's per-request cap.
-async function downloadBrowse(kind) {
+async function downloadBrowse(kind, button, status) {
   const cfg = browseForm[kind];
-  const state = browseState[kind];
-  setStatus(cfg.status, "Preparing CSV…");
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Preparing…";
+  if (status) status.textContent = "";
   try {
     const all = [];
+    // Snapshot the filters once: the table may be queried again while the
+    // CSV pages are still being fetched, and the file must stay the table
+    // the reader actually downloaded.
+    const base = cfg.params();
     let offset = 0;
     const pageSize = 1000;
     while (true) {
-      const params = cfg.params();
+      const params = new URLSearchParams(base);
       params.set("limit", pageSize);
       params.set("offset", offset);
       const data = await api(`/api/annotations?${params}`);
@@ -3503,34 +3544,31 @@ async function downloadBrowse(kind) {
       lines.push(keys.map(k => `"${String(browseColumnValue(row, k)).replace(/"/g, '""')}"`).join(","));
     }
     downloadText(`DROMAS_${kind}_annotations.csv`, lines.join("\n"));
-    setStatus(cfg.status, `Downloaded ${fmt(all.length)} rows.`);
+    if (status) status.textContent = `Saved ${fmt(all.length)} rows.`;
   } catch (error) {
-    setStatus(cfg.status, `Could not download CSV. ${error.message}`, true);
+    if (status) status.textContent = `Download failed. ${error.message}`;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
   }
 }
 
 for (const kind of ["samples", "drugs"]) {
-  const cfg = browseForm[kind];
   el(`${kind}-form`).addEventListener("submit", event => {
     event.preventDefault();
-    browseState[kind].offset = 0;
-    loadBrowse(kind);
+    reloadBrowse(kind);
   });
-  el(cfg.download).addEventListener("click", () => downloadBrowse(kind));
 }
 
 // Live search with a short debounce, matching the analysis pickers' feel:
-// typing re-queries the first page without waiting for Enter or the button.
+// typing re-queries the first page without waiting for Enter or a button.
 let browseSearchTimer = null;
 for (const kind of ["samples", "drugs"]) {
   const input = browseForm[kind].q;
   if (!input) continue;
   input.addEventListener("input", () => {
     clearTimeout(browseSearchTimer);
-    browseSearchTimer = setTimeout(() => {
-      browseState[kind].offset = 0;
-      loadBrowse(kind);
-    }, 300);
+    browseSearchTimer = setTimeout(() => reloadBrowse(kind), 300);
   });
 }
 
@@ -3539,10 +3577,14 @@ const projectLabelSafe = value => value === "" ? "All datasets" : projectLabel(v
 
 function syncBrowseProjectOptions() {
   const names = projects.map(p => p.project_name).sort();
-  for (const select of [el("sa-project"), el("da-project")]) {
-    const chosen = select.value;
-    fillSelect(select, ["", ...names], chosen, projectLabelSafe);
-  }
+  // The drugs view only offers datasets whose response tables carry drug
+  // annotations: an omics-only project could never fill that table.
+  const drugNames = projects
+    .filter(p => (p.drug_count || 0) > 0)
+    .map(p => p.project_name)
+    .sort();
+  fillSelect(el("sa-project"), ["", ...names], el("sa-project").value, projectLabelSafe);
+  fillSelect(el("da-project"), ["", ...drugNames], el("da-project").value, projectLabelSafe);
   // Warm one hero draw so the first click does not start from cold.
   if (typeof requestIdleCallback === "function") {
     requestIdleCallback(warmSurprise, { timeout: 2000 });

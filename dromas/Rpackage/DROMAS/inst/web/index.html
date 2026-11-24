@@ -127,11 +127,7 @@
             <div><label for="sa-tumor">Tumor type</label><select id="sa-tumor"><option value="all">All tumor types</option></select></div>
             <div class="browse-search"><label for="sa-q">Search</label><input id="sa-q" type="search" placeholder="Sample or Cellosaurus ID, tumor type, subtype" autocomplete="off"></div>
           </div>
-          <div class="form-actions">
-            <button class="button primary" id="sa-run" type="submit">Show samples</button>
-            <button class="button secondary" id="sa-download" type="button">Download CSV</button>
-            <p class="status" id="sa-status" role="status"></p>
-          </div>
+          <p class="status browse-status" id="sa-status" role="status"></p>
         </form>
         <div class="results" id="samples-result"></div>
       </div>
@@ -152,11 +148,7 @@
             <div><label for="da-project">Dataset</label><select id="da-project"><option value="">All datasets</option></select></div>
             <div class="browse-search"><label for="da-q">Search</label><input id="da-q" type="search" placeholder="Drug name, MOA, or target" autocomplete="off"></div>
           </div>
-          <div class="form-actions">
-            <button class="button primary" id="da-run" type="submit">Show drugs</button>
-            <button class="button secondary" id="da-download" type="button">Download CSV</button>
-            <p class="status" id="da-status" role="status"></p>
-          </div>
+          <p class="status browse-status" id="da-status" role="status"></p>
         </form>
         <div class="results" id="drugs-result"></div>
       </div>

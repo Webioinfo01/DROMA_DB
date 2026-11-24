@@ -667,7 +667,7 @@ td.action { white-space: nowrap; text-align: right; }
 }
 /* Every figure and result table carries its own download controls: three
    image formats plus the table it was drawn from. */
-.figure-actions, .table-actions {
+.figure-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -676,7 +676,23 @@ td.action { white-space: nowrap; text-align: right; }
   border-top: 1px solid var(--line);
 }
 .figures figcaption + .figure-actions { border-top: 0; padding-top: 0; }
-.figure-actions .button, .table-actions .button {
+.figure-actions .button {
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+/* Table downloads sit after the rows they export: the reader scans the
+   table first, then saves it. Right-aligned so the control never floats
+   above the data it belongs to. */
+.table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+.table-actions .button {
   padding: 5px 10px;
   font-size: 0.78rem;
   letter-spacing: 0.02em;
@@ -685,8 +701,6 @@ td.action { white-space: nowrap; text-align: right; }
   color: var(--muted);
   font-size: 0.8rem;
 }
-.table-block > .table-actions { padding: 0 0 10px; border-top: 0; }
-.result-details-body > .table-actions { padding: 0 0 10px; border-top: 0; }
 
 /* Whole-library figures on the Browse Data views: one figure per view,
    swapped by the plot-switch control, never re-rendered on filter changes. */
@@ -932,15 +946,12 @@ td.action { white-space: nowrap; text-align: right; }
 /* ---- Drug Feature details ---- */
 .df-detail { margin-top: 12px; }
 .df-detail-body { padding: 12px 15px 16px; border-top: 1px solid var(--line); }
-.df-detail-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 12px;
-}
+.df-detail-actions { margin-top: 12px; }
 
 /* ---- Browse Data annotation views ---- */
 .browse-form { margin: 18px 0 8px; }
+.browse-status { margin: 10px 2px 0; }
+.browse-status:empty { display: none; }
 .browse-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 2fr);
