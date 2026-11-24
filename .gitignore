@@ -66,6 +66,11 @@ Input/*.sqlite-wal
 /article/table/*_backup.xlsx
 
 # ── 通用产物 ─────────────────────────────────────────────
+# R 包的编译产物：装包/`pkgload::load_all()` 时生成。入库后 `R CMD INSTALL`
+# 会复用旧 .o（load_all 留下的是 -O0）只重新链接，装出来的是未优化代码。
+*.o
+*.so
+*.o.tmp
 # 图与表都可由脚本重算
 *.png
 *.pdf

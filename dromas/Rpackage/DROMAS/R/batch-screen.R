@@ -97,20 +97,19 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     stop("Only ", length(anchor), " complete pairs (min_samples = ",
          min_samples, ")", call. = FALSE)
   }
-  rho <- suppressWarnings(stats::cor(
-    t(screen), anchor, method = "spearman", use = "pairwise.complete.obs"
-  ))
-  rho <- as.numeric(rho)
-  n <- rowSums(!is.na(screen))
+  # rho and the per-row tie flag in one pass (see spearman-rows.R)
+  stats_ <- .dromas_spearman_rows(screen, anchor)
+  rho <- stats_$rho
+  n <- stats_$n
   ok <- is.finite(rho) & n >= min_samples & n > 2
   rho <- rho[ok]
   n <- n[ok]
+  tied <- stats_$tied[ok]
   feature_ids <- rownames(screen)[ok]
-  screen <- screen[ok, , drop = FALSE]
 
   # The same p-value the pair page reports: exact when the paired ranks are
   # tie-free, the t approximation otherwise (see cor.test()).
-  p <- .dromas_spearman_p(rho, n, .dromas_any_ties(screen, anchor))
+  p <- .dromas_spearman_p(rho, n, tied)
   data <- data.frame(
     feature_id = feature_ids,
     effect_size = rho,

@@ -401,16 +401,14 @@
   if (!any(ok)) return(NULL)
   sub <- pairs$sub[ok, , drop = FALSE]
   n <- pairs$n[ok]
-  rho <- suppressWarnings(stats::cor(
-    t(sub), pairs$anchor_values, method = "spearman",
-    use = "pairwise.complete.obs"
-  ))
-  rho <- as.numeric(rho)
+  # rho and the per-row tie flag in one pass (see spearman-rows.R)
+  stats_ <- .dromas_spearman_rows(sub, pairs$anchor_values)
+  rho <- stats_$rho
   # rho is NA for a constant row; the pair workflow rejects a constant
   # vector, so drop the NA rows here too
   ok <- is.finite(rho)
   if (!any(ok)) return(NULL)
-  sub <- sub[ok, , drop = FALSE]
+  feature_id <- rownames(sub)[ok]
   n <- n[ok]
   rho <- rho[ok]
   data.frame(
@@ -418,9 +416,9 @@
     drug_project = combo$drug_project,
     omics_project = combo$omic_project,
     dataset_type = combo$dataset_type,
-    feature_id = rownames(sub),
+    feature_id = feature_id,
     effect = rho,
-    p = .dromas_spearman_p(rho, n, .dromas_any_ties(sub, pairs$anchor_values)),
+    p = .dromas_spearman_p(rho, n, stats_$tied[ok]),
     n = as.integer(n),
     stringsAsFactors = FALSE
   )

@@ -44,6 +44,10 @@
 #' different sample subsets (missing values differ per row), so both sides
 #' are checked per row, on that row's complete pairs: ties among the
 #' feature values, or ties in the anchor values among the paired samples.
+#'
+#' The screens now get this flag from [.dromas_spearman_rows()] in the same
+#' pass as rho. This per-row R loop is kept as the independent reference the
+#' tests compare that flag against (test-spearman-rows.R).
 #' @param sub Features x samples, NA where missing.
 #' @param anchor_values The anchor vector, one value per column of `sub`,
 #'   all finite.

@@ -75,24 +75,23 @@ batchFindSignificantFeatures <- function(con, project, drug,
          " / ", drug, " (min_samples = ", min_samples, ")", call. = FALSE)
   }
 
-  rho <- suppressWarnings(stats::cor(
-    t(mat), y, method = "spearman", use = "pairwise.complete.obs"
-  ))
-  rho <- as.numeric(rho)
+  # rho and the per-row tie flag in one pass (see spearman-rows.R)
+  stats_ <- .dromas_spearman_rows(mat, y)
+  rho <- stats_$rho
 
   # y has been filtered to finite values, so the paired count per feature is
   # simply its number of non-missing expression values
-  n <- rowSums(!is.na(mat))
+  n <- stats_$n
 
   ok <- is.finite(rho) & n >= min_samples & n > 2
   rho <- rho[ok]
   n <- n[ok]
+  tied <- stats_$tied[ok]
   feature_ids <- rownames(mat)[ok]
-  mat <- mat[ok, , drop = FALSE]
 
   # The same p-value the pair page reports: exact when the paired ranks are
   # tie-free, the t approximation otherwise (see cor.test()).
-  p <- .dromas_spearman_p(rho, n, .dromas_any_ties(mat, y))
+  p <- .dromas_spearman_p(rho, n, tied)
 
   data <- data.frame(
     feature_id = feature_ids,
