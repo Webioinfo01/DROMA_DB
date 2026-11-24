@@ -151,8 +151,8 @@
             matrix(numeric(0), nrow = 0L, ncol = 0L,
                    dimnames = list(character(0), character(0)))
           } else {
-            dromas_load_matrix(con, table, features = per_project(project),
-                               samples = selected)
+            .dromas_load_matrix_cached(con, table, features = per_project(project),
+                                       samples = selected)
           }
         }
       }

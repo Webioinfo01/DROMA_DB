@@ -15,7 +15,11 @@ services:
     ports:
       - "8000:8000"
     restart: unless-stopped
-    mem_limit: 512m
+    # The API keeps the matrices of the last screens in memory (default
+    # DROMAS_MATRIX_CACHE_MB=800: one default advanced screen reads ~700 MB,
+    # and an R screen needs ~150 MB to work). The cache caps itself at 60% of
+    # this limit, so a smaller container stays alive but caches less.
+    mem_limit: 2g
     healthcheck:
       test: ["CMD", "Rscript", "-e", "stopifnot(nchar(system('curl -sf http://127.0.0.1:8000/api/health', intern=TRUE)) > 0)"]
       interval: 30s

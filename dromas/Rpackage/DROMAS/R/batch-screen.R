@@ -74,9 +74,9 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     anchor <- dromas_load_drug(con, drug_project, drug, metric = metric,
                                censor_filter = censor_filter,
                                samples = matched$b)
-    screen <- dromas_load_matrix(con, omics_table, samples = matched$a,
-                                  features = .dromas_first_feature_ids(
-                                    con, omics_table, max_features))
+    screen <- .dromas_load_matrix_cached(con, omics_table, samples = matched$a,
+                                         features = .dromas_first_feature_ids(
+                                           con, omics_table, max_features))
   } else {
     if (is.null(feature)) {
       stop("'feature' is required for a drug screen", call. = FALSE)
@@ -85,9 +85,9 @@ batchScreen <- function(con, direction = c("features", "drugs"),
                                      samples = matched$a)
     anchor <- as.numeric(anchor_mat[1, ])
     names(anchor) <- colnames(anchor_mat)
-    screen <- dromas_load_matrix(con, drug_table, samples = matched$b,
-                                  features = .dromas_first_feature_ids(
-                                    con, drug_table, max_features))
+    screen <- .dromas_load_matrix_cached(con, drug_table, samples = matched$b,
+                                         features = .dromas_first_feature_ids(
+                                           con, drug_table, max_features))
   }
 
   keep <- is.finite(anchor) & !is.na(anchor)

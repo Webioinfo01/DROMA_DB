@@ -58,8 +58,8 @@ batchFindSignificantFeatures <- function(con, project, drug,
   )
   matched <- dromas_match_samples(con, omics$table, drug_table)
 
-  mat <- dromas_load_matrix(con, omics$table, features = NULL,
-                            samples = matched$a)
+  mat <- .dromas_load_matrix_cached(con, omics$table, features = NULL,
+                                    samples = matched$a)
   if (!is.null(max_features)) {
     mat <- mat[utils::head(rownames(mat), max_features), , drop = FALSE]
   }

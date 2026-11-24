@@ -15,6 +15,10 @@
 #                package snapshot)
 #   DROMAS_CTRDB path to ctrdb.sqlite
 #   DROMAS_PORT  listen port (default 8000)
+#   DROMAS_MATRIX_CACHE_MB  memory the API process may keep for matrices it
+#                has read (default 800; 0 turns it off). A long-lived
+#                process re-reads the same tables on every screen, and moving
+#                a wide table into R is seconds of CPU per request.
 
 .dromas_script_file <- local({
   args <- commandArgs(trailingOnly = FALSE)
@@ -72,6 +76,17 @@ ctrdb <- if (nzchar(.ctrdb_path) && file.exists(.ctrdb_path)) {
   dromas_connect(.ctrdb_path)
 } else {
   NULL
+}
+# Every request of this process re-reads the same wide tables; keep them.
+# Keyed by database file (read-only for the process' life), so a rebuilt
+# database is picked up by restarting the API, like the package's other caches.
+# Top-level code here cannot use bare internal names under
+# pkgload::load_all(export_all = FALSE), hence the :::.
+.dromas_matrix_cache <- DROMAS:::.dromas_api_enable_matrix_cache()
+if (.dromas_matrix_cache$limit < .dromas_matrix_cache$requested) {
+  message("DROMAS API: memory limited to ",
+          round(DROMAS:::.dromas_cgroup_memory_limit_bytes() / 1024^2),
+          " MB; matrix cache capped at ", .dromas_matrix_cache$limit, " MB")
 }
 
 .handle <- function(res, expr) {
