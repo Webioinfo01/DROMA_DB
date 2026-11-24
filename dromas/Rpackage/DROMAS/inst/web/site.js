@@ -3465,10 +3465,14 @@ async function syncBrowseTumorOptions() {
     const data = project
       ? await api(`/api/tumor_types?project=${encodeURIComponent(project)}`)
       : await browseAllTumorTypes();
+    // A slower response for a dataset the reader already left must not
+    // overwrite the newer dataset's tumour list.
+    if (el("sa-project").value !== project) return;
     const types = (data.tumor_types || []).map(t => ({ value: t.tumor_type ?? t.value, n: t.n }));
     browseTumorCache.set(project, types);
     fillBrowseTumorSelect(select, types);
   } catch (error) {
+    if (el("sa-project").value !== project) return;
     // A failed option load must not break the table: keep "all" only.
     fillBrowseTumorSelect(select, []);
   }
