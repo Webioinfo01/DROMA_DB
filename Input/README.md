@@ -413,10 +413,13 @@ GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺
 - **验收**：新库按 `log_transform = FALSE` 读出的值与旧库按 `TRUE` 读出的值
   在 45 张可用表上逐位相同（`identical()`，含 TCGA_PAAD 58,387×46 与 GSE9782 4,412×338 全矩阵），
   所以任何已报告的数字都不变。
-- **三边同步**：`ctrdb.sqlite` 文件已换（350M → 426M），mlab / biotrainee / dinglab 上的副本
-  需要重新 rsync；旧副本在读取时仍会被 R 包按 `identity` 原样返回，即**变成未取 log 的原始计数**，
-  所以不同步会让临床验证结果静默出错。重建：`python3 Input/scripts/ctrdb_log2.py --check`
-  后 `--out <新文件>`，再 `--verify <新文件>`（逐格比对 5,312 万个单元格）。
+- **数据只在 mac 本地**：`Input/ctrdb.sqlite` 已就地换成 log2 版（350M → 426M），
+  原始库留底在 `others/backup/ctrdb_raw.sqlite`，不需要任何服务器同步。
+  重建与验收：`python3 Input/scripts/ctrdb_log2.py --check`，再
+  `--out <新文件>`，最后 `--verify <新文件>`（逐格比对 5,312 万个单元格）。
+  若哪天库被换回旧版，R 包按 `identity` 原样返回的就是未取 log 的原始计数，
+  临床验证会静默出错——所以换算规则的唯一真实来源是 `ctrdb_meta` /
+  `ctrdb_cohorts` 两张表，读库时先看一眼。
 
 **换算后仍有平台偏移**：RNA-seq 的 `log2(count+1)` 与微阵列的 log2 强度同量纲，
 但整体偏高约 1–3 个单位（GAPDH 微阵列中位 ~13、RNA-seq ~16.5）。逐队列统计
