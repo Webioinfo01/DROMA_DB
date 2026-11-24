@@ -352,7 +352,9 @@ pr <- plumber::pr_hook(pr, "preroute", function(req) {
 pr <- plumber::pr_hook(pr, "postserialize", function(req, res) {
   status <- as.integer(res$status %||% 200L)
   path <- as.character(req$PATH_INFO %||% "")
-  if (!startsWith(tolower(path), "/api/") && status < 400L) {
+  # Health probes are frequent and carry no work; the panel polls them.
+  if (status < 400L && (path == "/api/health" ||
+                        !startsWith(tolower(path), "/api/"))) {
     return(invisible())
   }
   started <- req$dromas_started %||% proc.time()[["elapsed"]]
