@@ -731,6 +731,35 @@ td.action { white-space: nowrap; text-align: right; }
 #landscape-moa .figures { grid-template-columns: minmax(0, 1fr); }
 #landscape-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 #df-plot-block { margin-top: 26px; }
+/* The figure is opt-in: the checkbox reads as a control, not as body text. */
+.df-plot-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 650;
+  cursor: pointer;
+}
+.df-plot-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+#df-plot-controls { margin-top: 12px; }
+.df-plot-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.df-plot-switch-row .plot-switch { margin-top: 0; }
+.df-details { margin-top: 26px; }
+.df-details-title { font-size: clamp(1.2rem, 1.8vw, 1.5rem); margin-bottom: 10px; }
 .df-plot-project {
   display: flex;
   align-items: center;

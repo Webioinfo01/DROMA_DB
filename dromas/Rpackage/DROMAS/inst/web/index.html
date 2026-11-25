@@ -200,23 +200,35 @@
             <p class="status" id="df-status" role="status"></p>
           </div>
         </form>
-        <div class="results" id="drugfeature-result"></div>
+        <div class="results" id="df-summary"></div>
         <div class="df-plot" id="df-plot-block" hidden>
           <div class="view-figure-head">
             <h2>Response distribution</h2>
-            <div class="plot-switch" role="group" aria-label="Distribution views">
-              <button type="button" data-df-view="datasets" aria-pressed="true">By dataset</button>
-              <button type="button" data-df-view="tumor_type" aria-pressed="false">By tumor type</button>
-              <button type="button" data-df-view="gender" aria-pressed="false">By gender</button>
-              <button type="button" data-df-view="age" aria-pressed="false">By age</button>
-            </div>
-            <div class="df-plot-project" id="df-plot-project-wrap" hidden>
-              <label for="df-plot-project">Dataset</label>
-              <select id="df-plot-project"></select>
-            </div>
+            <label class="df-plot-toggle" for="df-plot-enabled">
+              <input type="checkbox" id="df-plot-enabled">
+              Plot response distribution
+            </label>
           </div>
-          <p class="status" id="df-plot-status" role="status"></p>
-          <div class="figure-slot" id="df-plot"></div>
+          <div id="df-plot-controls" hidden>
+            <div class="df-plot-switch-row">
+              <div class="plot-switch" role="group" aria-label="Distribution views">
+                <button type="button" data-df-view="datasets" aria-pressed="true">By dataset</button>
+                <button type="button" data-df-view="tumor_type" aria-pressed="false">By tumor type</button>
+                <button type="button" data-df-view="gender" aria-pressed="false">By gender</button>
+                <button type="button" data-df-view="age" aria-pressed="false">By age</button>
+              </div>
+              <div class="df-plot-project" id="df-plot-project-wrap" hidden>
+                <label for="df-plot-project">Dataset</label>
+                <select id="df-plot-project"></select>
+              </div>
+            </div>
+            <p class="status" id="df-plot-status" role="status"></p>
+            <div class="figure-slot" id="df-plot"></div>
+          </div>
+        </div>
+        <div class="results df-details" id="df-details" hidden>
+          <h2 class="df-details-title">Response values</h2>
+          <div id="drugfeature-result"></div>
         </div>
       </section>
 
