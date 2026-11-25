@@ -253,6 +253,15 @@ pr <- plumber::pr_get(pr, "/api/features",
   ))
 })
 
+# A POST rather than a GET: a pasted list can be thousands of names long and
+# would not fit in a query string.
+pr <- plumber::pr_post(pr, "/api/feature_match", function(req, res) {
+  .handle(res, {
+    params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    dromas_api_feature_match(con, params)
+  })
+})
+
 pr <- plumber::pr_get(pr, "/api/tumor_types", function(res, project) {
   .handle(res, dromas_api_tumor_types(con, project))
 })

@@ -1037,7 +1037,7 @@ td.action { white-space: nowrap; text-align: right; }
 .collection-item:last-child { border-bottom: 0; }
 .collection-meta { color: var(--muted); font-size: 0.85em; margin-left: 8px; }
 
-#geneset-dialog {
+#geneset-dialog, #feature-dialog {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 0;
@@ -1047,7 +1047,7 @@ td.action { white-space: nowrap; text-align: right; }
   overflow-y: auto;
   box-shadow: 0 18px 48px #0e1f1a45;
 }
-#geneset-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+#geneset-dialog::backdrop, #feature-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
 .geneset-dialog-body { padding: 18px 20px 20px; display: grid; gap: 12px; }
 .geneset-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .geneset-dialog-head h2 { margin: 0; font-size: 1.35rem; }
@@ -1058,7 +1058,7 @@ td.action { white-space: nowrap; text-align: right; }
   background: var(--tint);
   color: var(--accent-hover);
 }
-#geneset-dialog label:not(.file-button) { display: block; font-weight: 600; font-size: 0.85rem; margin: 8px 0 4px; }
+#geneset-dialog label:not(.file-button), #feature-dialog label:not(.file-button) { display: block; font-weight: 600; font-size: 0.85rem; margin: 8px 0 4px; }
 .geneset-format { margin: 0 0 10px; }
 .geneset-format code { overflow-wrap: anywhere; }
 .file-row {
@@ -1108,6 +1108,78 @@ td.action { white-space: nowrap; text-align: right; }
   white-space: nowrap;
   border: 0;
 }
+
+/* ---- Feature lists inside the Feature limit field ---- */
+.feature-limit-row { display: flex; align-items: stretch; gap: 8px; }
+.feature-limit-row input { flex: 1 1 auto; min-width: 0; }
+.feature-limit-row .feature-choose { flex: none; white-space: nowrap; }
+.feature-limit-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  min-height: 1.1em;
+}
+.feature-limit-note:empty { display: none; }
+.feature-limit-note .text-button { font-size: 0.85rem; min-height: 0; }
+
+#feature-dialog .feature-empty {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin: 6px 0 0;
+}
+#feature-dialog .feature-suggest {
+  max-height: 220px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#feature-dialog .picker-option.is-added { color: var(--muted); }
+#feature-dialog .picker-option.is-added .picker-option-detail {
+  color: var(--accent);
+  font-weight: 600;
+}
+.feature-paste textarea { margin-top: 8px; }
+.feature-paste-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.feature-selected-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.feature-selected-actions { display: flex; gap: 14px; }
+/* The base chip shows a ✓; a selected name is removed by clicking it, so the
+   affordance is ×. */
+.feature-chip::before {
+  content: "×";
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05em;
+}
+.feature-chip:hover::before { color: var(--error); }
+.feature-chip.is-unmatched { border-color: var(--error); color: var(--error); }
+.feature-chip.is-unmatched::before { color: var(--error); }
+.feature-check {
+  min-height: 1.2em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.feature-check.error { color: var(--error); }
 
 .enrich-block {
   margin-top: 18px;

@@ -743,7 +743,8 @@ function enrichSource(payload) {
     p_threshold: payload.p_threshold,
     effect_threshold: payload.effect_threshold,
     min_samples: payload.min_samples,
-    max_features: payload.max_features
+    max_features: payload.max_features,
+    features: payload.features
   };
 }
 
@@ -2368,6 +2369,7 @@ function syncBatchAnchor() {
   for (const node of document.querySelectorAll("[data-batch-anchor]")) {
     node.hidden = (node.dataset.batchAnchor === "drug") !== features;
   }
+  renderFeatureLimit("batch");
   refreshBatchAnchor(true);
 }
 
@@ -2567,6 +2569,7 @@ el("batch-project").addEventListener("change", () => {
 });
 el("batch-omic-project").addEventListener("change", () => {
   syncBatchFields();
+  featureScopeChanged("batch");
   refreshBatchAnchor(true);
 });
 el("batch-metric").addEventListener("change", () => {
@@ -2580,10 +2583,12 @@ el("batch-metric").addEventListener("change", () => {
 el("batch-ftype").addEventListener("change", async () => {
   batchFeature.value = "";
   await syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
+  featureScopeChanged("batch");
   refreshBatchAnchor(true);
 });
 el("batch-collection").addEventListener("change", () => {
   batchFeature.value = "";
+  featureScopeChanged("batch");
   refreshBatchAnchor(true);
 });
 for (const input of [batchDrug, batchFeature]) {
@@ -2623,7 +2628,11 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
       ? currentCollection("batch") : undefined
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
-  if (maxRaw) payload.max_features = Number(maxRaw);
+  if (features && featureSetActive("batch")) {
+    Object.assign(payload, featureScreenPayload("batch"));
+  } else if (maxRaw) {
+    payload.max_features = Number(maxRaw);
+  }
   const data = await post("/api/batch", payload, signal);  const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
   // Echo the exact combination that ran: the anchor is the one value a reader
@@ -2695,6 +2704,7 @@ function syncBatchAdvAnchor() {
   for (const node of document.querySelectorAll("[data-batch-adv-anchor]")) {
     node.hidden = (node.dataset.batchAdvAnchor === "drug") !== features;
   }
+  renderFeatureLimit("batch-adv");
   batchAdvAnalysis.reset();
   refreshBatchAdvAnchor(true);
   refreshBatchAdvStatus();
@@ -2789,6 +2799,7 @@ function refreshBatchAdvDatasets() {
   refreshBatchAdvAnchor(true);
   refreshBatchAdvStatus();
   syncCollectionVisibility("batch-adv", batchAdv.ftype.value === "pathway");
+  featureScopeChanged("batch-adv");
 }
 
 // The anchor is a single value applied to every selected dataset, but the
@@ -2897,9 +2908,11 @@ batchAdv.metric.addEventListener("change", syncBatchAdvFields);
 batchAdv.ftype.addEventListener("change", () => {
   batchAdv.feature.value = "";
   syncBatchAdvFields();
+  featureScopeChanged("batch-adv");
 });
 el("batch-adv-collection").addEventListener("change", () => {
   batchAdv.feature.value = "";
+  featureScopeChanged("batch-adv");
   refreshBatchAdvAnchor(true);
 });
 for (const input of [batchAdv.drug, batchAdv.feature]) {
@@ -2945,7 +2958,11 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
       ? currentCollection("batch-adv") : undefined
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
-  if (maxRaw) payload.max_features = Number(maxRaw);
+  if (features && featureSetActive("batch-adv")) {
+    Object.assign(payload, featureScreenPayload("batch-adv"));
+  } else if (maxRaw) {
+    payload.max_features = Number(maxRaw);
+  }
   const data = await post("/api/batch_advanced", payload, signal);
   const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest pooled p-values.` : "";
@@ -3000,6 +3017,520 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
   (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()));
 
 watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
+
+// ---- Feature lists for the batch screens ---------------------------------
+//
+// "Feature limit" has two modes: the number caps a screen to its first N
+// rows, while an explicit list screens exactly the names the user picked.
+// The list is checked against the datasets the screen will read before it is
+// used, so a misspelt or lower-case symbol is resolved (or reported) instead
+// of silently missing from the result.
+
+const featureLimitInputs = { batch: "batch-max", "batch-adv": "batch-adv-max" };
+const featureChooseButtons = {
+  batch: "batch-choose-features",
+  "batch-adv": "batch-adv-choose-features"
+};
+const featureClearButtons = {
+  batch: "batch-clear-features",
+  "batch-adv": "batch-adv-clear-features"
+};
+const featureLimitNotes = {
+  batch: "batch-limit-note",
+  "batch-adv": "batch-adv-limit-note"
+};
+const featureLimitLabels = {
+  batch: "batch-max-label",
+  "batch-adv": "batch-adv-max-label"
+};
+const featureSetStates = new Map();
+const FEATURE_SEARCH_HINT =
+  "Type a name to search, or paste a list below. Click a result to add it.";
+
+function featureSet(context) {
+  if (!featureSetStates.has(context)) {
+    featureSetStates.set(context, {
+      names: [], match: null, dirty: false, controller: null, timer: null
+    });
+  }
+  return featureSetStates.get(context);
+}
+
+function featureSetActive(context) {
+  return featureSet(context).names.length > 0;
+}
+
+function featureDirection(context) {
+  return context === "batch"
+    ? batchDirectionValue() === "features"
+    : batchAdvFeatures();
+}
+
+function featureScope(context) {
+  if (context === "batch") {
+    return {
+      projects: [el("batch-omic-project").value].filter(Boolean),
+      featureType: el("batch-ftype").value,
+      collection: el("batch-ftype").value === "pathway" ? currentCollection("batch") : ""
+    };
+  }
+  return {
+    projects: [...batchAdv.omicSet],
+    featureType: batchAdv.ftype.value,
+    collection: batchAdv.ftype.value === "pathway" ? currentCollection("batch-adv") : ""
+  };
+}
+
+// The applied list contains only the names that matched, so the verdict kept
+// next to it must not still report the skipped names as "not measured".
+function appliedFeatureMatch(match) {
+  return {
+    ...match,
+    requested: match.matched.slice(),
+    unmatched: [],
+    names: (match.names || []).filter(item => item.matched)
+  };
+}
+
+function featureScopeText(context, scope = featureScope(context)) {
+  if (!scope.projects.length) return "Choose an omics dataset first.";
+  const first = projectLabel(scope.projects[0]);
+  return scope.projects.length > 1
+    ? `Suggestions from ${first} · ${featureLabel(scope.featureType)} · checked against ${fmt(scope.projects.length)} datasets`
+    : `${first} · ${featureLabel(scope.featureType)}`;
+}
+
+function parseFeatureNames(text) {
+  return text.split(/[,;\s]+/).map(name => name.trim()).filter(Boolean);
+}
+
+// The payload carries the canonical ids from the last check; typed names are
+// not sent, so a name the check could not resolve never reaches the screen.
+function featureScreenPayload(context) {
+  const state = featureSet(context);
+  if (!state.names.length) return {};
+  if (!state.match) {
+    throw new Error(
+      "The feature list has not been checked yet. Wait a moment, then run again.");
+  }
+  if (!state.match.matched.length) {
+    throw new Error(
+      "None of the selected features are measured in these datasets. Clear or change the list.");
+  }
+  return { features: state.match.matched };
+}
+
+function featureLimitText(context) {
+  const state = featureSet(context);
+  if (!featureSetActive(context)) {
+    return context === "batch-adv"
+      ? "Every shared feature is screened unless a number or a list is set."
+      : "Every feature is screened unless a number or a list is set.";
+  }
+  if (!state.match || state.dirty) return "Checking names…";
+  const matched = state.match.matched.length;
+  const unmatched = state.match.unmatched.length;
+  const skipped = unmatched ? ` · ${fmt(unmatched)} not measured` : "";
+  let coverage = "";
+  if (context === "batch-adv" && (state.match.datasets || []).length > 1) {
+    const counts = state.match.datasets.map(item => item.n_matched);
+    const min = Math.min(...counts);
+    coverage = counts.every(count => count === matched)
+      ? ` · in all ${fmt(counts.length)} datasets`
+      : ` · only ${fmt(min)} in every dataset`;
+  }
+  return `${fmt(matched)} feature${matched === 1 ? "" : "s"} from the list${skipped}${coverage}`;
+}
+
+function renderFeatureLimit(context) {
+  const shows = featureDirection(context);
+  el(featureChooseButtons[context]).hidden = !shows;
+  el(featureLimitLabels[context]).textContent = shows ? "Feature limit" : "Drug limit";
+  const active = shows && featureSetActive(context);
+  const numeric = el(featureLimitInputs[context]);
+  numeric.disabled = active;
+  numeric.placeholder = active ? "List selected" : "All features";
+  if (active) numeric.value = "";
+  el(featureClearButtons[context]).hidden = !active;
+  el(featureChooseButtons[context]).textContent = active ? "Change…" : "Choose…";
+  el(featureLimitNotes[context]).textContent = shows ? featureLimitText(context) : "";
+  el(featureLimitNotes[context]).parentElement.hidden = !shows;
+}
+
+function renderFeatureSelected(context) {
+  const state = featureSet(context);
+  const info = new Map((state.match?.names || [])
+    .map(item => [item.name.toLowerCase(), item]));
+  const chips = state.names.map(name => {
+    const verdict = info.get(name.toLowerCase());
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chip feature-chip" +
+      (verdict && !verdict.matched ? " is-unmatched" : "");
+    button.setAttribute("aria-pressed", "true");
+    button.title = verdict && !verdict.matched
+      ? "Not measured in the selected dataset(s) — click to remove"
+      : "Click to remove";
+    button.textContent = verdict?.matched ? verdict.match : name;
+    button.addEventListener("click", () => {
+      removeFeatureNames(context, [name]);
+    });
+    return button;
+  });
+  el("feature-dialog-selected").replaceChildren(...chips);
+  const unmatched = state.match?.unmatched || [];
+  el("feature-dialog-drop-unmatched").hidden = !unmatched.length;
+}
+
+function renderFeatureCheck(context) {
+  const state = featureSet(context);
+  const check = el("feature-dialog-check");
+  if (!state.names.length) {
+    check.textContent = "No names selected yet.";
+    check.classList.remove("error");
+  } else if (!state.match || state.dirty) {
+    check.textContent = "Checking names…";
+    check.classList.remove("error");
+  } else {
+    const match = state.match;
+    let text = `${fmt(match.matched.length)} of ${fmt(match.requested.length)} names measured`;
+    if (match.unmatched.length) {
+      const shown = match.unmatched.slice(0, 6).join(", ");
+      text += ` · not measured: ${shown}` +
+        (match.unmatched.length > 6 ? ", …" : "");
+    }
+    check.textContent = text;
+    check.classList.toggle("error", Boolean(match.unmatched.length));
+  }
+  const use = el("feature-dialog-use");
+  const usable = state.match && !state.dirty ? state.match.matched.length : 0;
+  const skipped = state.match && !state.dirty ? state.match.unmatched.length : 0;
+  use.textContent = usable
+    ? `Use ${fmt(usable)} matched${skipped ? ` (skip ${fmt(skipped)})` : ""}`
+    : "Use features";
+  use.disabled = !state.names.length;
+}
+
+function renderFeature(context) {
+  renderFeatureLimit(context);
+  if (!el("feature-dialog").open || featureDialogContext !== context) return;
+  renderFeatureSelected(context);
+  renderFeatureCheck(context);
+}
+
+async function checkFeatureSet(context) {
+  const state = featureSet(context);
+  const scope = featureScope(context);
+  state.controller?.abort();
+  if (!state.names.length || !scope.projects.length || !scope.featureType) {
+    state.match = null;
+    state.dirty = false;
+    renderFeature(context);
+    return null;
+  }
+  const controller = new AbortController();
+  state.controller = controller;
+  state.dirty = true;
+  renderFeature(context);
+  try {
+    if (el("feature-dialog").open && featureDialogContext === context) {
+      setStatus("feature-dialog-status", "");
+    }
+    const data = await post("/api/feature_match", {
+      projects: scope.projects,
+      feature_type: scope.featureType,
+      geneset_collection: scope.collection || undefined,
+      names: state.names
+    }, controller.signal);
+    if (controller.signal.aborted) return null;
+    state.match = data;
+    state.dirty = false;
+    renderFeature(context);
+    return data;
+  } catch (error) {
+    if (controller.signal.aborted) return null;
+    state.match = null;
+    state.dirty = false;
+    if (el("feature-dialog").open && featureDialogContext === context) {
+      setStatus("feature-dialog-status", `Could not check names. ${error.message}`, true);
+    }
+    renderFeature(context);
+    return null;
+  } finally {
+    if (state.controller === controller) state.controller = null;
+  }
+}
+
+function scheduleFeatureCheck(context) {
+  const state = featureSet(context);
+  clearTimeout(state.timer);
+  state.timer = setTimeout(() => checkFeatureSet(context), 300);
+}
+
+function addFeatureNames(context, names) {
+  const state = featureSet(context);
+  const seen = new Set(state.names.map(name => name.toLowerCase()));
+  let added = 0;
+  for (const raw of names) {
+    const name = raw.trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    state.names.push(name);
+    added += 1;
+  }
+  if (!added) return 0;
+  state.dirty = true;
+  renderFeature(context);
+  scheduleFeatureCheck(context);
+  return added;
+}
+
+function removeFeatureNames(context, names) {
+  const state = featureSet(context);
+  const drop = new Set(names.map(name => name.toLowerCase()));
+  state.names = state.names.filter(name => !drop.has(name.toLowerCase()));
+  state.dirty = true;
+  renderFeature(context);
+  if (state.names.length) scheduleFeatureCheck(context);
+  else {
+    state.match = null;
+    state.dirty = false;
+    renderFeature(context);
+  }
+}
+
+function clearFeatureSet(context) {
+  const state = featureSet(context);
+  state.names = [];
+  state.match = null;
+  state.dirty = false;
+  state.controller?.abort();
+  state.controller = null;
+  clearTimeout(state.timer);
+  renderFeature(context);
+  (context === "batch" ? batchAnalysis : batchAdvAnalysis).reset();
+}
+
+function featureScopeChanged(context) {
+  const state = featureSet(context);
+  if (state.names.length) {
+    state.dirty = true;
+    renderFeature(context);
+    scheduleFeatureCheck(context);
+  } else {
+    renderFeature(context);
+  }
+}
+
+// Dialog ------------------------------------------------------------------
+
+let featureDialogContext = "batch";
+let featureDialogSnapshot = null;
+let featureSearchTimer = null;
+let featureSearchController = null;
+
+// The dialog edits the list live so the check can run on every change. Cancel
+// and Escape roll the set back to what was applied, so experimenting in the
+// dialog never silently becomes the screen's input.
+function restoreFeatureSelection() {
+  if (!featureDialogSnapshot) return;
+  const { context, names, match } = featureDialogSnapshot;
+  featureDialogSnapshot = null;
+  const state = featureSet(context);
+  state.names = names;
+  state.match = match;
+  state.dirty = false;
+  state.controller?.abort();
+  state.controller = null;
+  clearTimeout(state.timer);
+  renderFeature(context);
+}
+
+function openFeatureDialog(context) {
+  featureDialogContext = context;
+  const state = featureSet(context);
+  featureDialogSnapshot = {
+    context,
+    names: state.names.slice(),
+    match: state.match
+  };
+  el("feature-dialog-scope").textContent = featureScopeText(context);
+  el("feature-dialog-search").value = "";
+  el("feature-dialog-paste").value = "";
+  el("feature-dialog-paste-wrap").open = false;
+  el("feature-dialog-suggest").hidden = true;
+  el("feature-dialog-hint").hidden = false;
+  el("feature-dialog-hint").textContent = FEATURE_SEARCH_HINT;
+  setStatus("feature-dialog-status", "");
+  setStatus("feature-dialog-paste-status", "");
+  if (!el("feature-dialog").open) el("feature-dialog").showModal();
+  renderFeature(context);
+  el("feature-dialog-search").focus();
+  if (state.names.length) checkFeatureSet(context);
+}
+
+async function runFeatureSearch(query, signal) {
+  const context = featureDialogContext;
+  const scope = featureScope(context);
+  const list = el("feature-dialog-suggest");
+  const hint = el("feature-dialog-hint");
+  if (!scope.projects.length) {
+    list.hidden = true;
+    hint.hidden = false;
+    hint.textContent = "Choose an omics dataset first.";
+    return;
+  }
+  const term = query.trim();
+  if (!term) {
+    list.hidden = true;
+    hint.hidden = false;
+    hint.textContent = FEATURE_SEARCH_HINT;
+    return;
+  }
+  const params = new URLSearchParams({
+    project: scope.projects[0],
+    feature_type: scope.featureType,
+    q: term,
+    limit: 50
+  });
+  if (scope.collection) params.set("geneset_collection", scope.collection);
+  const data = await api(`/api/feature_catalog?${params}`, { signal });
+  const state = featureSet(context);
+  const chosen = new Set(state.names.map(name => name.toLowerCase()));
+  const items = data.features || [];
+  hint.hidden = Boolean(items.length);
+  hint.textContent = "No matches. Press Enter to add the typed name anyway, then check it.";
+  list.hidden = !items.length;
+  list.replaceChildren(...items.map(item => {
+    const name = typeof item === "string" ? item : item.feature_id;
+    const added = chosen.has(name.toLowerCase());
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "picker-option" + (added ? " is-added" : "");
+    button.setAttribute("role", "option");
+    const label = document.createElement("span");
+    label.className = "picker-option-name";
+    label.textContent = name;
+    const detail = document.createElement("span");
+    detail.className = "picker-option-detail";
+    detail.textContent = added ? "Added" : featureLabel(scope.featureType);
+    button.append(label, detail);
+    button.addEventListener("click", () => {
+      addFeatureNames(context, [name]);
+      runFeatureSearch(el("feature-dialog-search").value).catch(() => {});
+    });
+    return button;
+  }));
+}
+
+el("feature-dialog-close").addEventListener("click", () => el("feature-dialog").close());
+el("feature-dialog-cancel").addEventListener("click", () => el("feature-dialog").close());
+el("feature-dialog").addEventListener("close", restoreFeatureSelection);
+
+for (const context of ["batch", "batch-adv"]) {
+  el(featureChooseButtons[context]).addEventListener("click", () => openFeatureDialog(context));
+  el(featureClearButtons[context]).addEventListener("click", () => clearFeatureSet(context));
+}
+
+el("feature-dialog-search").addEventListener("input", () => {
+  clearTimeout(featureSearchTimer);
+  const query = el("feature-dialog-search").value;
+  if (!featureScope(featureDialogContext).projects.length) {
+    runFeatureSearch(query).catch(() => {});
+    return;
+  }
+  featureSearchTimer = setTimeout(() => {
+    featureSearchController?.abort();
+    const controller = new AbortController();
+    featureSearchController = controller;
+    runFeatureSearch(query, controller.signal).catch(error => {
+      if (controller.signal.aborted) return;
+      el("feature-dialog-suggest").hidden = true;
+      el("feature-dialog-hint").hidden = false;
+      el("feature-dialog-hint").textContent = `Could not search. ${error.message}`;
+    });
+  }, 250);
+});
+
+el("feature-dialog-search").addEventListener("keydown", event => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  const names = parseFeatureNames(el("feature-dialog-search").value);
+  if (!names.length) return;
+  addFeatureNames(featureDialogContext, names);
+  el("feature-dialog-search").value = "";
+  el("feature-dialog-suggest").hidden = true;
+  el("feature-dialog-hint").hidden = false;
+  el("feature-dialog-hint").textContent = FEATURE_SEARCH_HINT;
+});
+
+el("feature-dialog-paste").addEventListener("input", () => {
+  const text = el("feature-dialog-paste").value;
+  setStatus("feature-dialog-paste-status",
+    text.trim() ? `${fmt(parseFeatureNames(text).length)} names` : "");
+});
+
+el("feature-dialog-add-paste").addEventListener("click", () => {
+  const names = parseFeatureNames(el("feature-dialog-paste").value);
+  if (!names.length) {
+    setStatus("feature-dialog-paste-status", "Paste at least one name.", true);
+    return;
+  }
+  const added = addFeatureNames(featureDialogContext, names);
+  el("feature-dialog-paste").value = "";
+  setStatus("feature-dialog-paste-status", added
+    ? `Added ${fmt(added)} name${added === 1 ? "" : "s"}.`
+    : "Those names are already in the list.");
+});
+
+el("feature-dialog-clear").addEventListener("click", () => {
+  const state = featureSet(featureDialogContext);
+  state.names = [];
+  state.match = null;
+  state.dirty = false;
+  renderFeature(featureDialogContext);
+  setStatus("feature-dialog-status", "");
+});
+
+el("feature-dialog-drop-unmatched").addEventListener("click", () => {
+  const state = featureSet(featureDialogContext);
+  const unmatched = state.match?.unmatched || [];
+  if (unmatched.length) removeFeatureNames(featureDialogContext, unmatched);
+});
+
+el("feature-dialog-use").addEventListener("click", async () => {
+  const context = featureDialogContext;
+  const state = featureSet(context);
+  if (!state.names.length) {
+    setStatus("feature-dialog-status", "Add at least one name first.", true);
+    return;
+  }
+  let match = state.match;
+  if (state.dirty || !match) match = await checkFeatureSet(context);
+  if (!match) {
+    setStatus("feature-dialog-status",
+      "Could not check the names. Fix the dataset selection or try again.", true);
+    return;
+  }
+  if (!match.matched.length) {
+    setStatus("feature-dialog-status",
+      "None of these names are measured in the selected dataset(s).", true);
+    return;
+  }
+  state.names = match.matched.slice();
+  state.match = appliedFeatureMatch(match);
+  state.dirty = false;
+  el(featureLimitInputs[context]).value = "";
+  renderFeature(context);
+  featureDialogSnapshot = null;
+  el("feature-dialog").close();
+  (context === "batch" ? batchAnalysis : batchAdvAnalysis).reset();
+  setStatus(context === "batch" ? "batch-status" : "batch-adv-status",
+    `${fmt(match.matched.length)} features selected. Run the screen to use them.`);
+});
+
+renderFeatureLimit("batch");
+renderFeatureLimit("batch-adv");
 
 // "Inspect →" on an advanced batch row: open Pair analysis (Advanced) with
 // the same anchor, the same datasets and the same thresholds, point it at this

@@ -28,6 +28,25 @@
                                params = if (is.finite(limit)) list(as.integer(limit)) else NULL)$feature_id)
 }
 
+#' The table whose rows a screen reads
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param project Project name.
+#' @param direction `"features"` (screen omics rows) or `"drugs"` (screen
+#'   drug rows).
+#' @param feature_type,metric Omics type / drug metric.
+#' @return A table name accepted by [dromas_load_matrix()].
+#' @noRd
+.dromas_screen_table <- function(con, project, direction, feature_type,
+                                 metric = "auc", geneset_collection = NULL) {
+  if (identical(direction, "features")) {
+    dromas_matrix_table(con, project, feature_type,
+                        geneset_collection = geneset_collection)
+  } else {
+    dromas_resolve_table(con, project, type = "drug", metric = metric)
+  }
+}
+
 #' Screen one anchor against every row of the other matrix
 #'
 #' @param con A read-only connection created by [dromas_connect()].
@@ -36,6 +55,11 @@
 #' @param drug_project,omics_project Response and omics project names.
 #' @param drug Drug name for `direction = "features"`.
 #' @param feature Feature id for `direction = "drugs"`.
+#' @param features Optional character vector of exact ids to screen on the
+#'   screened side: feature ids for `direction = "features"`, drug names for
+#'   `direction = "drugs"`. Matching is case-insensitive; ids the table does
+#'   not measure are reported in `feature_match`. Mutually exclusive with
+#'   `max_features`.
 #' @inheritParams batchFindSignificantFeatures
 #' @return A result list as [batchFindSignificantFeatures()], with the anchor
 #'   and the two dataset names attached.
@@ -46,8 +70,12 @@ batchScreen <- function(con, direction = c("features", "drugs"),
                         min_samples = 3L, p_threshold = 0.05,
                         effect_threshold = 0, adjust_method = "BH",
                         max_features = NULL, censor_filter = "all",
-                        geneset_collection = NULL) {
+                        geneset_collection = NULL, features = NULL) {
   direction <- match.arg(direction)
+  if (!is.null(features) && !is.null(max_features)) {
+    stop("'features' and 'max_features' are mutually exclusive",
+         call. = FALSE)
+  }
   info <- dromas_metric_info(metric)
   drug_table <- dromas_resolve_table(con, drug_project, type = "drug",
                                      metric = metric)
@@ -67,6 +95,7 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 
   # Load the full matrix of the side being screened; the anchor is a single
   # vector. Both sides are restricted to the matched sample columns.
+  feature_match <- NULL
   if (identical(direction, "features")) {
     if (is.null(drug)) {
       stop("'drug' is required for a feature screen", call. = FALSE)
@@ -74,9 +103,17 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     anchor <- dromas_load_drug(con, drug_project, drug, metric = metric,
                                censor_filter = censor_filter,
                                samples = matched$b)
+    screen_features <- .dromas_first_feature_ids(con, omics_table, max_features)
+    if (!is.null(features)) {
+      feature_match <- .dromas_match_feature_ids(con, omics_table, features)
+      if (!length(feature_match$matched)) {
+        stop("None of the requested features were found in ", omics_table,
+             call. = FALSE)
+      }
+      screen_features <- feature_match$matched
+    }
     screen <- .dromas_load_matrix_cached(con, omics_table, samples = matched$a,
-                                         features = .dromas_first_feature_ids(
-                                           con, omics_table, max_features))
+                                         features = screen_features)
   } else {
     if (is.null(feature)) {
       stop("'feature' is required for a drug screen", call. = FALSE)
@@ -85,9 +122,17 @@ batchScreen <- function(con, direction = c("features", "drugs"),
                                      samples = matched$a)
     anchor <- as.numeric(anchor_mat[1, ])
     names(anchor) <- colnames(anchor_mat)
+    screen_features <- .dromas_first_feature_ids(con, drug_table, max_features)
+    if (!is.null(features)) {
+      feature_match <- .dromas_match_feature_ids(con, drug_table, features)
+      if (!length(feature_match$matched)) {
+        stop("None of the requested drugs were found in ", drug_table,
+             call. = FALSE)
+      }
+      screen_features <- feature_match$matched
+    }
     screen <- .dromas_load_matrix_cached(con, drug_table, samples = matched$b,
-                                         features = .dromas_first_feature_ids(
-                                           con, drug_table, max_features))
+                                         features = screen_features)
   }
 
   keep <- is.finite(anchor) & !is.na(anchor)
@@ -134,7 +179,8 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     data = data,
     significant = getSignificantFeatures(
       data, p_threshold = p_threshold, effect_threshold = effect_threshold
-    )
+    ),
+    feature_match = feature_match
   )
 }
 
@@ -150,7 +196,9 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param params A list with `direction`, `drug_projects`, `omic_projects`,
-#'   the anchor (`drug` or `feature`), and the screening settings.
+#'   the anchor (`drug` or `feature`), the screening settings, and either
+#'   `features` (explicit ids to pool, matched case-insensitively per dataset;
+#'   mutually exclusive with `max_features`) or `max_features`.
 #' @return A list with one row per screened feature in `data` (pooled
 #'   `effect_size`, `p_value`, `q_value`, `n_datasets`, `i2`, ...),
 #'   per-combination statistics in `studies`, one row per analysed dataset
@@ -164,7 +212,8 @@ batchScreenAdvanced <- function(con, params) {
       setup, Filter(function(c) is.null(c$problem), setup$combos)
     ),
     adjust_method = plan$adjust_method, feature_type = plan$feature_type,
-    metric = plan$metric
+    metric = plan$metric, feature_match = plan$feature_match,
+    feature_skipped = plan$feature_skipped
   )
 }
 
@@ -208,21 +257,76 @@ batchScreenAdvanced <- function(con, params) {
                               call. = FALSE)
   }
 
-  # `max_features` keeps the first rows the screened tables share, so the
-  # feature limit is the number of pooled rows the user sees. The tables
-  # list their features in different orders, so "first N of each" would pool
-  # the union of N-sized sets (10 and 10 can give 11). Only ids are read to
-  # find the shared set; NULL loads every row.
+  # An explicit list screens exactly those ids; `max_features` keeps the first
+  # rows the screened tables share. The tables list their features in
+  # different orders, so "first N of each" would pool the union of N-sized
+  # sets (10 and 10 can give 11); only ids are read to find the shared set.
+  # NULL loads every row.
+  features <- .dromas_param(params, "features", NULL)
+  if (!is.null(features)) {
+    features <- unique(trimws(as.character(unlist(features, use.names = FALSE))))
+    features <- features[!is.na(features) & nzchar(features)]
+    if (!length(features)) features <- NULL
+  }
+  if (!is.null(features) && !is.null(max_features)) {
+    stop("'features' and 'max_features' are mutually exclusive",
+         call. = FALSE)
+  }
+  unit <- if (identical(direction, "features")) "features" else "drugs"
   feature_ids <- NULL
-  if (!is.null(max_features)) {
+  feature_match <- NULL
+  feature_skipped <- .dromas_skipped_frame()
+  if (!is.null(features)) {
+    screen_projects <- if (identical(direction, "features")) omic_projects else drug_projects
+    matches <- stats::setNames(lapply(screen_projects, function(p) {
+      table <- .dromas_screen_table(con, p, direction, feature_type, metric,
+                                    geneset_collection)
+      .dromas_match_feature_ids(con, table, features)
+    }), screen_projects)
+    feature_ids <- lapply(matches, `[[`, "matched")
+    measured_any <- unique(unlist(feature_ids, use.names = FALSE))
+    counts <- vapply(feature_ids, length, integer(1))
+    feature_match <- list(
+      requested = features,
+      matched = measured_any,
+      unmatched = features[!tolower(features) %in% tolower(measured_any)],
+      datasets = data.frame(project = screen_projects, n_matched = counts,
+                            stringsAsFactors = FALSE)
+    )
+    # A dataset that measures none of the requested ids has nothing to screen.
+    # Report it in `skipped` and leave it out of the combinations instead of
+    # letting an empty matrix fail the whole run.
+    empty <- screen_projects[counts == 0L]
+    if (length(empty)) {
+      for (p in empty) {
+        anchors <- if (identical(direction, "features")) drug_projects else omic_projects
+        for (a in anchors) {
+          feature_skipped <- rbind(feature_skipped, data.frame(
+            drug_project = if (identical(direction, "features")) a else p,
+            omics_project = if (identical(direction, "features")) p else a,
+            n_matched = 0L,
+            reason = paste0("None of the requested ", unit,
+                            " are measured in this dataset"),
+            stringsAsFactors = FALSE
+          ))
+        }
+      }
+      if (identical(direction, "features")) {
+        omic_projects <- setdiff(omic_projects, empty)
+      } else {
+        drug_projects <- setdiff(drug_projects, empty)
+      }
+      feature_ids[empty] <- NULL
+    }
+    if (!length(drug_projects) || !length(omic_projects)) {
+      stop("None of the requested ", unit,
+           " are measured in the selected datasets", call. = FALSE)
+    }
+  } else if (!is.null(max_features)) {
     screen_projects <- if (identical(direction, "features")) omic_projects else drug_projects
     tables <- lapply(screen_projects, function(p) {
-      if (identical(direction, "features")) {
-        dromas_matrix_table(con, p, feature_type,
-                            geneset_collection = geneset_collection)
-      } else {
-        dromas_resolve_table(con, p, type = "drug", metric = metric)
-      }
+      .dromas_screen_table(con, p, direction, feature_type, metric,
+                           geneset_collection)
     })
     shared <- Reduce(intersect, lapply(
       tables, function(table) .dromas_first_feature_ids(con, table, limit = Inf)
@@ -237,7 +341,8 @@ batchScreenAdvanced <- function(con, params) {
       feature_type, metric, censor_filter, tumor_type, min_samples,
       features = feature_ids, geneset_collection = geneset_collection
     ),
-    adjust_method = adjust_method, feature_type = feature_type, metric = metric
+    adjust_method = adjust_method, feature_type = feature_type, metric = metric,
+    feature_match = feature_match, feature_skipped = feature_skipped
   )
 }
 
@@ -250,9 +355,14 @@ batchScreenAdvanced <- function(con, params) {
 #' @return The response of [batchScreenAdvanced()].
 #' @noRd
 .dromas_advanced_assemble <- function(setup, stats, adjust_method = "BH",
-                                      feature_type = "mRNA", metric = "auc") {
+                                      feature_type = "mRNA", metric = "auc",
+                                      feature_match = NULL,
+                                      feature_skipped = NULL) {
   direction <- setup$direction
   skipped <- .dromas_skipped_frame()
+  if (!is.null(feature_skipped) && nrow(feature_skipped)) {
+    skipped <- rbind(feature_skipped, skipped)
+  }
   for (combo in setup$combos) {
     if (!is.null(combo$problem)) {
       skipped <- rbind(skipped, data.frame(
@@ -306,7 +416,8 @@ batchScreenAdvanced <- function(con, params) {
   out <- list(direction = direction, data = data, studies = stats,
               summary = summary, skipped = skipped,
               feature_type = feature_type, metric = metric,
-              metric_info = dromas_metric_info(metric))
+              metric_info = dromas_metric_info(metric),
+              feature_match = feature_match)
   if (stopped) {
     out$cancelled <- TRUE
     out$n_pending <- length(pending)

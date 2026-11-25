@@ -437,9 +437,13 @@
             </div>
             <div class="form-group form-filters form-filters-3" role="group" aria-labelledby="batch-group-settings">
               <h3 class="group-title" id="batch-group-settings">Screen settings</h3>
-              <div class="group-field">
-                <label for="batch-max">Feature limit <span class="optional">Optional</span></label>
-                <input id="batch-max" type="number" min="1" placeholder="All features">
+              <div class="group-field feature-limit-field">
+                <label for="batch-max"><span id="batch-max-label">Feature limit</span> <span class="optional">Optional</span></label>
+                <div class="feature-limit-row">
+                  <input id="batch-max" type="number" min="1" placeholder="All features">
+                  <button class="button secondary feature-choose" id="batch-choose-features" type="button" aria-haspopup="dialog" aria-controls="feature-dialog">Choose&hellip;</button>
+                </div>
+                <p class="feature-limit-note"><span id="batch-limit-note" role="status"></span><button class="text-button" id="batch-clear-features" type="button" hidden>Clear list</button></p>
               </div>
               <div class="group-field">
                 <label for="batch-min-samples">Minimum samples</label>
@@ -534,9 +538,13 @@
             </div>
             <div class="form-group form-filters form-filters-3" role="group" aria-labelledby="batch-adv-group-settings">
               <h3 class="group-title" id="batch-adv-group-settings">Screen settings</h3>
-              <div class="group-field">
-                <label for="batch-adv-max">Feature limit <span class="optional">Optional</span></label>
-                <input id="batch-adv-max" type="number" min="1" placeholder="All features">
+              <div class="group-field feature-limit-field">
+                <label for="batch-adv-max"><span id="batch-adv-max-label">Feature limit</span> <span class="optional">Optional</span></label>
+                <div class="feature-limit-row">
+                  <input id="batch-adv-max" type="number" min="1" placeholder="All features">
+                  <button class="button secondary feature-choose" id="batch-adv-choose-features" type="button" aria-haspopup="dialog" aria-controls="feature-dialog">Choose&hellip;</button>
+                </div>
+                <p class="feature-limit-note"><span id="batch-adv-limit-note" role="status"></span><button class="text-button" id="batch-adv-clear-features" type="button" hidden>Clear list</button></p>
               </div>
               <div class="group-field">
                 <label for="batch-adv-min-samples">Minimum samples <span class="optional">per dataset</span></label>
@@ -625,6 +633,45 @@
 
     <noscript><p class="wrap note">Enable JavaScript to browse the database and run analyses.</p></noscript>
   </main>
+
+  <dialog id="feature-dialog" aria-labelledby="feature-dialog-title">
+    <div class="geneset-dialog-body">
+      <div class="geneset-dialog-head">
+        <h2 id="feature-dialog-title" tabindex="-1">Choose features</h2>
+        <button class="picker-close" id="feature-dialog-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <p class="picker-scope" id="feature-dialog-scope"></p>
+
+      <label for="feature-dialog-search">Search</label>
+      <input id="feature-dialog-search" type="search" placeholder="Type a feature name" autocomplete="off" autocapitalize="none" spellcheck="false">
+      <p class="feature-empty" id="feature-dialog-hint">Type a name to search, or paste a list below. Click a result to add it.</p>
+      <div class="picker-list feature-suggest" id="feature-dialog-suggest" role="listbox" aria-label="Matching features" hidden></div>
+
+      <details class="disclosure feature-paste" id="feature-dialog-paste-wrap">
+        <summary><span>Paste a list</span></summary>
+        <textarea id="feature-dialog-paste" rows="5" placeholder="TP53, BRCA1, EGFR&#10;newline / comma / space separated"></textarea>
+        <div class="feature-paste-row">
+          <button class="button secondary" id="feature-dialog-add-paste" type="button">Add pasted names</button>
+          <p class="status" id="feature-dialog-paste-status" role="status"></p>
+        </div>
+      </details>
+
+      <div class="feature-selected-head">
+        <span class="chip-label">Selected</span>
+        <span class="feature-selected-actions">
+          <button class="text-button" id="feature-dialog-drop-unmatched" type="button" hidden>Remove unmatched</button>
+          <button class="text-button" id="feature-dialog-clear" type="button">Clear all</button>
+        </span>
+      </div>
+      <div class="chips" id="feature-dialog-selected" aria-label="Selected features"></div>
+      <p class="feature-check" id="feature-dialog-check" role="status"></p>
+      <p class="status" id="feature-dialog-status" role="status"></p>
+      <div class="geneset-dialog-actions">
+        <button class="button secondary" id="feature-dialog-cancel" type="button">Cancel</button>
+        <button class="button primary" id="feature-dialog-use" type="button">Use features</button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="geneset-dialog" aria-labelledby="geneset-dialog-title">
     <div class="geneset-dialog-body">

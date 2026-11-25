@@ -104,3 +104,54 @@ test_that("getIntersectSignificantFeatures() keeps concordant directions", {
   expect_true(all(c("effect_size_1", "effect_size_2") %in%
                     names(any_shared)))
 })
+
+test_that("a screen can run on an explicit feature list", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- batchFindSignificantFeatures(
+    con, "CCLE", "Paclitaxel",
+    features = c("tp53", "BRCA1", "NOT-A-GENE")
+  )
+  expect_setequal(res$data$feature_id, c("TP53", "BRCA1"))
+  expect_identical(res$feature_match$unmatched, "NOT-A-GENE")
+  expect_identical(res$feature_match$matched, c("TP53", "BRCA1"))
+
+  screen <- batchScreen(
+    con, "features", drug_project = "CCLE", omics_project = "CCLE",
+    drug = "Paclitaxel", features = c("egfr", "TP53")
+  )
+  expect_setequal(screen$data$feature_id, c("EGFR", "TP53"))
+  expect_identical(screen$feature_match$requested, c("egfr", "TP53"))
+
+  expect_error(
+    batchFindSignificantFeatures(con, "CCLE", "Paclitaxel",
+                                 features = "TP53", max_features = 10),
+    "mutually exclusive"
+  )
+  expect_error(
+    batchFindSignificantFeatures(con, "CCLE", "Paclitaxel",
+                                 features = "NOT-A-GENE"),
+    "None of the requested features"
+  )
+})
+
+test_that("an advanced screen pools only the requested features", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- batchScreenAdvanced(con, list(
+    direction = "features", drug_projects = list("CCLE"),
+    omic_projects = list("CCLE", "GDSC"), drug = "Paclitaxel",
+    feature_type = "mRNA", metric = "auc",
+    features = c("tp53", "BRCA1", "EGFR", "NOT-A-GENE")
+  ))
+  expect_setequal(res$data$feature_id, c("TP53", "BRCA1", "EGFR"))
+  expect_true(all(res$data$n_datasets == 2L))
+  expect_identical(res$feature_match$unmatched, "NOT-A-GENE")
+  counts <- res$feature_match$datasets
+  expect_identical(counts$project, c("CCLE", "GDSC"))
+  expect_true(all(counts$n_matched == 3L))
+})

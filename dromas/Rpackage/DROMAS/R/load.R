@@ -369,6 +369,67 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
   m[, samples, drop = FALSE]
 }
 
+#' Feature ids a screen table offers
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param table A wide omics table, a drug table or a virtual pathway table.
+#' @return Character vector of distinct ids (the set names for a pathway
+#'   table), in table order.
+#' @noRd
+.dromas_table_feature_ids <- function(con, table) {
+  parsed <- dromas_pathway_parse(table)
+  if (!is.null(parsed)) {
+    # Set names live in the collection file; matching must not trigger GSVA.
+    return(dromas_geneset_sets(parsed$collection, limit = 5000L)$set)
+  }
+  if (!.dromas_table_exists(con, table)) return(character(0))
+  ids <- DBI::dbGetQuery(
+    con,
+    sprintf("SELECT DISTINCT feature_id FROM %s",
+            as.character(DBI::dbQuoteIdentifier(con, table)))
+  )$feature_id
+  as.character(ids[!is.na(ids) & nzchar(ids)])
+}
+
+#' Match requested feature names against what a table measures
+#'
+#' Users type or paste gene symbols in whatever case they have at hand, while a
+#' table stores one canonical spelling per id. Exact spellings win; otherwise
+#' the match is case-insensitive. Duplicates collapse to their first
+#' occurrence, so the returned `matched` vector is safe to hand to
+#' [dromas_load_matrix()] (which matches exactly).
+#'
+#' @param con A read-only connection created by [dromas_connect()].
+#' @param table Table whose ids are the valid values.
+#' @param names Character vector of requested names.
+#' @return A list with `requested` (unique non-empty names as typed),
+#'   `matched` (canonical ids in request order), `unmatched` (names no id
+#'   matches) and `map` (one row per requested name: `name`, `match`,
+#'   `matched`).
+#' @noRd
+.dromas_match_feature_ids <- function(con, table, names) {
+  requested <- unique(trimws(as.character(names)))
+  requested <- requested[!is.na(requested) & nzchar(requested)]
+  ids <- .dromas_table_feature_ids(con, table)
+  canonical <- vapply(requested, function(name) {
+    if (name %in% ids) return(name)
+    hit <- match(tolower(name), tolower(ids))
+    if (is.na(hit)) NA_character_ else ids[[hit]]
+  }, character(1))
+  map <- data.frame(
+    name = requested,
+    match = unname(canonical),
+    matched = !is.na(canonical),
+    stringsAsFactors = FALSE
+  )
+  list(
+    requested = requested,
+    matched = unique(unname(canonical[!is.na(canonical)])),
+    unmatched = requested[is.na(canonical)],
+    map = map
+  )
+}
+
 # Every row of a table, in batches when the table has a rowid. Reading a wide
 # table is seconds of RSQLite building R vectors, and a screen that changes
 # drug always reads cold (its sample columns differ), so this is the first

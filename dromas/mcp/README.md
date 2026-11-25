@@ -24,8 +24,8 @@ requests and formats responses; all statistics and figures are produced by the
 | `search_annotations(kind, query, project, tumor_type, limit, offset)` | sample or drug annotation lookup |
 | `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots (feature_type="pathway" scores gene sets) |
 | `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: every drug dataset x every omics dataset + grid & forest plots |
-| `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, top_n, surface)` | F group: genome-wide screen + volcano plot |
-| `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair |
+| `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, features, top_n, surface)` | F group: genome-wide screen + volcano plot; `features` screens an explicit list |
+| `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair; `features` pools an explicit list |
 | `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB cohort validation + ROC & box plots |
 
 ## Metric semantics

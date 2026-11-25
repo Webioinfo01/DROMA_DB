@@ -21,13 +21,19 @@
 #'   [stats::p.adjust()].
 #' @param max_features Optional cap on the number of features screened (useful
 #'   for quick API calls and tests).
+#' @param features Optional character vector of exact feature ids to screen
+#'   instead of every row. Names are matched case-insensitively against the
+#'   table (`"tp53"` finds `"TP53"`); ids no row matches are reported in
+#'   `feature_match`. Mutually exclusive with `max_features`.
 #' @param censor_filter `"all"` or `"measured"` (IC50 only).
 #' @return A list with `feature_type`, `drug`, `metric`, `metric_info`,
 #'   `project`, `omics_project` (the project that supplied the feature
 #'   matrix, which can differ when a project borrows another project's
 #'   omics table), `data` (all screened features with `feature_id`,
 #'   `effect_size`, `p_value`, `q_value`, `n_samples`, `direction`),
-#'   `significant` (filtered table) and `plots` (filled by the plotting layer).
+#'   `significant` (filtered table), `feature_match` (when `features` was
+#'   given: requested, matched and unmatched names) and `plots` (filled by
+#'   the plotting layer).
 #' @export
 batchFindSignificantFeatures <- function(con, project, drug,
                                          feature_type = "mRNA",
@@ -37,10 +43,15 @@ batchFindSignificantFeatures <- function(con, project, drug,
                                          adjust_method = "BH",
                                          max_features = NULL,
                                          censor_filter = c("all", "measured"),
-                                         geneset_collection = NULL) {
+                                         geneset_collection = NULL,
+                                         features = NULL) {
   censor_filter <- match.arg(censor_filter)
   if (length(project) != 1L) {
     stop("batchFindSignificantFeatures() screens one project per call",
+         call. = FALSE)
+  }
+  if (!is.null(features) && !is.null(max_features)) {
+    stop("'features' and 'max_features' are mutually exclusive",
          call. = FALSE)
   }
   if (identical(feature_type, "pathway")) {
@@ -58,9 +69,20 @@ batchFindSignificantFeatures <- function(con, project, drug,
   )
   matched <- dromas_match_samples(con, omics$table, drug_table)
 
-  mat <- .dromas_load_matrix_cached(con, omics$table, features = NULL,
-                                    samples = matched$a)
-  if (!is.null(max_features)) {
+  feature_match <- NULL
+  if (!is.null(features)) {
+    feature_match <- .dromas_match_feature_ids(con, omics$table, features)
+    if (!length(feature_match$matched)) {
+      stop("None of the requested features were found in ", omics$table,
+           call. = FALSE)
+    }
+  }
+  mat <- .dromas_load_matrix_cached(
+    con, omics$table,
+    features = if (is.null(feature_match)) NULL else feature_match$matched,
+    samples = matched$a
+  )
+  if (is.null(feature_match) && !is.null(max_features)) {
     mat <- mat[utils::head(rownames(mat), max_features), , drop = FALSE]
   }
   y <- drug_all[matched$b]
@@ -116,6 +138,7 @@ batchFindSignificantFeatures <- function(con, project, drug,
     significant = getSignificantFeatures(
       data, p_threshold = p_threshold, effect_threshold = effect_threshold
     ),
+    feature_match = feature_match,
     plots = NULL
   )
 }

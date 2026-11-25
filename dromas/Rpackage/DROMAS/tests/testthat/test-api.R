@@ -292,3 +292,40 @@ test_that("dromas_api_clinical_options() lists CTRDB drugs and tumor types", {
   expect_true("breast cancer" %in% tumors)
   expect_true(all(nzchar(drugs)) && all(nzchar(tumors)))
 })
+
+test_that("dromas_api_feature_match() resolves pasted names case-insensitively", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_feature_match(con, list(
+    names = list("tp53", "brca1", "NOT-A-GENE"),
+    projects = list("CCLE", "GDSC"),
+    feature_type = "mRNA"
+  ))
+  expect_identical(res$status, "ok")
+  expect_setequal(res$matched, c("TP53", "BRCA1"))
+  expect_identical(res$unmatched, list("NOT-A-GENE"))
+  entry <- Filter(function(x) x$name == "tp53", res$names)[[1]]
+  expect_identical(entry$match, "TP53")
+  expect_identical(entry$n_datasets, 2L)
+  expect_identical(vapply(res$datasets, `[[`, "", "project"),
+                   c("CCLE", "GDSC"))
+  expect_true(all(vapply(res$datasets, `[[`, 0L, "n_matched") == 2L))
+})
+
+test_that("dromas_api_batch() screens an explicit feature list", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_batch(con, list(
+    project = "CCLE", drug = "Paclitaxel",
+    features = list("tp53", "BRCA1", "NOT-A-GENE"),
+    top_n = 20, plot_data = FALSE
+  ))
+  expect_identical(res$status, "ok")
+  expect_identical(res$n_features, 2L)
+  expect_setequal(res$data$feature_id, c("TP53", "BRCA1"))
+  expect_identical(res$feature_match$unmatched, list("NOT-A-GENE"))
+})

@@ -19,7 +19,8 @@ batchScreen(
   adjust_method = "BH",
   max_features = NULL,
   censor_filter = "all",
-  geneset_collection = NULL
+  geneset_collection = NULL,
+  features = NULL
 )
 }
 \arguments{
@@ -53,6 +54,12 @@ batchScreen(
 for quick API calls and tests).}
 
 \item{censor_filter}{\code{"all"} or \code{"measured"} (IC50 only).}
+
+\item{features}{Optional character vector of exact ids to screen on the
+screened side: feature ids for \code{direction = "features"}, drug names for
+\code{direction = "drugs"}. Matching is case-insensitive; ids the table does
+not measure are reported in \code{feature_match}. Mutually exclusive with
+\code{max_features}.}
 }
 \value{
 A result list as \code{\link[=batchFindSignificantFeatures]{batchFindSignificantFeatures()}}, with the anchor

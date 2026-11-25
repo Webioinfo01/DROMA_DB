@@ -10,7 +10,9 @@ batchScreenAdvanced(con, params)
 \item{con}{A read-only connection created by \code{\link[=dromas_connect]{dromas_connect()}}.}
 
 \item{params}{A list with \code{direction}, \code{drug_projects}, \code{omic_projects},
-the anchor (\code{drug} or \code{feature}), and the screening settings.}
+the anchor (\code{drug} or \code{feature}), the screening settings, and either
+\code{features} (explicit ids to pool, matched case-insensitively per dataset;
+mutually exclusive with \code{max_features}) or \code{max_features}.}
 }
 \value{
 A list with one row per screened feature in \code{data} (pooled

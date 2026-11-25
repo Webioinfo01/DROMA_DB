@@ -13,15 +13,18 @@ dromas_api_batch(con, params)
 and screens omics features; \code{"drugs"} fixes a feature and screens drugs),
 \code{drug_project} (legacy name \code{project}), \code{omic_project}, the anchor
 (\code{drug} or \code{feature}), \code{feature_type}, \code{metric}, \code{p_threshold},
-\code{effect_threshold}, \code{max_features}, \code{top_n}, \code{format} (\code{"png"},
+\code{effect_threshold}, \code{max_features} \strong{or} \code{features} (an explicit
+character vector of ids to screen, matched case-insensitively; mutually
+exclusive with \code{max_features}), \code{top_n}, \code{format} (\code{"png"},
 \code{"svg"} or \code{"pdf"}) and \code{plot_data} (default \code{TRUE}; set \code{FALSE} to
 skip the table behind the figure when the screen has tens of thousands
 of rows).}
 }
 \value{
 A list with \code{project}, \code{omics_project} (the source of the feature
-matrix), \code{data} (top hits), counts, \code{plots} (volcano image) and
-\code{plot_data} (the table behind it).
+matrix), \code{data} (top hits), counts, \code{feature_match} (when \code{features} was
+given: requested, matched and unmatched names), \code{plots} (volcano image)
+and \code{plot_data} (the table behind it).
 }
 \description{
 POST /api/batch handler

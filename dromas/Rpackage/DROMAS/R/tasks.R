@@ -459,7 +459,9 @@
     self$stage <- "done"
     res <- .dromas_advanced_assemble(
       self$setup, stats, adjust_method = self$plan$adjust_method,
-      feature_type = self$plan$feature_type, metric = self$plan$metric
+      feature_type = self$plan$feature_type, metric = self$plan$metric,
+      feature_match = self$plan$feature_match,
+      feature_skipped = self$plan$feature_skipped
     )
     self$finished_with <- .dromas_api_batch_advanced_format(res, params)
     self$finished_with

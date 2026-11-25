@@ -47,6 +47,16 @@
   as.integer(value)[[1]]
 }
 
+#' Coerce to a character vector, dropping blanks
+#' @noRd
+.dromas_param_chr_vec <- function(params, name, default = NULL) {
+  value <- .dromas_param(params, name, default)
+  if (is.null(value)) return(NULL)
+  value <- trimws(as.character(unlist(value, use.names = FALSE)))
+  value <- unique(value[!is.na(value) & nzchar(value)])
+  if (!length(value)) NULL else value
+}
+
 #' Coerce to a logical flag
 #' @noRd
 .dromas_param_lgl <- function(params, name, default) {
@@ -402,6 +412,120 @@ dromas_api_features <- function(con, project, type = "mRNA",
   ids <- .dromas_find_feature_ids(con, table, query, limit)
   list(status = "ok", project = project, type = type, table = table,
        n = length(ids), features = as.list(ids))
+}
+
+#' Feature-match result as JSON-ready lists
+#'
+#' jsonlite with `auto_unbox = TRUE` turns a one-element character vector into
+#' a string; the front end needs arrays for any number of names, so every
+#' name list crosses the API as a list.
+#' @param match A match list from `.dromas_match_feature_ids()` (optionally
+#'   with `datasets` and a richer `map`).
+#' @return A list of JSON-ready fields.
+#' @noRd
+.dromas_feature_match_json <- function(match) {
+  if (is.null(match)) return(NULL)
+  rows <- function(df) if (is.data.frame(df)) .dromas_rows(df) else list()
+  out <- list(
+    requested = as.list(match$requested),
+    matched = as.list(match$matched),
+    unmatched = as.list(match$unmatched),
+    datasets = rows(match$datasets)
+  )
+  # The check endpoint carries one row per requested name; a batch result
+  # only needs the three name lists and the per-dataset counts.
+  if (is.data.frame(match$map)) out$names <- .dromas_rows(match$map)
+  out
+}
+
+#' POST /api/feature_match handler
+#'
+#' Check a typed or pasted list of feature names against the datasets a screen
+#' will read. Matching ignores case, so a lowercase gene list pasted from a
+#' paper still resolves; every name is reported with the canonical spelling
+#' the database uses and the number of datasets that measure it.
+#'
+#' @param con A read-only DROMAS connection.
+#' @param params Decoded JSON body with `names` (character vector), `projects`
+#'   (character vector; `project` is accepted for one), `feature_type`
+#'   (`"mRNA"` by default, `"drug"` for a drug screen) and `metric` (drug
+#'   tables only).
+#' @return A list with `requested` (unique names as typed), `matched`
+#'   (canonical ids present in at least one dataset), `unmatched` (names no
+#'   dataset measures), `names` (one entry per requested name with `name`,
+#'   `match`, `matched` and `n_datasets`) and `datasets` (per-project counts).
+#' @export
+dromas_api_feature_match <- function(con, params) {
+  names_ <- .dromas_param_chr_vec(params, "names")
+  if (is.null(names_)) {
+    stop("'names' must contain at least one feature name", call. = FALSE)
+  }
+  projects <- .dromas_param_chr_vec(params, "projects")
+  if (is.null(projects)) projects <- .dromas_param_chr_vec(params, "project")
+  if (is.null(projects)) {
+    stop("'projects' must contain at least one dataset", call. = FALSE)
+  }
+  feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
+  metric <- .dromas_param_chr(params, "metric", "auc")
+  geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
+  if (identical(feature_type, "pathway")) {
+    geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
+  }
+  # One dataset is checked against the table the single-screen form would
+  # read (which may borrow another project's matrix); several datasets are
+  # checked against their own tables, like the advanced plan.
+  tables <- stats::setNames(lapply(projects, function(p) {
+    if (identical(feature_type, "drug")) {
+      dromas_resolve_table(con, p, type = "drug", metric = metric)
+    } else if (length(projects) == 1L) {
+      dromas_resolve_omics_table(con, p, feature_type,
+                                 geneset_collection = geneset_collection)$table
+    } else {
+      dromas_matrix_table(con, p, feature_type,
+                          geneset_collection = geneset_collection)
+    }
+  }), projects)
+  matches <- lapply(tables, function(table) {
+    .dromas_match_feature_ids(con, table, names_)
+  })
+  measured <- unique(unlist(lapply(matches, `[[`, "matched"),
+                            use.names = FALSE))
+  canonical <- vapply(names_, function(name) {
+    if (name %in% measured) return(name)
+    hit <- match(tolower(name), tolower(measured))
+    if (is.na(hit)) NA_character_ else measured[[hit]]
+  }, character(1))
+  per_dataset <- lapply(matches, `[[`, "matched")
+  entries <- do.call(rbind, lapply(seq_along(names_), function(i) {
+    id <- canonical[[i]]
+    data.frame(
+      name = names_[[i]],
+      match = id,
+      matched = !is.na(id),
+      n_datasets = if (is.na(id)) 0L else sum(vapply(
+        per_dataset, function(ids) tolower(id) %in% tolower(ids), logical(1)
+      )),
+      stringsAsFactors = FALSE
+    )
+  }))
+  datasets <- do.call(rbind, lapply(seq_along(projects), function(j) {
+    data.frame(
+      project = projects[[j]],
+      table = tables[[j]],
+      n_matched = sum(matches[[j]]$map$matched),
+      stringsAsFactors = FALSE
+    )
+  }))
+  out <- .dromas_feature_match_json(list(
+    requested = names_,
+    matched = measured,
+    unmatched = names_[is.na(canonical)],
+    map = entries,
+    datasets = datasets
+  ))
+  out$status <- "ok"
+  out$feature_type <- feature_type
+  out
 }
 
 #' Search the feature column of an event table
@@ -1096,13 +1220,16 @@ dromas_api_cross <- function(con, params) {
 #'   and screens omics features; `"drugs"` fixes a feature and screens drugs),
 #'   `drug_project` (legacy name `project`), `omic_project`, the anchor
 #'   (`drug` or `feature`), `feature_type`, `metric`, `p_threshold`,
-#'   `effect_threshold`, `max_features`, `top_n`, `format` (`"png"`,
+#'   `effect_threshold`, `max_features` **or** `features` (an explicit
+#'   character vector of ids to screen, matched case-insensitively; mutually
+#'   exclusive with `max_features`), `top_n`, `format` (`"png"`,
 #'   `"svg"` or `"pdf"`) and `plot_data` (default `TRUE`; set `FALSE` to
 #'   skip the table behind the figure when the screen has tens of thousands
 #'   of rows).
 #' @return A list with `project`, `omics_project` (the source of the feature
-#'   matrix), `data` (top hits), counts, `plots` (volcano image) and
-#'   `plot_data` (the table behind it).
+#'   matrix), `data` (top hits), counts, `feature_match` (when `features` was
+#'   given: requested, matched and unmatched names), `plots` (volcano image)
+#'   and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch <- function(con, params) {
   direction <- .dromas_param_chr(params, "direction",
@@ -1113,6 +1240,7 @@ dromas_api_batch <- function(con, params) {
   metric <- .dromas_param_chr(params, "metric", "auc")
   min_samples <- .dromas_param_num(params, "min_samples", 3L)
   max_features <- .dromas_param_int(params, "max_features", NULL)
+  features <- .dromas_param_chr_vec(params, "features")
   censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
   geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
   if (identical(feature_type, "pathway")) {
@@ -1141,7 +1269,8 @@ dromas_api_batch <- function(con, params) {
       drug = drug, feature_type = feature_type, metric = metric,
       min_samples = min_samples, p_threshold = p_threshold,
       effect_threshold = effect_threshold, max_features = max_features,
-      censor_filter = censor_filter, geneset_collection = geneset_collection
+      censor_filter = censor_filter, geneset_collection = geneset_collection,
+      features = features
     )
   } else {
     dp <- .dromas_param_chr(params, "drug_project")
@@ -1158,7 +1287,8 @@ dromas_api_batch <- function(con, params) {
       feature = feature, feature_type = feature_type, metric = metric,
       min_samples = min_samples, p_threshold = p_threshold,
       effect_threshold = effect_threshold, max_features = max_features,
-      censor_filter = censor_filter, geneset_collection = geneset_collection
+      censor_filter = censor_filter, geneset_collection = geneset_collection,
+      features = features
     )
   }
 
@@ -1192,6 +1322,7 @@ dromas_api_batch <- function(con, params) {
     metric_info = res$metric_info,
     n_features = nrow(res$data),
     n_significant = nrow(res$significant),
+    feature_match = .dromas_feature_match_json(res$feature_match),
     data = utils::head(res$data, top_n),
     plots = list(volcano = dromas_to_base64(
       volcano, format = format, width = 7, height = 5,
@@ -1268,6 +1399,7 @@ dromas_api_batch_advanced <- function(con, params) {
     )),
     summary = res$summary,
     skipped = res$skipped,
+    feature_match = .dromas_feature_match_json(res$feature_match),
     data = shown,
     studies = studies,
     plots = list(volcano = dromas_to_base64(volcano, format = format,

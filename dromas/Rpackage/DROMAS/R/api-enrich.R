@@ -42,7 +42,8 @@
   if (identical(kind, "advanced")) {
     params <- source[c("direction", "drug_projects", "omic_projects", "drug",
                        "feature", "feature_type", "metric", "min_samples",
-                       "max_features", "censor_filter", "geneset_collection")]
+                       "max_features", "features", "censor_filter",
+                       "geneset_collection")]
     params <- params[!vapply(params, is.null, logical(1))]
     res <- batchScreenAdvanced(con, params)
     if (!nrow(res$data)) {
@@ -57,6 +58,10 @@
       stop("screen source needs 'drug_project'", call. = FALSE)
     }
     if (is.null(omics_project)) omics_project <- drug_project
+    features <- .dromas_param(source, "features", NULL)
+    if (!is.null(features)) {
+      features <- as.character(unlist(features, use.names = FALSE))
+    }
     res <- batchScreen(
       con, direction = direction, drug_project = drug_project,
       omics_project = omics_project,
@@ -68,7 +73,8 @@
       p_threshold = p_threshold, effect_threshold = effect_threshold,
       max_features = .dromas_param_int(source, "max_features", NULL),
       censor_filter = .dromas_param_chr(source, "censor_filter", "all"),
-      geneset_collection = .dromas_param_chr(source, "geneset_collection", NULL)
+      geneset_collection = .dromas_param_chr(source, "geneset_collection", NULL),
+      features = features
     )
     if (!nrow(res$data)) {
       stop("The screen produced no ranked features to enrich", call. = FALSE)

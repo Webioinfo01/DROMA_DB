@@ -856,6 +856,7 @@ def batch_screen(
     p_threshold: float = 0.05,
     effect_threshold: float = 0.0,
     max_features: int | None = None,
+    features: list[str] | None = None,
     min_samples: int = 3,
     top_n: int = 50,
     surface: str = "light",
@@ -882,6 +883,11 @@ def batch_screen(
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
         max_features: optional cap for a quick exploratory run.
+        features: optional explicit ids to screen instead of every row:
+            feature ids when direction="features", drug names when
+            direction="drugs". Names are matched case-insensitively; names no
+            dataset measures travel back in `feature_match.unmatched` and are
+            not screened. Mutually exclusive with max_features.
         min_samples: minimum matched samples a dataset needs (default 3).
         top_n: number of top rows to include in the textual summary.
         surface: "light" (default, white background) or "dark" (transparent
@@ -908,6 +914,8 @@ def batch_screen(
         payload["omic_project"] = omics_project
     if max_features is not None:
         payload["max_features"] = max_features
+    if features is not None:
+        payload["features"] = list(features)
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
     data = _post("/api/batch", payload)
@@ -921,6 +929,7 @@ def batch_screen(
         "metric_note": _metric_blurb(metric),
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
@@ -940,6 +949,7 @@ def batch_screen_advanced(
     p_threshold: float = 0.05,
     effect_threshold: float = 0.0,
     max_features: int | None = None,
+    features: list[str] | None = None,
     min_samples: int = 3,
     top_n: int = 50,
     gene_set_collection: str | None = None,
@@ -967,6 +977,13 @@ def batch_screen_advanced(
         effect_threshold: minimum |effect size| for a hit.
         max_features: keep the first N items the selected datasets share, so
             the limit is the number of pooled rows (default: every item).
+        features: optional explicit ids to pool instead of every shared item:
+            feature ids when direction="features", drug names when
+            direction="drugs". Names are matched case-insensitively per
+            dataset; a dataset that measures none of them is reported in
+            `skipped` instead of failing the run. `feature_match` says which
+            ids were found and which were found nowhere. Mutually exclusive
+            with max_features.
         min_samples: minimum matched samples per dataset (default 3). A
             combination below it is reported as skipped.
         top_n: number of top pooled rows to include in the textual summary.
@@ -990,6 +1007,8 @@ def batch_screen_advanced(
         payload["feature"] = feature
     if max_features is not None:
         payload["max_features"] = max_features
+    if features is not None:
+        payload["features"] = list(features)
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
     data = _post("/api/batch_advanced", payload)
@@ -1000,6 +1019,7 @@ def batch_screen_advanced(
         "n_combinations": data["n_combinations"],
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
         "datasets": data.get("summary", []),
         "skipped": data.get("skipped", []),
