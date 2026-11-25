@@ -468,6 +468,8 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   cmp_sanger、cmp_pdo）串行。实测 `cmp_pdo × GO MF` 串行 32 s，4 worker
   20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s（串行约 56 s）。
   GSVA 在含缺失值时按块 fork 会退化，这是绕开它的唯一办法。
+- **规模与耗时**（2026-11-25 实测，mac 10 核，4 worker，含缺失值的数据集串行）：
+  6 个集合共 72 张表、546 MB，合计 76 分钟（前 5 个 43 分钟，GO BP 33 分钟）。
 - **重建**：`Rscript Input/scripts/make_pathway_sqlite.R`（前 5 个集合，默认 4 核），
   GO BP 单独跑 `--go-bp`；`--only CCLE` 只算指定数据集，`--force` 重算已有表，
   `--dry-run` 只列计划。中断后重跑会跳过已建好的表。
