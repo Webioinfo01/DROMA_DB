@@ -128,7 +128,10 @@ inventory and the gene-set registry -- before the port opens, so the first
 request of a fresh process does not pay for them. It also keeps the
 results of its last few screens (their downloads are served from them), and
 runs a long screen as a task in slices, so the process answers other
-requests while one runs. What another request waits for is the longest
+requests while one runs. A synchronous screen is kept as well: the page asks
+for the same screen three times -- to show it, for the table behind its
+figure, and per export format -- and the repeats answer from the first run
+instead of screening again. What another request waits for is the longest
 slice: a few hundred milliseconds during the statistics, and a few seconds
 for a cold read of the widest table or for the final pooling with its
 figure. The cache decides how often the cold read happens; a screen over

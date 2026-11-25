@@ -1478,20 +1478,37 @@ dromas_api_batch <- function(con, params) {
   if (!surface %in% c("light", "dark")) {
     stop("'surface' must be 'light' or 'dark'", call. = FALSE)
   }
-  label_top <- .dromas_param_int(params, "label_top", 5L)
-  labels <- .dromas_param_chr_vec(params, "labels")
-  volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
-                             effect_threshold = effect_threshold,
-                             label_top = label_top, labels = labels,
-                             title = if (identical(direction, "drugs")) {
-                               paste0(res$feature, " across drugs")
-                             } else {
-                               paste0(res$drug, " across features")
-                             },
-                             surface = surface)
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
+
+  kept <- .dromas_batch_keep_get(con, params)
+  if (!is.null(kept)) {
+    res <- kept$res
+    volcano <- kept$volcano
+    direction <- kept$direction
+    p_threshold <- kept$p_threshold
+    effect_threshold <- kept$effect_threshold
+    surface <- kept$surface
+  } else {
+    label_top <- .dromas_param_int(params, "label_top", 5L)
+    labels <- .dromas_param_chr_vec(params, "labels")
+    volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
+                               effect_threshold = effect_threshold,
+                               label_top = label_top, labels = labels,
+                               title = if (identical(direction, "drugs")) {
+                                 paste0(res$feature, " across drugs")
+                               } else {
+                                 paste0(res$drug, " across features")
+                               },
+                               surface = surface)
+    .dromas_batch_keep_put(con, params, list(res = res, volcano = volcano,
+                                              direction = direction,
+                                              p_threshold = p_threshold,
+                                              effect_threshold = effect_threshold,
+                                              surface = surface))
+  }
   plot_data <- dromas_plot_data(volcano)
+
   significant <- res$significant
   n_significant_positive <- if (is.null(significant) || !nrow(significant)) {
     0L
