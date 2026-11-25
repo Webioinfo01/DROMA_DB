@@ -157,6 +157,16 @@
   id
 }
 
+# After a task is over, nothing will run another of its slices. Its cursor
+# holds the screen matrices it worked on (a full advanced screen reads about
+# 700 MB), and a finished task is kept for its result, so the cursor would
+# keep that memory for as long as the result is kept. The result and the
+# figure it drew are what the store holds; the cursor is let go.
+.dromas_task_release <- function(task) {
+  task$cursor <- NULL
+  invisible(NULL)
+}
+
 #' Run a task's slices until it is finished, stopped or failing
 #'
 #' Between two slices the time is checked: once a slice has used about
@@ -191,6 +201,7 @@
     }
     task$result <- task$cursor$finish()
     task$volcano <- task$cursor$volcano
+    .dromas_task_release(task)
     if (isTRUE(task$result$cancelled)) task$status <- "cancelled" else task$status <- "done"
     task$finished <- Sys.time()
     .dromas_tasks_trim()
@@ -198,6 +209,7 @@
     task$status <- "error"
     task$message <- conditionMessage(e)
     task$finished <- Sys.time()
+    .dromas_task_release(task)
   })
   invisible(NULL)
 }
@@ -215,6 +227,7 @@
   }, error = function(e) { task$message <- conditionMessage(e) })
   task$status <- "cancelled"
   task$finished <- Sys.time()
+  .dromas_task_release(task)
   invisible(NULL)
 }
 
@@ -237,12 +250,14 @@
       task$volcano <- task$cursor$volcano
       task$status <- if (isTRUE(task$result$cancelled)) "cancelled" else "done"
       task$finished <- Sys.time()
+      .dromas_task_release(task)
       .dromas_tasks_trim()
     }
   }, error = function(e) {
     task$status <- "error"
     task$message <- conditionMessage(e)
     task$finished <- Sys.time()
+    .dromas_task_release(task)
     more <<- FALSE
   })
   more

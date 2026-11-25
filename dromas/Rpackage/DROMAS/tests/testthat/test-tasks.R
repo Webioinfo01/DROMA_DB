@@ -252,3 +252,20 @@ test_that("a queued task that is stopped before it ran has no result, and says s
   expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelled")
   expect_null(DROMAS:::.dromas_task_result(id))
 })
+
+test_that("a finished task lets go of the matrices it screened", {
+  clear_tasks()
+  DROMAS:::.dromas_matrix_cache_disable()
+  id <- DROMAS:::.dromas_task_submit("advanced", advanced(), con)
+  DROMAS:::.dromas_task_run_to_end(id)
+  task <- get(id, envir = DROMAS:::.dromas_tasks)
+  # the cursor held the screen matrices while it worked; a finished task
+  # must not keep them for as long as its result is kept
+  expect_null(task$cursor)
+  # what the task is kept for still works
+  thin <- DROMAS:::.dromas_task_result(id)
+  expect_gt(nrow(thin$data), 0L)
+  expect_true(is.list(DROMAS:::.dromas_task_result(id, plot_data = TRUE)$plot_data$volcano))
+  svg <- DROMAS:::.dromas_task_result(id, format = "svg")
+  expect_identical(svg$data, thin$data)
+})
