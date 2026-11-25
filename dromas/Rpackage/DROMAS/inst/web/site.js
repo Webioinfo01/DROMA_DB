@@ -2074,12 +2074,14 @@ function showCrossPlots(result, plots, charts = CROSS_CHARTS, options = {}) {
     <div id="${prefix}-${key}" class="cross-chart"${index ? " hidden" : ""}>
       ${figures({ [key]: plots[key] }, { [key]: caption }, options.figure || {})}
     </div>`).join("");
-  const buttons = viewer.querySelectorAll("button");
+  // Only the switch buttons change the panel. The figure actions live in the
+  // same viewer, and a click on a download must not switch the panel away.
+  const switchButtons = [...viewer.querySelectorAll(".plot-switch button")];
   const panels = viewer.querySelectorAll(".cross-chart");
   viewer.querySelectorAll("figure").forEach(figure => { figure.tabIndex = 0; });
-  buttons.forEach((button, index) => {
+  switchButtons.forEach((button, index) => {
     button.addEventListener("click", () => {
-      buttons.forEach((control, i) => control.setAttribute("aria-pressed", String(i === index)));
+      switchButtons.forEach((control, i) => control.setAttribute("aria-pressed", String(i === index)));
       panels.forEach((panel, i) => { panel.hidden = i !== index; });
     });
   });
