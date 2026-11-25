@@ -890,12 +890,6 @@ async function loadClinicalOptions() {
     const tumorTypes = (data.tumor_types || []).map(t => t.value);
     const selected = tumorTypes.includes("breast cancer") ? "breast cancer" : "all";
     fillSelect(el("clin-tumor"), ["all", ...tumorTypes], selected, tumorLabel);
-    if (el("df-tumor")) {
-      fillSelect(el("df-tumor"), ["all", ...tumorTypes], "all", tumorLabel);
-    }
-    if (el("sa-tumor")) {
-      fillSelect(el("sa-tumor"), ["all", ...tumorTypes], "all", tumorLabel);
-    }
     clinicalDrugOptions = data.drugs || [];
     return clinicalDrugOptions.map(d => d.value);
   }).catch(error => {
@@ -1118,6 +1112,9 @@ async function loadProjects() {
   syncModelOptions();
   syncDrugFeatureOptions();
   syncBrowseProjectOptions();
+  // The browse filter starts on "all datasets"; its tumour list is the union
+  // over every dataset, not the clinical-options subset filled at boot.
+  if (el("sa-tumor")) syncBrowseTumorOptions();
   primeVisiblePanel();
 }
 
@@ -3359,6 +3356,36 @@ function dfModelOptions() {
 function syncDrugFeatureOptions() {
   fillSelect(dfMetric, ["auc", "log10_ic50"], dfMetric.value || "auc", metricLabel);
   fillSelect(dfModel, dfModelOptions(), dfModel.value || "all", modelLabel);
+  syncDrugFeatureTumorOptions();
+}
+
+// The tumor filter is applied to the annotated samples of each drug-response
+// table, so its values must come from the analyzable datasets — not from
+// /api/clinical_options, whose 11 CTRDB tumor types cover less than half of
+// the 25 found in the cell line / organoid / xenograft annotations. One union
+// per page load, fetched in parallel and kept even on partial failure.
+let dfTumorRequest = null;
+function syncDrugFeatureTumorOptions() {
+  dfTumorRequest ??= Promise.all(
+    projects.filter(p => p.analyzable).map(p =>
+      api(`/api/tumor_types?project=${encodeURIComponent(p.project_name)}`)
+        .then(data => data.tumor_types || [])
+        .catch(() => []))
+  ).then(pages => {
+    const totals = new Map();
+    for (const page of pages) {
+      for (const t of page) {
+        totals.set(t.tumor_type, (totals.get(t.tumor_type) || 0) + (t.n || 0));
+      }
+    }
+    return [...totals.entries()]
+      .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+      .map(([name]) => name);
+  });
+  dfTumorRequest.then(names => {
+    const chosen = names.includes(dfTumor.value) ? dfTumor.value : "all";
+    fillSelect(dfTumor, ["all", ...names], chosen, tumorLabel);
+  }).catch(() => {});
 }
 
 function dfCsv(dataset) {
@@ -3402,14 +3429,28 @@ async function runDrugFeature(signal) {
   } catch (error) {
     setStatus("df-status", `Could not load response values. ${error.message}`, true);
     el("drugfeature-result").innerHTML = "";
+    clearDfPlot();
   } finally {
     el("df-run").disabled = false;
   }
 }
 
+function dfValueColumns(metric) {
+  return [
+    { key: "sample", label: "Sample" },
+    { key: "value", label: metricLabel(metric), digits: 4 },
+    { key: "tumor_type", label: "Tumor type" },
+    { key: "subtype", label: "Subtype" },
+    { key: "model_type", label: "Model type" },
+    { key: "gender", label: "Gender" },
+    { key: "age", label: "Age" }
+  ];
+}
+
 function renderDrugFeature(data, drug) {
   const result = el("drugfeature-result");
   if (!data.datasets || !data.datasets.length) {
+    clearDfPlot();
     result.innerHTML = `<p class="note">No annotated samples matched these filters for ${esc(drug)}.</p>`;
     return;
   }
@@ -3431,25 +3472,23 @@ function renderDrugFeature(data, drug) {
   `DROMAS_${drug.replace(/[^A-Za-z0-9_-]/g, "_")}_response_summary`);
 
   for (const d of data.datasets) {
-    const cols = [
-      { key: "sample", label: "Sample" },
-      { key: "value", label: metricLabel(d.metric), digits: 4 },
-      { key: "tumor_type", label: "Tumor type" },
-      { key: "subtype", label: "Subtype" },
-      { key: "model_type", label: "Model type" },
-      { key: "gender", label: "Gender" },
-      { key: "age", label: "Age" }
-    ];
-    const safeName = d.project.replace(/[^A-Za-z0-9_-]/g, "_");
     html += `<details class="disclosure df-detail"><summary><span>${esc(d.project)} response values</span><span class="disclosure-count">${fmt(d.n_measured)} of ${fmt(d.n_samples)} measured</span></summary>`;
-    html += `<div class="df-detail-body">`;
-    html += pagedDetails(d.values, cols, `${d.project} samples`, 10, false);
+    html += `<div class="df-detail-body" data-df-body="${esc(d.project)}">`;
     html += `<div class="table-actions df-detail-actions">`;
     html += `<button class="button secondary" type="button" data-df-download="${esc(d.project)}">Download CSV</button>`;
     html += `<button class="button secondary" type="button" data-df-pair="${esc(d.project)}">Open in Pair analysis &rarr;</button></div>`;
     html += `</div></details>`;
   }
   result.innerHTML = html;
+  // pagedDetails returns a live element whose pager keeps its own state and
+  // listeners, so it must be appended, not stringified into the HTML above
+  // (that printed "[object HTMLDetailsElement]" in the panel body).
+  for (const body of result.querySelectorAll("[data-df-body]")) {
+    const d = data.datasets.find(x => x.project === body.dataset.dfBody);
+    if (!d) continue;
+    body.prepend(pagedDetails(d.values, dfValueColumns(d.metric),
+                              `${d.project} samples`, 10, false));
+  }
 
   result.querySelectorAll("[data-df-download]").forEach(button => {
     button.addEventListener("click", () => {
@@ -3486,6 +3525,7 @@ function renderDrugFeature(data, drug) {
                   tumor_type: dfTumor.value || "all",
                   datasets: data.datasets.map(d => d.project),
                   view: "datasets", project: data.datasets[0]?.project };
+  syncDfViewButtons("datasets");
   syncDfPlotProjects();
   el("df-plot-block").hidden = false;
   loadDfPlot();
@@ -3493,6 +3533,24 @@ function renderDrugFeature(data, drug) {
 
 let dfPlotState = null;
 const dfPlotCache = new Map();
+let dfPlotSeq = 0;
+
+// A new query resets the figure to the by-dataset view, so the switch must
+// show that too instead of keeping a pressed view that is no longer drawn.
+function syncDfViewButtons(view) {
+  for (const button of document.querySelectorAll("[data-df-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.dfView === view));
+  }
+}
+
+function clearDfPlot() {
+  dfPlotSeq += 1;
+  dfPlotState = null;
+  el("df-plot-block").hidden = true;
+  el("df-plot").innerHTML = "";
+  el("df-plot-status").textContent = "";
+  syncDfViewButtons("datasets");
+}
 
 function syncDfPlotProjects() {
   const select = el("df-plot-project");
@@ -3505,6 +3563,7 @@ function syncDfPlotProjects() {
 
 async function loadDfPlot() {
   if (!dfPlotState) return;
+  const seq = ++dfPlotSeq;
   const { drug, metric, data_type, tumor_type, view, project } = dfPlotState;
   const params = new URLSearchParams({
     drug, metric, view, tumor_type, data_type
@@ -3516,6 +3575,7 @@ async function loadDfPlot() {
     let data = dfPlotCache.get(key);
     if (!data) {
       data = await api(`/api/drug_feature_plot?${key}`);
+      if (seq !== dfPlotSeq) return;  // a newer query already replaced this one
       dfPlotCache.set(key, data);
     }
     el("df-plot-status").textContent = "";
@@ -3530,6 +3590,7 @@ async function loadDfPlot() {
         .then(body => body.plot)
     });
   } catch (error) {
+    if (seq !== dfPlotSeq) return;
     el("df-plot").innerHTML = "";
     el("df-plot-status").textContent = `Could not load figure. ${error.message}`;
   }
@@ -3538,9 +3599,7 @@ async function loadDfPlot() {
 for (const button of document.querySelectorAll("[data-df-view]")) {
   button.addEventListener("click", () => {
     if (!dfPlotState) return;
-    for (const other of document.querySelectorAll("[data-df-view]")) {
-      other.setAttribute("aria-pressed", String(other === button));
-    }
+    syncDfViewButtons(button.dataset.dfView);
     dfPlotState.view = button.dataset.dfView;
     if (dfPlotState.view !== "datasets" &&
         !dfPlotState.datasets.includes(dfPlotState.project)) {
