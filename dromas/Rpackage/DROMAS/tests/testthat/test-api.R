@@ -212,6 +212,44 @@ test_that("dromas_api_batch() labels the features a caller names", {
   )
 })
 
+test_that("retuning a figure redraws the screen it was drawn from", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  DROMAS:::.dromas_screen_cache_clear()
+
+  params <- list(project = "CCLE", drug = "Paclitaxel",
+                 features = list("AGAP2", "SLC35F5"), top_n = 10)
+  base <- dromas_api_batch(con, params)
+  key <- DROMAS:::.dromas_screen_key(con, params)
+  cached <- DROMAS:::.dromas_screen_cache[[key]]
+  expect_false(is.null(cached))
+  # the cache holds the screen itself, not the sliced response
+  expect_identical(cached$data, base$data)
+
+  # a moved cut and a named gene are answered from that table
+  tight <- dromas_api_batch(con, c(params, list(p_threshold = 1e-30)))
+  expect_lt(tight$n_significant, base$n_significant)
+  expect_identical(tight$data, base$data)
+  named <- dromas_api_batch(con, c(params, list(labels = list("AGAP2"))))
+  expect_identical(named$n_labelled, 1L)
+  expect_identical(named$data, base$data)
+
+  # everything that shapes the answer shares one screen; everything that
+  # decides what is tested does not
+  expect_identical(
+    DROMAS:::.dromas_screen_key(con, c(params, list(
+      p_threshold = 0.5, effect_threshold = 0.01, label_top = 2,
+      labels = list("TP53"), format = "svg", top_n = 3, plot_data = TRUE
+    ))),
+    key
+  )
+  expect_false(identical(
+    DROMAS:::.dromas_screen_key(con, c(params, list(max_features = 5))),
+    key
+  ))
+})
+
 test_that("dromas_api_batch_advanced() labels and returns the figure's marks", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

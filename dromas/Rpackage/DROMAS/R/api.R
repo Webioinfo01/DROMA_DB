@@ -1220,6 +1220,56 @@ dromas_api_cross <- function(con, params) {
   res
 }
 
+# ---- the screen cache ------------------------------------------------------
+#
+# A threshold is applied to a screen, never part of it: the correlations and
+# their p-values are the same wherever the cut is drawn, and so are the labels
+# a figure carries. The page asks for the screen again whenever a reader moves
+# a threshold or names a gene (the reader asked to retune *this* figure), so
+# the process keeps the last two screens and redraws them instead of screening
+# again -- a few seconds for one pair, minutes for a pooled screen.
+.dromas_screen_cache <- new.env(parent = emptyenv())
+.dromas_screen_cache_lru <- new.env(parent = emptyenv())
+.dromas_screen_cache_lru$order <- character(0)
+
+.dromas_screen_cache_clear <- function() {
+  rm(list = ls(.dromas_screen_cache, all.names = TRUE),
+     envir = .dromas_screen_cache)
+  .dromas_screen_cache_lru$order <- character(0)
+  invisible(NULL)
+}
+
+.dromas_screen_cache_put <- function(key, value) {
+  order <- .dromas_screen_cache_lru$order
+  if (!key %in% order) order <- c(order, key)
+  while (length(order) > 2L) {
+    old <- order[[1]]
+    order <- order[-1]
+    rm(list = old, envir = .dromas_screen_cache)
+  }
+  .dromas_screen_cache_lru$order <- order
+  assign(key, value, envir = .dromas_screen_cache)
+  invisible(NULL)
+}
+
+#' The cache key of a single-dataset screen
+#'
+#' Everything that decides what the screen tests, and nothing that decides
+#' what the answer shows. `p_threshold` and `effect_threshold` are applied to
+#' the ranking and never enter it; `max_features` does enter it (it caps what
+#' is tested, so it moves the BH family); `top_n`, `format`, `plot_data` and
+#' the labels only shape the response.
+#' @noRd
+.dromas_screen_key <- function(con, params) {
+  fields <- c("direction", "mode", "project", "drug_project", "omic_project",
+              "drug", "feature", "feature_type", "metric", "min_samples",
+              "max_features", "features", "censor_filter",
+              "geneset_collection")
+  kept <- params[intersect(names(params), fields)]
+  kept <- kept[!vapply(kept, is.null, logical(1))]
+  .dromas_enrich_cache_key(con, kept)
+}
+
 #' POST /api/batch handler
 #'
 #' @param con A read-only DROMAS connection.
@@ -1262,42 +1312,54 @@ dromas_api_batch <- function(con, params) {
          "(analyzeDrugEventPair / POST /api/pair), not the batch screen.",
          call. = FALSE)
   }
-  if (identical(direction, "features")) {
-    # `project` is the legacy name for the drug-response dataset.
-    dp <- .dromas_param_chr(params, "drug_project")
-    if (is.null(dp)) dp <- .dromas_param_chr(params, "project")
-    op <- .dromas_param_chr(params, "omic_project")
-    if (is.null(op)) op <- dp
-    drug <- .dromas_param_chr(params, "drug")
-    if (is.null(dp) || is.null(drug)) {
-      stop("'project' and 'drug' are required for a feature screen",
-           call. = FALSE)
+  key <- .dromas_screen_key(con, params)
+  res <- .dromas_screen_cache[[key]]
+  if (is.null(res)) {
+    if (identical(direction, "features")) {
+      # `project` is the legacy name for the drug-response dataset.
+      dp <- .dromas_param_chr(params, "drug_project")
+      if (is.null(dp)) dp <- .dromas_param_chr(params, "project")
+      op <- .dromas_param_chr(params, "omic_project")
+      if (is.null(op)) op <- dp
+      drug <- .dromas_param_chr(params, "drug")
+      if (is.null(dp) || is.null(drug)) {
+        stop("'project' and 'drug' are required for a feature screen",
+             call. = FALSE)
+      }
+      res <- batchScreen(
+        con, direction = "features", drug_project = dp, omics_project = op,
+        drug = drug, feature_type = feature_type, metric = metric,
+        min_samples = min_samples, p_threshold = p_threshold,
+        effect_threshold = effect_threshold, max_features = max_features,
+        censor_filter = censor_filter, geneset_collection = geneset_collection,
+        features = features
+      )
+    } else {
+      dp <- .dromas_param_chr(params, "drug_project")
+      if (is.null(dp)) dp <- .dromas_param_chr(params, "project")
+      op <- .dromas_param_chr(params, "omic_project")
+      if (is.null(op)) op <- dp
+      feature <- .dromas_param_chr(params, "feature")
+      if (is.null(dp) || is.null(op) || is.null(feature)) {
+        stop("'drug_project', 'omic_project' and 'feature' are required for a drug screen",
+             call. = FALSE)
+      }
+      res <- batchScreen(
+        con, direction = "drugs", drug_project = dp, omics_project = op,
+        feature = feature, feature_type = feature_type, metric = metric,
+        min_samples = min_samples, p_threshold = p_threshold,
+        effect_threshold = effect_threshold, max_features = max_features,
+        censor_filter = censor_filter, geneset_collection = geneset_collection,
+        features = features
+      )
     }
-    res <- batchScreen(
-      con, direction = "features", drug_project = dp, omics_project = op,
-      drug = drug, feature_type = feature_type, metric = metric,
-      min_samples = min_samples, p_threshold = p_threshold,
-      effect_threshold = effect_threshold, max_features = max_features,
-      censor_filter = censor_filter, geneset_collection = geneset_collection,
-      features = features
-    )
+    .dromas_screen_cache_put(key, res)
   } else {
-    dp <- .dromas_param_chr(params, "drug_project")
-    if (is.null(dp)) dp <- .dromas_param_chr(params, "project")
-    op <- .dromas_param_chr(params, "omic_project")
-    if (is.null(op)) op <- dp
-    feature <- .dromas_param_chr(params, "feature")
-    if (is.null(dp) || is.null(op) || is.null(feature)) {
-      stop("'drug_project', 'omic_project' and 'feature' are required for a drug screen",
-           call. = FALSE)
-    }
-    res <- batchScreen(
-      con, direction = "drugs", drug_project = dp, omics_project = op,
-      feature = feature, feature_type = feature_type, metric = metric,
-      min_samples = min_samples, p_threshold = p_threshold,
-      effect_threshold = effect_threshold, max_features = max_features,
-      censor_filter = censor_filter, geneset_collection = geneset_collection,
-      features = features
+    # The cached table is the same screen: only the cut that defines its hit
+    # set has moved, and that is a filter over rows already tested.
+    res$significant <- getSignificantFeatures(
+      res$data, p_threshold = p_threshold, effect_threshold = effect_threshold,
+      n_samples_min = NULL
     )
   }
 

@@ -52,9 +52,18 @@
   }
   p_threshold <- .dromas_param_num(source, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(source, "effect_threshold", 0)
-  key <- .dromas_enrich_cache_key(con, source)
-  hit <- .dromas_enrich_rank_cache[[key]]
-  if (!is.null(hit)) return(hit)
+  # The thresholds are applied to the ranking, they never enter it: no
+  # correlation or p-value depends on where the cut was drawn. Key the cache
+  # by what the ranking is made of, so a retuned screen (a moved cut, a new
+  # label list) reuses the screen it already paid for instead of screening
+  # again -- minutes, on a pooled screen.
+  screened <- source[setdiff(names(source), c("p_threshold", "effect_threshold"))]
+  key <- .dromas_enrich_cache_key(con, screened)
+  ranking <- .dromas_enrich_rank_cache[[key]]
+  if (!is.null(ranking)) {
+    return(list(ranking = ranking, p_threshold = p_threshold,
+                effect_threshold = effect_threshold))
+  }
 
   if (identical(kind, "advanced")) {
     params <- source[c("direction", "drug_projects", "omic_projects", "drug",
@@ -101,12 +110,11 @@
 
   # The ranking is the single source of truth for the hit set; ORA derives
   # and splits it inside the engine. Keeping a second, pre-filtered gene list
-  # here would let the two drift apart when the thresholds change.
-  out <- list(ranking = ranking,
-              p_threshold = p_threshold,
-              effect_threshold = effect_threshold)
-  .dromas_enrich_cache_put(key, out)
-  out
+  # here would let the two drift apart when the thresholds change. Only the
+  # ranking is cached -- the thresholds are the request's, not the screen's.
+  .dromas_enrich_cache_put(key, ranking)
+  list(ranking = ranking, p_threshold = p_threshold,
+       effect_threshold = effect_threshold)
 }
 
 #' GET /api/genesets handler

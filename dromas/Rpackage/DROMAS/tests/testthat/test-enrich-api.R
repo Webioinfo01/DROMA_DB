@@ -223,6 +223,31 @@ test_that("POST /api/enrich refuses screens whose ranked unit is not a gene", {
     "ranked unit")
 })
 
+test_that("retuning a screen reuses its ranking", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  source <- list(kind = "screen", direction = "features",
+                 drug_project = "CCLE", omics_project = "CCLE",
+                 drug = "Paclitaxel", feature_type = "mRNA", metric = "auc",
+                 min_samples = 3,
+                 features = list("AGAP2", "SLC35F5", "TRNP1"))
+  wide <- DROMAS:::.dromas_screen_ranking(
+    con, c(source, list(p_threshold = 0.05, effect_threshold = 0))
+  )
+  tight <- DROMAS:::.dromas_screen_ranking(
+    con, c(source, list(p_threshold = 1e-30, effect_threshold = 0.5))
+  )
+  # one screen, two cuts: the ranking is the same table and each request keeps
+  # its own thresholds (the cached entry never carries them)
+  expect_identical(wide$ranking, tight$ranking)
+  expect_identical(wide$p_threshold, 0.05)
+  expect_identical(tight$p_threshold, 1e-30)
+  expect_identical(tight$effect_threshold, 0.5)
+})
+
 test_that("the enrichment cache key stays short for long feature lists", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
