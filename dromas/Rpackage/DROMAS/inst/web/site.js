@@ -2710,8 +2710,8 @@ async function openSurpriseInPair() {
   }
   omicSelect.value = omic_project;
   syncPairFields();
-  pairDrug.value = surpriseDrug;
-  pairFeature.value = surpriseFeature;
+  pairDrug.value = drug;
+  pairFeature.value = feature;
   checkPairSelection();
   location.hash = "pair";
   renderNavigation(true);
