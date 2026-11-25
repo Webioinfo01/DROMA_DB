@@ -149,7 +149,10 @@ test_that("an advanced screen pools only the requested features", {
     features = c("tp53", "BRCA1", "EGFR", "NOT-A-GENE")
   ))
   expect_setequal(res$data$feature_id, c("TP53", "BRCA1", "EGFR"))
-  expect_true(all(res$data$n_datasets == 2L))
+  # both omics datasets are paired with CCLE response, so the two studies
+  # share response samples and only one enters the pool
+  expect_true(all(res$data$n_datasets == 1L))
+  expect_identical(nrow(res$overlap), 1L)
   expect_identical(res$feature_match$unmatched, "NOT-A-GENE")
   counts <- res$feature_match$datasets
   expect_identical(counts$project, c("CCLE", "GDSC"))

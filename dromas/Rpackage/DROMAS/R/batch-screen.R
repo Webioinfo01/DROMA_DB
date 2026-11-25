@@ -201,8 +201,10 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 #'   mutually exclusive with `max_features`) or `max_features`.
 #' @return A list with one row per screened feature in `data` (pooled
 #'   `effect_size`, `p_value`, `q_value`, `n_datasets`, `i2`, ...),
-#'   per-combination statistics in `studies`, one row per analysed dataset
-#'   pair in `summary`, and `skipped`.
+#'   per-combination statistics in `studies` (with `used` marking the rows
+#'   that entered the pool), one row per analysed dataset pair in `summary`,
+#'   `skipped`, and `overlap` (pairs of combinations that shared response
+#'   samples and were therefore not pooled as independent studies).
 #' @export
 batchScreenAdvanced <- function(con, params) {
   plan <- .dromas_advanced_plan(con, params)
@@ -346,6 +348,100 @@ batchScreenAdvanced <- function(con, params) {
   )
 }
 
+#' Mark the study rows an advanced screen may pool together
+#'
+#' Two combinations can pair the same response observation twice: CCLE mRNA
+#' and GDSC mRNA are both matched to CCLE drug response, so the shared cell
+#' lines carry the same AUC in both studies. Pooling both as independent
+#' studies counts those samples twice and makes the pooled p-value
+#' anti-conservative. For each screened item this keeps a maximal set of
+#' studies with disjoint sample sets, preferring the study with the most
+#' matched samples; a study that overlaps a kept one is marked unused rather
+#' than deleted, so `studies` still shows what ran and `overlap` says which
+#' pairs shared samples.
+#'
+#' @param combos The planned combinations, each with `key`, `sample_ids` and
+#'   `n_matched`.
+#' @param stats Per-combination statistics, one row per study and item.
+#' @return A list with `used` (logical, one per row of `stats`) and `overlap`
+#'   (pairs of studies that share samples).
+#' @noRd
+.dromas_advanced_independent <- function(combos, stats) {
+  used <- rep(TRUE, nrow(stats))
+  empty <- data.frame(study_a = character(0), study_b = character(0),
+                      n_shared = integer(0), stringsAsFactors = FALSE)
+  if (!nrow(stats) || length(combos) < 2L) {
+    return(list(used = used, overlap = empty))
+  }
+  keys <- vapply(combos, function(k) k$key, character(1))
+  anchor <- vapply(combos, function(k) {
+    if (is.null(k$anchor_project)) "" else as.character(k$anchor_project)
+  }, character(1))
+  sets <- lapply(combos, function(k) {
+    ids <- k$sample_ids
+    if (is.null(ids)) character(0) else as.character(ids)
+  })
+  n_matched <- vapply(combos, function(k) {
+    n <- k$n_matched
+    if (is.null(n) || !length(n) || is.na(n)) 0L else as.integer(n)
+  }, integer(1))
+
+  # Pairs that share at least one sample. A screen has tens of combinations,
+  # so the pairwise scan is cheap; an empty result means the ordinary
+  # independent-study pooling is already correct.
+  overlap <- matrix(FALSE, length(combos), length(combos))
+  pairs <- list()
+  for (i in seq_along(combos)) {
+    for (j in seq_len(i - 1L)) {
+      # Only combinations of the same anchor project reuse one response
+      # vector. Two different response datasets measured the same cell line
+      # separately; those are distinct studies, even when the cell lines are
+      # shared, so they stay in the pool.
+      if (!identical(anchor[[i]], anchor[[j]])) next
+      shared <- length(intersect(sets[[i]], sets[[j]]))
+      if (shared > 0L) {
+        overlap[i, j] <- overlap[j, i] <- TRUE
+        pairs[[length(pairs) + 1L]] <- data.frame(
+          study_a = keys[[j]], study_b = keys[[i]], n_shared = shared,
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+  }
+  if (!length(pairs)) {
+    return(list(used = used, overlap = empty))
+  }
+  overlap_table <- do.call(rbind, pairs)
+  overlap_table <- overlap_table[order(-overlap_table$n_shared,
+                                       overlap_table$study_a,
+                                       overlap_table$study_b), , drop = FALSE]
+  rownames(overlap_table) <- NULL
+
+  # One decision per distinct set of candidate studies: most items are
+  # measured in the same datasets, so this loop is short.
+  study_idx <- match(stats$study, keys)
+  groups <- split(seq_len(nrow(stats)), stats$feature_id)
+  decisions <- new.env(parent = emptyenv())
+  for (rows in groups) {
+    candidates <- unique(study_idx[rows])
+    candidates <- candidates[!is.na(candidates)]
+    if (!length(candidates)) next
+    candidates <- candidates[order(-n_matched[candidates], keys[candidates])]
+    decision_key <- paste(candidates, collapse = ",")
+    keep <- decisions[[decision_key]]
+    if (is.null(keep)) {
+      keep <- integer(0)
+      for (candidate in candidates) {
+        if (!any(overlap[candidate, keep])) keep <- c(keep, candidate)
+      }
+      decisions[[decision_key]] <- keep
+    }
+    idx <- study_idx[rows]
+    used[rows] <- is.na(idx) | idx %in% keep
+  }
+  list(used = used, overlap = overlap_table)
+}
+
 #' Pool the statistics of an advanced screen
 #'
 #' @param stats Per-combination statistics, as [.dromas_cross_stats()]
@@ -391,18 +487,27 @@ batchScreenAdvanced <- function(con, params) {
   }
 
   summary <- .dromas_advanced_summary(stats)
+  independent <- .dromas_advanced_independent(setup$combos, stats)
   if (!nrow(stats)) {
     data <- .dromas_advanced_empty()
   } else {
-    data <- dromas_meta_concon_many(stats)
-    # with several combinations, a feature seen in only one has no pooled
-    # estimate to compare with the others (its p is a single-dataset p); it
-    # is dropped rather than ranked against true pooled rows
-    if (nrow(summary) >= 2L) data <- data[data$n_datasets >= 2L, , drop = FALSE]
+    stats_used <- stats[independent$used, , drop = FALSE]
+    data <- dromas_meta_concon_many(stats_used)
+    # With several combinations, a feature screened in only one has no pooled
+    # estimate to compare with the others (its p is a single-dataset p); it is
+    # dropped rather than ranked against true pooled rows. A feature screened
+    # in two combinations that share samples is kept: it was screened twice,
+    # but only one study may be pooled (see .dromas_advanced_independent()).
+    if (nrow(summary) >= 2L) {
+      screened <- table(stats$feature_id)
+      data <- data[data$feature_id %in% names(screened)[screened >= 2L], ,
+                   drop = FALSE]
+    }
     if (nrow(data)) {
       data$q_value <- stats::p.adjust(data$p_value, method = adjust_method)
-      # total complete pairs behind the pooled estimate, summed over datasets
-      totals <- tapply(stats$n, stats$feature_id, sum)
+      # total complete pairs behind the pooled estimate, summed over the
+      # studies that were actually pooled
+      totals <- tapply(stats_used$n, stats_used$feature_id, sum)
       data$n_total <- as.integer(totals[data$feature_id])
       data <- data[, c("feature_id", "effect_size", "p_value", "q_value",
                        "n_datasets", "n_total", "ci_lower", "ci_upper",
@@ -413,8 +518,10 @@ batchScreenAdvanced <- function(con, params) {
     }
   }
   rownames(data) <- NULL
-  out <- list(direction = direction, data = data, studies = stats,
+  out <- list(direction = direction, data = data,
+              studies = cbind(stats, used = independent$used),
               summary = summary, skipped = skipped,
+              overlap = independent$overlap,
               feature_type = feature_type, metric = metric,
               metric_info = dromas_metric_info(metric),
               feature_match = feature_match)

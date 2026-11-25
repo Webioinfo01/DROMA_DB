@@ -242,6 +242,13 @@
          n_matched = n_matched,
          a = if (is.null(matched)) NULL else matched$a,
          b = if (is.null(matched)) NULL else matched$b,
+         # the harmonized ids of the paired samples, one set per
+         # combination. Two combinations that share one are not independent
+         # studies: the same response observation would be pooled twice.
+         sample_ids = if (is.null(matched)) NULL else {
+           ids <- as.character(matched$harmonized_id)
+           unique(ids[!is.na(ids) & nzchar(ids)])
+         },
          problem = problem)
   })
 }
@@ -615,10 +622,12 @@
 #'   metric, omic side every project with the requested feature type.
 #' @inheritParams analyzeDrugOmicPair
 #' @return A list with `feature`, `drug`, `feature_type`, `metric`,
-#'   `n_combinations`, `data` (one row per analysed combination),
-#'   `meta` (pooled effect across combinations), `skipped` (combinations with
-#'   too few matched samples and the reason) and `plots` (filled by the API
-#'   layer).
+#'   `n_combinations` (every analysed combination), `data` (one row per study
+#'   that entered the pooled estimate), `meta` (pooled effect across those
+#'   studies), `overlap` (pairs of combinations that shared response samples
+#'   and were therefore not pooled twice), `skipped` (combinations with too
+#'   few matched samples and the reason) and `plots` (filled by the API
+#'   layer). `pairs` still carries every combination for the scatter grid.
 #' @export
 analyzeDrugOmicCross <- function(con, drug_projects = "auto",
                                  omic_projects = "auto", feature, drug,
@@ -706,6 +715,17 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     effect = numeric(0), p = numeric(0), n = integer(0),
     stringsAsFactors = FALSE
   )
+  n_combinations <- nrow(data)
+  # The four combinations of CCLE/GDSC2 x CCLE/GDSC are not four independent
+  # studies: the two omics tables paired with the same response dataset share
+  # response samples. Keep one study per shared sample set before pooling,
+  # and report the pairs that overlapped. The pairs table still carries every
+  # combination for the grid; the forest and `data` carry the pooled ones.
+  probe <- data
+  probe$feature_id <- rep(feature, nrow(probe))
+  independent <- .dromas_advanced_independent(setup$combos, probe)
+  data <- data[independent$used, , drop = FALSE]
+  rownames(data) <- NULL
 
   list(
     feature = feature,
@@ -713,10 +733,11 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     feature_type = feature_type,
     metric = metric,
     metric_info = dromas_metric_info(metric),
-    n_combinations = nrow(data),
+    n_combinations = n_combinations,
     data = data,
     pairs = pairs,
     meta = dromas_meta_concon(data),
+    overlap = independent$overlap,
     skipped = skipped,
     plots = NULL
   )

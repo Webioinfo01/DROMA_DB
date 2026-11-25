@@ -380,7 +380,11 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
   parsed <- dromas_pathway_parse(table)
   if (!is.null(parsed)) {
     # Set names live in the collection file; matching must not trigger GSVA.
-    return(dromas_geneset_sets(parsed$collection, limit = 5000L)$set)
+    # Read the file itself: dromas_geneset_sets() pages at 5,000 names, and
+    # GO BP has 7,538, so a set beyond the page could not be selected even
+    # though its precomputed scores exist.
+    resolved <- .dromas_geneset_resolve(parsed$collection)
+    return(names(.dromas_read_gmt_file(resolved$file)))
   }
   if (!.dromas_table_exists(con, table)) return(character(0))
   ids <- DBI::dbGetQuery(

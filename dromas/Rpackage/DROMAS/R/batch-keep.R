@@ -19,17 +19,20 @@
 .dromas_batch_keep_state$order <- character(0)
 .dromas_batch_keep_state$hit <- 0L
 .dromas_batch_keep_state$miss <- 0L
+.dromas_batch_keep_state$renders <- 0L
 .dromas_batch_keep_limit <- 4L
 
 .dromas_batch_keep_key <- function(con, params) {
   # everything that changes the answer, in a stable order; only the delivery
-  # knobs (plot_data, format) are left out
+  # knobs (plot_data, format) are left out. Hash the structured values: an id
+  # can contain a comma, so a comma-joined string can give two requests one
+  # key (and the first request's screen to the second).
   fields <- sort(setdiff(names(params), c("plot_data", "format")))
-  body <- vapply(fields, function(f) {
-    paste(unlist(params[[f]], use.names = FALSE), collapse = ",")
-  }, character(1), USE.NAMES = FALSE)
-  rlang::hash(paste(.dromas_connection_key(con),
-                    paste(body, fields, sep = "=", collapse = "|")))
+  values <- lapply(params[fields], function(value) {
+    unname(as.character(unlist(value, use.names = FALSE)))
+  })
+  rlang::hash(list(database = .dromas_connection_key(con),
+                   fields = fields, values = values))
 }
 
 .dromas_batch_keep_get <- function(con, params) {
@@ -72,6 +75,7 @@
   .dromas_batch_keep_state$order <- character(0)
   .dromas_batch_keep_state$hit <- 0L
   .dromas_batch_keep_state$miss <- 0L
+  .dromas_batch_keep_state$renders <- 0L
   invisible(n)
 }
 
@@ -82,5 +86,6 @@
 #' @noRd
 .dromas_batch_keep_stats <- function() {
   list(hit = .dromas_batch_keep_state$hit, miss = .dromas_batch_keep_state$miss,
-       held = length(.dromas_batch_keep_state$order))
+       held = length(.dromas_batch_keep_state$order),
+       renders = .dromas_batch_keep_state$renders)
 }

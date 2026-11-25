@@ -237,6 +237,75 @@ test_that("pair sides advertise pathway pairs only for measured-scale mRNA", {
                sort(vapply(eligible, `[[`, 0L, "n_matched")))
 })
 
+test_that("a precomputed table is refused when the expression table changed", {
+  skip_if_not_installed("withr")
+  root <- withr::local_tempdir()
+  builtin <- file.path(root, "msigdb")
+  custom <- file.path(root, "custom")
+  dir.create(builtin); dir.create(custom)
+  writeLines(
+    paste(c("SET_A", "fixture", paste0("G", 1:10)), collapse = "\t"),
+    file.path(builtin, "fixture.gmt")
+  )
+  pathway_db <- file.path(root, "pathway.sqlite")
+  withr::local_envvar(c(
+    DROMAS_MSIGDB_DIR = builtin,
+    DROMAS_GENESETS_DIR = custom,
+    DROMAS_PATHWAY_DB = pathway_db
+  ))
+
+  # the analysis database has five samples under the project's table name
+  analysis_path <- file.path(root, "analysis.sqlite")
+  analysis <- DBI::dbConnect(RSQLite::SQLite(), analysis_path)
+  expr <- data.frame(feature_id = paste0("G", 1:10),
+                     matrix(stats::rnorm(50), nrow = 10))
+  names(expr)[-1] <- paste0("s", 1:5)
+  DBI::dbWriteTable(analysis, "UMPDO2_mRNA", expr)
+  DBI::dbDisconnect(analysis)
+
+  # the score database records a table built from 34 samples; the path is
+  # the same shape as Input/pathway.sqlite, the expression is not
+  p <- DBI::dbConnect(RSQLite::SQLite(), pathway_db)
+  DBI::dbWriteTable(p, "pathway_meta", data.frame(
+    project = "UMPDO2", collection = "fixture",
+    expression_table = "UMPDO2_mRNA", n_sets_total = 1L, n_sets_kept = 1L,
+    n_samples = 34L, n_na_scores = 0L, msigdb_version = "1.0",
+    gsva_version = tryCatch(as.character(utils::packageVersion("GSVA")),
+                            error = function(e) "0.0.0"),
+    method = "gsva", kcdf = "Gaussian", na_use = "na.rm",
+    min_size = 5L, max_size = 500L, built_at = "test", elapsed_sec = 0,
+    stringsAsFactors = FALSE
+  ))
+  DBI::dbDisconnect(p)
+
+  con <- dromas_connect(analysis_path)
+  on.exit(dromas_disconnect(con), add = TRUE)
+  expect_error(
+    dromas_gsva_scores(con, "UMPDO2", "fixture", source = "precomputed"),
+    "No precomputed pathway scores"
+  )
+})
+
+test_that("pathway feature matching sees every set past the 5,000-name page", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  collection <- "c5.go.bp.v2026.1.Hs"
+  if (!collection %in% dromas_geneset_collections()$id) {
+    testthat::skip("GO BP collection not available")
+  }
+  sets <- dromas_geneset_sets(collection, limit = 5000L)
+  testthat::skip_if(sets$n_total[[1]] <= 5000L,
+                    "collection fits in one page")
+  late <- dromas_geneset_sets(collection, offset = 5000L, limit = 1L)$set[[1]]
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  table <- dromas_pathway_table("CCLE", collection)
+  ids <- DROMAS:::.dromas_table_feature_ids(con, table)
+  expect_true(late %in% ids)
+  matched <- DROMAS:::.dromas_match_feature_ids(con, table, late)
+  expect_identical(matched$matched, late)
+})
+
 test_that("z-scored mRNA datasets have no pathway feature", {
   skip_if_no_db()
   skip_if_no_genesets()

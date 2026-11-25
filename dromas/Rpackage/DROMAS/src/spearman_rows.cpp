@@ -94,20 +94,32 @@ extern "C" SEXP dromas_row_spearman(SEXP x, SEXP y) {
   const double* px = REAL(x);
   const double* py = REAL(y);
 
-  std::vector<double> vx, rx, ry;
-  std::vector<int> pos, order, anchor_order;
-  vx.reserve(m); rx.reserve(m); ry.reserve(m);
-  pos.reserve(m); order.resize(m); anchor_order.resize(m);
+  // resize, not reserve: the loops below write through operator[] before
+  // anything has been pushed, and writing into reserved-but-unconstructed
+  // storage is undefined behaviour (it made a native result disagree with
+  // the R fallback when the anchor carried a missing value).
+  std::vector<double> vx(m), rx(m), ry(m);
+  std::vector<int> pos(m), order(m), anchor_order(m);
 
-  // The anchor is the same for every row, so order its samples by value once.
-  // Walking that order, a row's present samples come out in anchor order and
-  // their anchor ranks are a run-length walk (anchor_ranks_in_order): one
-  // sort per row instead of two. Non-finite anchor values never enter.
-  for (int j = 0; j < m; ++j) anchor_order[j] = j;
-  std::sort(anchor_order.begin(), anchor_order.end(),
+  // The anchor is the same for every row, so order its finite samples by
+  // value once. Walking that order, a row's present samples come out in
+  // anchor order and their anchor ranks are a run-length walk
+  // (anchor_ranks_in_order): one sort per row instead of two.
+  //
+  // Non-finite values are removed BEFORE the sort, not by the loop below:
+  // with NA/NaN in the array, `py[a] < py[b]` and `py[b] < py[a]` are both
+  // false, so the index tie-break made the comparator non-transitive
+  // (value 2 < NA, NA < value 1, but value 2 > value 1). std::sort with an
+  // invalid comparator has undefined behaviour and could leave the finite
+  // values out of order, which produced rho = 0.5 where the correct answer
+  // was 1.
+  int m_finite = 0;
+  for (int j = 0; j < m; ++j) {
+    if (R_FINITE(py[j])) anchor_order[m_finite++] = j;
+  }
+  std::sort(anchor_order.begin(), anchor_order.begin() + m_finite,
             [&](int a, int b) {
-              // a stable, total order on doubles: -0.0 == 0.0 and NaN never
-              // reaches here (filtered below)
+              // a stable, total order on the finite doubles: -0.0 == 0.0
               if (py[a] < py[b]) return true;
               if (py[b] < py[a]) return false;
               return a < b;
@@ -116,7 +128,7 @@ extern "C" SEXP dromas_row_spearman(SEXP x, SEXP y) {
   for (int i = 0; i < n; ++i) {
     // complete pairs in anchor order: x and y both finite (column-major)
     int k = 0;
-    for (int t = 0; t < m; ++t) {
+    for (int t = 0; t < m_finite; ++t) {
       const int j = anchor_order[t];
       const double v = px[i + (R_xlen_t)j * n];
       if (R_FINITE(v) && R_FINITE(py[j])) pos[k++] = j;

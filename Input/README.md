@@ -447,7 +447,12 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
 - **表结构**：每个（数据集 × 集合）一张表 `<project>__pathway__<collection>`，
   一行一个通路、一列一个样本、`feature_id` 在最后，与 mRNA 表同形。
 - **元数据**：`pathway_meta`，每张表一行，记 MSigDB 版本、GSVA 版本、参数、
-  保留/丢弃的集合数、NA 分数个数、构建耗时。
+  保留/丢弃的集合数、NA 分数个数、构建耗时。另记三项来源指纹：
+  `expression_rows`（表达表行数）、`sample_fingerprint`（样本名哈希）、
+  `gmt_fingerprint`（GMT 路径 + mtime + 大小）。读取时先核对表达表名、样本数、
+  行数、样本哈希和 GMT 指纹；任一项不符就回落到现算，避免把另一份
+  `droma.sqlite` 的同名表分数当成当前数据的分数。旧库没有这三列时仍核对表名与
+  样本数，其余项按旧库接受；`--force` 重建可补指纹。
 - **参数**：`method = gsva`、`kcdf = Gaussian`、`minSize = 5`、`maxSize = 500`、
   `use = na.rm`（`dromas_gsva_scores()` 同值，两处必须同步）。
 - **NA 口径**：缺失的表达值按基因逐个剔除，通路保留分数。GSVA 的默认
@@ -462,8 +467,8 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   命中直接返回（`meta$source = "precomputed"`），未命中才现算。路径解析：
   `DROMAS_PATHWAY_DB` → `DROMAS_DB` 同目录 → 从工作目录向上找
   `Input/pathway.sqlite`。只读打开且不用 `immutable=1`，所以构建期间可以
-  同时读。GSVA 版本或 `na_use` 与表里记录的不一致时不用该表，回落到现算；
-  用户上传的基因集没有预存表，同样现算。
+  同时读。GSVA 版本、`na_use` 或来源指纹与表里记录的不一致时不用该表，回落到
+  现算；用户上传的基因集没有预存表，同样现算。
 - **并行**：无缺失的数据集用 4 个 worker；有缺失的三个（cmp_broad、
   cmp_sanger、cmp_pdo）串行。实测 `cmp_pdo × GO MF` 串行 32 s，4 worker
   20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s（串行约 56 s）。
@@ -472,7 +477,8 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   6 个集合共 72 张表、546 MB，合计 76 分钟（前 5 个 43 分钟，GO BP 33 分钟）。
 - **重建**：`Rscript Input/scripts/make_pathway_sqlite.R`（前 5 个集合，默认 4 核），
   GO BP 单独跑 `--go-bp`；`--only CCLE` 只算指定数据集，`--force` 重算已有表，
-  `--dry-run` 只列计划。中断后重跑会跳过已建好的表。
+  `--dry-run` 只列计划。中断后重跑会跳过已建好的表；表达行数或 GMT 指纹与记录
+  不符的表会重算，旧库没有指纹的行按存在跳过，`--force` 可补。
 - **验收**：UMPDO2、cmp_pdo、cmp_sanger 的全部 15 张表与
   `dromas_gsva_scores()` 现算结果逐位相同（数值、行列名、NA 位置），
   最大绝对差 0；60 张表 `n_na_scores` 合计为 0。

@@ -253,6 +253,61 @@ test_that("a queued task that is stopped before it ran has no result, and says s
   expect_null(DROMAS:::.dromas_task_result(id))
 })
 
+test_that("a stop during loading does not read another table", {
+  clear_tasks()
+  skip_if_not(exists("local_mocked_bindings", envir = asNamespace("testthat")),
+              "testthat too old for local_mocked_bindings")
+  reads <- new.env(parent = emptyenv())
+  reads$n <- 0L
+  real <- DROMAS:::.dromas_load_matrix_cached
+  # Count every read through the loader the cursor uses. A trace() cannot
+  # see this test's environment, so the wrapper is installed in the package
+  # namespace for the duration of the test.
+  testthat::local_mocked_bindings(
+    .dromas_load_matrix_cached = function(...) {
+      reads$n <- reads$n + 1L
+      real(...)
+    },
+    .package = "DROMAS"
+  )
+  params <- c(advanced(), list(max_features = 50))
+  id <- DROMAS:::.dromas_task_submit("advanced", params, con)
+  DROMAS:::.dromas_task_step(id)
+  expect_gt(reads$n, 0L)
+  before <- reads$n
+  expect_true(DROMAS:::.dromas_task_cancel(id))
+  expect_false(DROMAS:::.dromas_task_step(id))
+  # the stop is answered from the plan; the remaining tables stay unread
+  expect_identical(reads$n, before)
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelled")
+  res <- DROMAS:::.dromas_task_result(id)
+  expect_true(res$cancelled)
+  expect_identical(nrow(res$data), 0L)
+  expect_gt(res$n_pending, 0L)
+})
+
+test_that("a stop after the last block keeps the pooled result", {
+  clear_tasks()
+  params <- c(advanced("CCLE", "CCLE"), list(max_features = 300))
+  id <- DROMAS:::.dromas_task_submit("advanced", params, con)
+  repeat {
+    DROMAS:::.dromas_task_step(id)
+    s <- DROMAS:::.dromas_task_status(id)
+    if ((identical(s$stage, "computing") && s$progress == 1) ||
+        !s$status %in% c("queued", "running")) break
+  }
+  expect_true(DROMAS:::.dromas_task_cancel(id))
+  expect_false(DROMAS:::.dromas_task_step(id))
+  s <- DROMAS:::.dromas_task_status(id)
+  expect_identical(s$status, "cancelled")
+  # the old pending range counted backwards at the last block and the task
+  # ended in an error with no result
+  expect_null(s$message)
+  res <- DROMAS:::.dromas_task_result(id)
+  expect_true(res$cancelled)
+  expect_gt(nrow(res$data), 0L)
+})
+
 test_that("a finished task lets go of the matrices it screened", {
   clear_tasks()
   DROMAS:::.dromas_matrix_cache_disable()

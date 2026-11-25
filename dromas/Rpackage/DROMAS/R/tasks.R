@@ -90,11 +90,11 @@
 #' stage and how far it is; `finish()` builds the response.
 #' @keywords internal
 #' @noRd
-.dromas_task_new_cursor <- function(kind, params, con) {
+.dromas_task_new_cursor <- function(kind, params, con, cancel = NULL) {
   if (identical(kind, "advanced")) {
-    .dromas_advanced_cursor(con, params)
+    .dromas_advanced_cursor(con, params, cancel)
   } else {
-    .dromas_cross_cursor(con, params)
+    .dromas_cross_cursor(con, params, cancel)
   }
 }
 
@@ -185,11 +185,19 @@
   task$status <- "running"
   started <- proc.time()[["elapsed"]]
   tryCatch({
-    if (is.null(task$cursor)) task$cursor <- .dromas_task_new_cursor(task$kind, task$params, task$con)
+    if (is.null(task$cursor)) {
+      task$cursor <- .dromas_task_new_cursor(
+        task$kind, task$params, task$con,
+        cancel = function() task$cancelled
+      )
+    }
     repeat {
       if (task$cancelled) { .dromas_task_finish_cancel(task); return(invisible(NULL)) }
       more <- task$cursor$slice()
       .dromas_task_record(task)
+      # a stop that arrived while the slice was running: finish with what it
+      # computed instead of treating the empty slice as a completed screen
+      if (task$cancelled) { .dromas_task_finish_cancel(task); return(invisible(NULL)) }
       if (!is.null(task$on_progress)) task$on_progress(.dromas_task_status(task))
       if (!more) break
       if (proc.time()[["elapsed"]] - started > .dromas_task_slice_seconds) {
@@ -241,9 +249,15 @@
   if (task$cancelled) { .dromas_task_finish_cancel(task); return(FALSE) }
   task$status <- "running"
   tryCatch({
-    if (is.null(task$cursor)) task$cursor <- .dromas_task_new_cursor(task$kind, task$params, task$con)
+    if (is.null(task$cursor)) {
+      task$cursor <- .dromas_task_new_cursor(
+        task$kind, task$params, task$con,
+        cancel = function() task$cancelled
+      )
+    }
     more <- task$cursor$slice()
     .dromas_task_record(task)
+    if (task$cancelled) { .dromas_task_finish_cancel(task); return(FALSE) }
     if (!is.null(task$on_progress)) task$on_progress(.dromas_task_status(task))
     if (!more) {
       task$result <- task$cursor$finish()
@@ -439,8 +453,9 @@
 #' The cursor of an advanced screen
 #' @keywords internal
 #' @noRd
-.dromas_advanced_cursor <- function(con, params) {
+.dromas_advanced_cursor <- function(con, params, cancel = NULL) {
   self <- new.env(parent = emptyenv())
+  self$cancel <- if (is.null(cancel)) function() FALSE else cancel
   self$stage <- "planning"
   self$report <- .dromas_cursor_report("planning", 0, 1, "")
   self$plan <- NULL
@@ -475,6 +490,9 @@
   # one slice: a table read, a block of statistics, or nothing left
   self$slice <- function() {
     if (!is.null(self$finished_with)) return(FALSE)
+    # A stop during loading must not read the next table: the matrices are
+    # the expensive part of a cold screen, and the request is already over.
+    if (isTRUE(self$cancel())) return(FALSE)
     if (is.null(self$plan)) self$plan_now()
 
     if (length(self$preloaded) < length(self$tables)) {
@@ -544,10 +562,39 @@
   self$progress <- function() self$report
 
   # The response. With `cancelled`, the combinations computed so far are
-  # pooled and the rest is reported as not computed.
+  # pooled and the rest is reported as not computed. A stop before any table
+  # was loaded is answered from the plan alone; loading the remaining tables
+  # just to say that nothing was screened would make the stop wait for the
+  # work it cancelled.
   self$finish <- function(cancelled = FALSE) {
     if (!is.null(self$finished_with)) return(self$finished_with)
     if (is.null(self$plan)) self$plan_now()
+    if (is.null(self$setup) && cancelled) {
+      setup <- list(
+        direction = self$plan$cross$direction,
+        combos = self$plan$cross$combos,
+        anchor_sources = list(), screen_sources = list(),
+        min_samples = self$plan$cross$min_samples
+      )
+      stats <- .dromas_cross_stats(setup, list())
+      pending <- vapply(
+        Filter(function(k) is.null(k$problem), setup$combos),
+        function(k) k$key, character(1)
+      )
+      attr(stats, "cancelled") <- TRUE
+      attr(stats, "finished") <- character(0)
+      attr(stats, "pending") <- pending
+      self$stage <- "done"
+      res <- .dromas_advanced_assemble(
+        setup, stats, adjust_method = self$plan$adjust_method,
+        feature_type = self$plan$feature_type, metric = self$plan$metric,
+        feature_match = self$plan$feature_match,
+        feature_skipped = self$plan$feature_skipped
+      )
+      self$finished_with <- .dromas_api_batch_advanced_format(res, params)
+      self$volcano <- attr(self$finished_with, "volcano")
+      return(self$finished_with)
+    }
     if (is.null(self$setup)) {
       self$setup <- .dromas_cross_load(self$plan$cross, preloaded = self$preloaded)
     }
@@ -561,9 +608,15 @@
       attr(stats, "cancelled") <- TRUE
       attr(stats, "finished") <- vapply(
         self$combos[seq_len(computed)], function(k) k$key, character(1))
+      # seq.int(N + 1, N) counts backwards when the last combination has
+      # just finished; a stop at that point has no pending work.
+      pending <- if (computed < length(self$combos)) {
+        seq.int(computed + 1L, length(self$combos))
+      } else {
+        integer(0)
+      }
       attr(stats, "pending") <- vapply(
-        self$combos[seq.int(computed + 1L, length(self$combos))],
-        function(k) k$key, character(1))
+        self$combos[pending], function(k) k$key, character(1))
     }
     self$stage <- "done"
     res <- .dromas_advanced_assemble(
@@ -592,7 +645,7 @@
 #' slice is the whole synchronous screen.
 #' @keywords internal
 #' @noRd
-.dromas_cross_cursor <- function(con, params) {
+.dromas_cross_cursor <- function(con, params, cancel = NULL) {
   self <- new.env(parent = emptyenv())
   self$stage <- "computing"
   self$report <- .dromas_cursor_report("computing", 0, 1, "screens")
@@ -600,6 +653,7 @@
 
   self$slice <- function() {
     if (!is.null(self$finished_with)) return(FALSE)
+    if (!is.null(cancel) && isTRUE(cancel())) return(FALSE)
     self$finished_with <- dromas_api_cross(con, params)
     self$stage <- "done"
     self$report <- .dromas_cursor_report("done", 1, 1, "screens")
