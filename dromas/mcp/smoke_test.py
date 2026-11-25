@@ -82,6 +82,14 @@ async def main() -> None:
         ctrdb = next(p for p in projects["projects"] if p["project"] == "CTRDB")
         assert ctrdb["feature_scales"] == {"mRNA": "log2"}
         assert ctrdb["ctrdb_scales"]["unusable"] == ["GSE59515"]
+        # the cohorts travel with the project listing: per cohort its scale,
+        # treatment and response split, so nothing needs a second call
+        assert len(ctrdb["cohorts"]) == 46
+        assert sum(c["usable"] for c in ctrdb["cohorts"]) == 45
+        gse = next(c for c in ctrdb["cohorts"] if c["cohort"] == "GSE9782")
+        assert gse["scale"] == "log2(max(MAS5,1))"
+        assert gse["labelled"] == 478
+        assert gse["drugs"] == "Bortezomib, Dexamethasone"
 
         tumors = _json_block(await client.call_tool("list_tumor_types",
                                                     {"project": "CCLE"}))

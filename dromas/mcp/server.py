@@ -314,7 +314,9 @@ def list_projects() -> list[TextContent]:
     'log2 microarray', 'categorical'). A z-score table is irreversible and
     must not be pooled with a log2(TPM+1) one. For CTRDB, `ctrdb_scales`
     tallies its 46 cohorts by the scale they came from and names the ones
-    not used.
+    not used; `cohorts` lists each cohort with its tumor type, treatment,
+    sample and response counts and scale ('log2(count+1)' and friends are
+    the CTRDB counterparts of 'log2(TPM+1)').
     """
     data = _get("/api/projects")
     compact = [
@@ -329,6 +331,12 @@ def list_projects() -> list[TextContent]:
             "feature_scales": item.get("feature_scales") or {},
             **({"ctrdb_scales": item["ctrdb_scales"]}
                if item.get("ctrdb_scales") else {}),
+            **({"cohorts": [
+                {k: c[k] for k in ("cohort", "tumor_type", "drugs", "samples",
+                                   "labelled", "responders", "non_responders",
+                                   "scale", "usable")}
+                for c in item["cohorts"]]}
+               if item.get("cohorts") else {}),
         }
         for item in data["projects"]
     ]

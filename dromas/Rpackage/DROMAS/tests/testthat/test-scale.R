@@ -162,4 +162,16 @@ test_that("dromas_api_projects() summarises the CTRDB cohort scales when given c
   cc <- Filter(function(p) p$project_name == "CCLE", res$projects)[[1]]
   expect_identical(cc$feature_scales$mRNA, "log2(TPM+1)")
   expect_null(cc$ctrdb_scales)
+
+  # the CTRDB row carries one entry per cohort, so the web can list the
+  # cohorts alongside the model datasets from the same response
+  expect_identical(length(row$cohorts), 46L)
+  expect_identical(sum(vapply(row$cohorts, `[[`, TRUE, "usable")), 45L)
+  first <- row$cohorts[[1]]
+  expect_true(all(c("cohort", "tumor_type", "drugs", "samples", "labelled",
+                    "responders", "non_responders", "scale", "usable")
+                  %in% names(first)))
+  gse9782 <- Filter(function(c) c$cohort == "GSE9782", row$cohorts)[[1]]
+  expect_identical(gse9782$scale, "log2(max(MAS5,1))")
+  expect_identical(gse9782$labelled, 478L)
 })

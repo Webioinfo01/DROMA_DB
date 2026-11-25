@@ -941,90 +941,96 @@ function omicsWithScale(project, sparse = false) {
     });
 }
 
-// The CTRDB row has no table in the main database, so its omics cell is
-// written from the cohort summary the API attaches to it. Returns "" for
-// every other project, so renderDatasets() can fall through to its own cell.
-function ctrdbCell(project) {
-  const tally = project.ctrdb_scales;
-  if (!tally) return "";
-  const sources = Object.entries(tally.source || {})
-    .sort((a, b) => b[1] - a[1])
-    .map(([scale, n]) => `${fmt(n)} ${scale}`);
-  const usable = Object.values(tally.source || {}).reduce((a, b) => a + b, 0);
-  let text = `mRNA expression (${tally.stored}; ${fmt(usable)} cohorts: ${sources.join(", ")})`;
-  const unusable = tally.unusable || [];
-  // `note` is a complete sentence from the API that names the cohort and
-  // says why it is not analysed; it is not rewritten here, where the reason
-  // could drift from the manifest.
-  if (unusable.length) text += `; ${tally.note || unusable.join(", ")}`;
-  return text;
-}
+// The Dataset inventory lists every dataset of the library on one set of
+// columns, in two parallel sections: the model datasets (drug-response
+// screens) and the CTRDB clinical cohorts, one row per cohort. Both come
+// from the same API response; the cohort rows are dromas_ctrdb_cohort_info()
+// passed through, so the web, the MCP tools and Table 2 cannot disagree.
+const DATASET_COLUMNS = [
+  { key: "project", label: "Dataset" },
+  { key: "type", label: "Model type" },
+  { key: "samples", label: "Models" },
+  { key: "withResponse", label: "w/ response" },
+  { key: "drugs", label: "Drugs" },
+  { key: "metrics", label: "Sensitivity metrics" },
+  { key: "omicsCell", label: "Omics data" }
+];
 
-let datasetsRowsFull = [];
+// A clinical cohort is named by its accession and grouped by tumour type,
+// not by model type; every other column is the same question as above.
+const COHORT_COLUMNS = DATASET_COLUMNS.map(column =>
+  column.key === "project" ? { ...column, label: "Cohort" }
+    : column.key === "type" ? { ...column, label: "Tumor type" }
+    : column);
 
 function renderDatasets() {
-  const rows = projects.map(p => ({
-    project: projectLabel(p.project_name),
-    type: datasetLabel(p.dataset_type),
-    samples: p.sample_count,
-    withResponse: p.n_response_samples ?? "—",
-    drugs: p.drug_count,
-    metrics: (p.metrics || []).map(metricLabel).join(", ") || null,
-    // One compact column mirroring the coverage matrix's three states:
-    // screenable matrices plain, sparse event tables marked. The CSV
-    // export carries the same list, so the file stays complete.
-    // CTRDB has no omics table in the main database: its cohort tables
-    // live in ctrdb.sqlite, so both the cell and the CSV say what they are
-    // stored as and name the cohort that is kept but not used.
-    omics: ctrdbCell(p) || omicsWithScale(p).join(", ") || null,
-    sparse: (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ") || null,
-    omicsCell: ctrdbCell(p) || [
-      omicsWithScale(p).join(", "),
-      (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ")
-    ].filter(Boolean).join("; ") || null
-  }));
-  datasetsRowsFull = rows;
-  const details = pagedDetails(rows, [
-    { key: "project", label: "Dataset" },
-    { key: "type", label: "Model type" },
-    { key: "samples", label: "Models" },
-    { key: "withResponse", label: "w/ response" },
-    { key: "drugs", label: "Drug names" },
-    { key: "metrics", label: "Sensitivity metrics" },
-    { key: "omicsCell", label: "Omics data" }
-  ], "Dataset inventory", 20, false);
-  details.open = true;
-  const actions = document.createElement("div");
-  actions.className = "table-actions";
-  actions.innerHTML = `<span class="figure-status" role="status"></span>
-    <button class="button secondary" id="datasets-download" type="button">Download CSV</button>`;
-  actions.querySelector("button").addEventListener("click", () => downloadDatasets(actions));
-  details.querySelector(".result-details-body").append(actions);
-  el("browse-result").replaceChildren(details);
-  setStatus("browse-status", "");
-}
+  const modelRows = projects
+    .filter(p => p.project_name !== "CTRDB")
+    .map(p => ({
+      project: projectLabel(p.project_name),
+      type: datasetLabel(p.dataset_type),
+      samples: p.sample_count,
+      withResponse: p.n_response_samples ?? "—",
+      drugs: p.drug_count,
+      metrics: (p.metrics || []).map(metricLabel).join(", ") || null,
+      // One compact column mirroring the coverage matrix's three states:
+      // screenable matrices plain, sparse event tables marked. The CSV
+      // export carries the same cell, so the file stays complete.
+      omicsCell: [
+        omicsWithScale(p).join(", "),
+        (p.sparse_feature_types || []).map(t => `${featureLabel(t)} (sparse)`).join(", ")
+      ].filter(Boolean).join("; ") || null
+    }));
 
-// Full data travels with the page (omics lists included), so the CSV is
-// built locally — no extra request.
-function downloadDatasets(actions) {
-  const columns = [
-    { key: "project", label: "Dataset" },
-    { key: "type", label: "Model type" },
-    { key: "samples", label: "Models" },
-    { key: "withResponse", label: "w/ response" },
-    { key: "drugs", label: "Drug names" },
-    { key: "metrics", label: "Sensitivity metrics" },
-    { key: "omics", label: "Omics data" },
-    { key: "sparse", label: "Sparse omics" }
-  ];
-  const keys = columns.map(c => c.key);
-  const lines = [columns.map(c => `"${c.label.replace(/"/g, '""')}"`).join(",")];
-  for (const row of datasetsRowsFull) {
-    lines.push(keys.map(k => `"${String(browseColumnValue(row, k)).replace(/"/g, '""')}"`).join(","));
-  }
-  downloadText("DROMAS_datasets.csv", lines.join("\n"));
-  const status = actions?.querySelector(".figure-status");
-  if (status) status.textContent = `Saved ${fmt(datasetsRowsFull.length)} rows.`;
+  const ctrdb = projects.find(p => p.project_name === "CTRDB");
+  const allCohorts = ctrdb?.cohorts || [];
+  // A degenerate cohort stays in the database and in Table 2 for the record,
+  // but has no signal to list here.
+  const cohorts = allCohorts.filter(c => c.usable);
+  const cohortRows = cohorts.map(c => ({
+    project: c.cohort,
+    type: c.tumor_type,
+    samples: c.samples,
+    // Response records, not models: a cohort's batches are sometimes only
+    // partly imported, so this can exceed the models (see the note below).
+    withResponse: c.labelled,
+    drugs: c.drugs,
+    metrics: "Response (R/NR)",
+    omicsCell: `mRNA expression (${c.scale})`
+  }));
+
+  const modelDetails = pagedDetails(modelRows, DATASET_COLUMNS,
+    "Model datasets", 10, "DROMAS_model_datasets");
+  const cohortDetails = pagedDetails(cohortRows, COHORT_COLUMNS,
+    "Clinical cohorts (CTRDB)", 10, "DROMAS_ctrdb_cohorts");
+  modelDetails.open = true;
+  cohortDetails.open = true;
+
+  // The section footnote carries the totals and the one caveat the columns
+  // cannot express.
+  const hidden = allCohorts.length - cohorts.length;
+  const nDrugs = new Set(cohorts.flatMap(
+    c => (c.drugs || "").split(", ").filter(Boolean))).size;
+  const sum = key => cohorts.reduce((total, c) => total + (c[key] || 0), 0);
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = [
+    hidden
+      ? `${fmt(cohorts.length)} of ${fmt(allCohorts.length)} cohorts are listed; the `
+        + `${fmt(hidden)} remaining ${hidden === 1 ? "cohort holds" : "cohorts hold"} `
+        + "no usable signal (a degenerate constant table) and "
+        + (hidden === 1 ? "is" : "are") + " kept only for the record."
+      : `${fmt(cohorts.length)} cohorts.`,
+    `${fmt(nDrugs)} drugs · ${fmt(sum("samples"))} models with expression · `
+      + `${fmt(sum("labelled"))} response records (${fmt(sum("responders"))} R / `
+      + `${fmt(sum("non_responders"))} NR).`,
+    "w/ response counts response records and can exceed Models: a cohort's "
+      + "batches are sometimes only partly imported (see Table 2)."
+  ].join(" ");
+  cohortDetails.querySelector(".result-details-body").append(note);
+
+  el("browse-result").replaceChildren(modelDetails, cohortDetails);
+  setStatus("browse-status", "");
 }
 
 // Batch screens can borrow an omics matrix from another project (GDSC1 uses
@@ -1102,11 +1108,11 @@ function syncBatchProjects() {
 
 async function loadProjects() {
   const data = await api("/api/projects");
-  // Every registered project is listed, CTRDB included: it is a dataset of
-  // the library (25 rows, the same count as Table 1), and its samples and
-  // drugs are browsable. It cannot be analysed like the others -- its
-  // expression tables live in ctrdb.sqlite -- which `analyzable: false`
-  // encodes, and every analysis picker filters on.
+  // Every registered project loads, CTRDB included: its cohorts are listed
+  // in the inventory's clinical section, and its samples and drugs are
+  // browsable. It cannot be analysed like the others -- its expression
+  // tables live in ctrdb.sqlite -- which `analyzable: false` encodes, and
+  // every analysis picker filters on.
   projects = data.projects || [];
   renderDatasets();
   syncModelOptions();
@@ -1671,6 +1677,12 @@ for (const side of crossSides) {
 //   { header: "Pair analysis", label: "Inspect →", onClick(row, button) }
 // The button is rebuilt with every page, so the click always sees the row
 // that is on screen.
+// Every table on the site pages the same way: 10 rows by default, with the
+// reader choosing 10, 20 or 50. The choice is per table and per visit; the
+// pagination bar (and its selector) shows whenever a table has more rows
+// than the smallest page, so it never disappears while in use.
+const PAGE_SIZES = [10, 20, 50];
+
 function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
                       rowAction = null) {
   const details = document.createElement("details");
@@ -1682,12 +1694,18 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
         <button class="button secondary table-download" type="button">Download CSV</button>
       </div>`
     : "";
+  let size = PAGE_SIZES.includes(pageSize) ? pageSize : PAGE_SIZES[0];
   details.innerHTML = `<summary><span>${esc(label)}</span><span class="disclosure-count">${fmt(rows.length)}</span></summary>
     <div class="result-details-body">
       <div class="result-table"></div>
-      <div class="table-pagination"${rows.length <= pageSize ? " hidden" : ""}>
+      <div class="table-pagination"${rows.length <= PAGE_SIZES[0] ? " hidden" : ""}>
         <p class="status" role="status"></p>
         <div class="page-buttons">
+          <label class="page-jump">Rows
+            <select data-page-size aria-label="Rows per page">
+              ${PAGE_SIZES.map(n => `<option value="${n}"${n === size ? " selected" : ""}>${n}</option>`).join("")}
+            </select>
+          </label>
           <button class="button secondary" type="button">Previous</button>
           <button class="button secondary" type="button">Next</button>
         </div>
@@ -1695,6 +1713,7 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
       ${download}
     </div>`;
   const [previous, next] = details.querySelectorAll(".page-buttons button");
+  const sizeSelect = details.querySelector("[data-page-size]");
   const downloadButton = details.querySelector(".table-download");
   if (downloadButton) {
     downloadButton.addEventListener("click", () => {
@@ -1709,7 +1728,7 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
   const tableView = details.querySelector(".result-table");
   let offset = 0;
   function showPage() {
-    const end = Math.min(offset + pageSize, rows.length);
+    const end = Math.min(offset + size, rows.length);
     const page = rows.slice(offset, end);
     tableView.innerHTML = table(page, columns, label, "");
     if (rowAction && page.length) {
@@ -1734,9 +1753,15 @@ function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
     previous.disabled = offset === 0;
     next.disabled = end === rows.length;
   }
+  sizeSelect.addEventListener("change", () => {
+    size = PAGE_SIZES.includes(Number(sizeSelect.value))
+      ? Number(sizeSelect.value) : PAGE_SIZES[0];
+    offset = 0;
+    showPage();
+  });
   for (const [button, step, other] of [[previous, -1, next], [next, 1, previous]]) {
     button.addEventListener("click", () => {
-      offset += step * pageSize;
+      offset += step * size;
       showPage();
       if (button.disabled) other.focus({ preventScroll: true });
     });
@@ -3643,7 +3668,7 @@ const browseForm = {
       { key: "Response", label: "Response" }
     ],
     params: () => {
-      const p = new URLSearchParams({ kind: "samples", limit: 20, offset: browseState.samples.offset });
+      const p = new URLSearchParams({ kind: "samples", limit: browseState.samples.limit, offset: browseState.samples.offset });
       if (el("sa-project").value) p.set("project", el("sa-project").value);
       if (el("sa-tumor").value && el("sa-tumor").value !== "all") p.set("tumor_type", el("sa-tumor").value);
       const q = el("sa-q").value.trim();
@@ -3664,7 +3689,7 @@ const browseForm = {
       { key: "Harmonized ID (Pubchem ID)", label: "PubChem ID" }
     ],
     params: () => {
-      const p = new URLSearchParams({ kind: "drugs", limit: 20, offset: browseState.drugs.offset });
+      const p = new URLSearchParams({ kind: "drugs", limit: browseState.drugs.limit, offset: browseState.drugs.offset });
       if (el("da-project").value) p.set("project", el("da-project").value);
       const q = el("da-q").value.trim();
       if (q) p.set("q", q);
@@ -3674,8 +3699,8 @@ const browseForm = {
 };
 
 const browseState = {
-  samples: { offset: 0, total: 0, rows: [], has_more: false },
-  drugs: { offset: 0, total: 0, rows: [], has_more: false }
+  samples: { offset: 0, total: 0, rows: [], has_more: false, limit: 10 },
+  drugs: { offset: 0, total: 0, rows: [], has_more: false, limit: 10 }
 };
 
 function browseColumnValue(row, key) {
@@ -3684,10 +3709,9 @@ function browseColumnValue(row, key) {
 
 // Shared Browse Data table: a collapsed disclosure (same pattern as the
 // analysis result tables) holding a server-paged table. Paging walks the
-// API with limit/offset, so only 20 rows are ever in the DOM; the page
-// input jumps straight to a page for the very large drug table.
-const BROWSE_PAGE_SIZE = 20;
-
+// API with limit/offset, so only one page of rows is ever in the DOM; the
+// page input jumps straight to a page for the very large drug table, and
+// the rows-per-page choice is the same 10/20/50 every table offers.
 function renderBrowseTable(kind, data) {
   const state = browseState[kind];
   const cfg = browseForm[kind];
@@ -3708,6 +3732,11 @@ function renderBrowseTable(kind, data) {
       <div class="result-table" data-browse-table></div>
       <div class="table-pagination" data-browse-pagination>
         <div class="page-buttons">
+          <label class="page-jump">Rows
+            <select data-browse-size aria-label="Rows per page">
+              ${PAGE_SIZES.map(n => `<option value="${n}"${n === state.limit ? " selected" : ""}>${n}</option>`).join("")}
+            </select>
+          </label>
           <button class="button secondary" type="button" data-browse-page="prev">Previous</button>
           <button class="button secondary" type="button" data-browse-page="next">Next</button>
         </div>
@@ -3746,14 +3775,14 @@ function renderBrowseTable(kind, data) {
     tableView.innerHTML = state.rows.length
       ? table(state.rows, cfg.columns, cfg.summaryLabel, "")
       : "";
-    const pageCount = Math.max(1, Math.ceil(state.total / BROWSE_PAGE_SIZE));
-    const currentPage = Math.floor(state.offset / BROWSE_PAGE_SIZE) + 1;
+    const pageCount = Math.max(1, Math.ceil(state.total / state.limit));
+    const currentPage = Math.floor(state.offset / state.limit) + 1;
     pageTotal.textContent = `of ${fmt(pageCount)}`;
     if (document.activeElement !== pageInput) pageInput.value = currentPage;
     pageInput.max = pageCount;
     previous.disabled = state.offset <= 0;
     next.disabled = !state.has_more;
-    pagination.hidden = state.total <= BROWSE_PAGE_SIZE;
+    pagination.hidden = state.total <= PAGE_SIZES[0];
   }
 
   function goToOffset(offset) {
@@ -3761,12 +3790,18 @@ function renderBrowseTable(kind, data) {
     loadBrowse(kind);
   }
 
-  previous.addEventListener("click", () => goToOffset(state.offset - BROWSE_PAGE_SIZE));
-  next.addEventListener("click", () => goToOffset(state.offset + BROWSE_PAGE_SIZE));
+  previous.addEventListener("click", () => goToOffset(state.offset - state.limit));
+  next.addEventListener("click", () => goToOffset(state.offset + state.limit));
   pageInput.addEventListener("change", () => {
-    const pageCount = Math.max(1, Math.ceil(state.total / BROWSE_PAGE_SIZE));
+    const pageCount = Math.max(1, Math.ceil(state.total / state.limit));
     const wanted = Math.min(Math.max(1, Math.round(Number(pageInput.value) || 1)), pageCount);
-    goToOffset((wanted - 1) * BROWSE_PAGE_SIZE);
+    goToOffset((wanted - 1) * state.limit);
+  });
+  const sizeSelect = details.querySelector("[data-browse-size]");
+  sizeSelect.addEventListener("change", () => {
+    state.limit = PAGE_SIZES.includes(Number(sizeSelect.value))
+      ? Number(sizeSelect.value) : PAGE_SIZES[0];
+    goToOffset(0);
   });
   showPage();
   setStatus(cfg.status, "");

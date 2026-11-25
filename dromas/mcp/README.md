@@ -8,7 +8,7 @@ requests and formats responses; all statistics and figures are produced by the
 
 | Tool | Purpose |
 |---|---|
-| `list_projects()` | projects, dataset type, sample/drug counts, metrics, omics layers, and the scale each omics is stored on |
+| `list_projects()` | projects, dataset type, sample/drug counts, metrics, omics layers, the scale each omics is stored on, and the CTRDB cohorts (tumor type, treatment, R/NR counts, scale) |
 | `list_metrics(project)` | the drug sensitivity metrics of one project and their direction |
 | `list_tumor_types(project)` | tumor types annotated in one project |
 | `list_features(project, feature_type, query, limit)` | gene / protein / event / gene-set id search |

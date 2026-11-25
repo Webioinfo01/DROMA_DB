@@ -788,6 +788,10 @@ td.action { white-space: nowrap; text-align: right; }
   border: 1px solid var(--control-border); border-radius: 8px;
   font: inherit; text-align: center;
 }
+.page-jump select {
+  width: auto; min-height: 34px; padding: 4px 26px 4px 8px;
+  border: 1px solid var(--control-border); border-radius: 8px;
+}
 
 .site-footer { border-top: 1px solid var(--line); }
 .footer-inner {

@@ -11,8 +11,10 @@ dromas_api_projects(con, ctrdb = NULL)
 
 \item{ctrdb}{Optional read-only connection to \code{ctrdb.sqlite}. When given,
 the CTRDB row carries \code{feature_scales} (one entry, the scale every usable
-cohort is stored on) and \code{ctrdb_scales}, a tally of the cohorts by the
-scale they came from, the unusable ones by name. Without it the CTRDB
+cohort is stored on), \code{ctrdb_scales}, a tally of the cohorts by the
+scale they came from (the unusable ones by name), and \code{cohorts}, one
+entry per cohort with its tumor type, treatment, sample and response
+counts and scale (see \code{\link[=dromas_ctrdb_cohort_info]{dromas_ctrdb_cohort_info()}}). Without it the CTRDB
 row has no omics, because its tables live in the other database.}
 }
 \value{

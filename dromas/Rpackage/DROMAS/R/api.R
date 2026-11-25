@@ -59,8 +59,10 @@
 #' @param con A read-only DROMAS connection.
 #' @param ctrdb Optional read-only connection to `ctrdb.sqlite`. When given,
 #'   the CTRDB row carries `feature_scales` (one entry, the scale every usable
-#'   cohort is stored on) and `ctrdb_scales`, a tally of the cohorts by the
-#'   scale they came from, the unusable ones by name. Without it the CTRDB
+#'   cohort is stored on), `ctrdb_scales`, a tally of the cohorts by the
+#'   scale they came from (the unusable ones by name), and `cohorts`, one
+#'   entry per cohort with its tumor type, treatment, sample and response
+#'   counts and scale (see [dromas_ctrdb_cohort_info()]). Without it the CTRDB
 #'   row has no omics, because its tables live in the other database.
 #' @return A list with `projects`, each carrying its available metrics, its
 #'   omics feature types and the scale each is stored on.
@@ -128,7 +130,13 @@ dromas_api_projects <- function(con, ctrdb = NULL) {
       feature_types = as.list(screenable),
       sparse_feature_types = as.list(sparse),
       feature_scales = feature_scales,
-      ctrdb_scales = if (is_ctrdb) ctrdb_scales else NULL
+      ctrdb_scales = if (is_ctrdb) ctrdb_scales else NULL,
+      # One entry per CTRDB cohort (tumor type, treatment, samples, response
+      # counts, scale), so the web can list the cohorts next to the model
+      # datasets from the same response. Empty for every other project.
+      cohorts = if (is_ctrdb && !is.null(ctrdb)) {
+        .dromas_rows(dromas_ctrdb_cohort_info(con, ctrdb))
+      } else list()
     )
   })
   list(status = "ok", n = length(rows), projects = rows)

@@ -238,6 +238,79 @@ test_that("the file records where each cohort came from", {
   expect_identical(meta$value[meta$key == "expression_scale"], "log2")
 })
 
+test_that("dromas_ctrdb_cohort_info() states one row of facts per cohort", {
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  info <- dromas_ctrdb_cohort_info(con, ctrdb)
+  expect_identical(nrow(info), 46L)
+  expect_identical(sum(info$usable), 45L)
+
+  # The totals as measured 2026-11-24, so the web inventory and Table 2
+  # cannot drift away from the databases.
+  expect_identical(sum(info$samples), 2383L)
+  expect_identical(sum(info$labelled), 2745L)
+  expect_identical(sum(info$matched), 2383L)
+  expect_identical(sum(info$responders), 997L)
+  expect_identical(sum(info$non_responders), 1386L)
+  expect_identical(length(unique(unlist(strsplit(
+    info$tumor_type, "; ", fixed = TRUE)))), 11L)
+
+  # every expression column matches exactly one response record today, but
+  # labelled can exceed samples: a cohort's batches were only partly imported
+  expect_true(all(info$matched == info$samples))
+  expect_true(all(info$matched <= info$labelled))
+  expect_identical(sum(info$labelled > info$samples), 10L)
+
+  row <- function(id) info[info$cohort == id, , drop = FALSE]
+  gse9782 <- row("GSE9782")
+  expect_identical(gse9782$samples, 338L)
+  expect_identical(gse9782$labelled, 478L)
+  expect_identical(gse9782$responders, 170L)
+  expect_identical(gse9782$non_responders, 168L)
+  expect_identical(gse9782$drugs, "Bortezomib, Dexamethasone")
+
+  # the scale label names the measure the way log2(TPM+1) does, so both
+  # databases speak the same vocabulary
+  expect_identical(row("TCGA_PAAD")$scale, "log2(count+1)")
+  expect_identical(row("GSE5122")$scale, "log2(intensity+1)")
+  expect_identical(row("GSE9782")$scale, "log2(max(MAS5,1))")
+  expect_identical(row("E-MEXP-433")$scale, "log2 microarray")
+  expect_identical(row("GSE59515")$scale, "constant")
+  expect_false(row("GSE59515")$usable)
+  expect_identical(row("GSE59515")$drugs, "Letrozole")
+
+  # a scale the vocabulary does not know is refused, never guessed
+  expect_error(DROMAS:::.dromas_ctrdb_scale_label("tpm", "log2p1"),
+               "not in the vocabulary")
+})
+
+test_that("dromas_ctrdb_cohort_info() keeps the manifest's provenance", {
+  skip_if_no_ctrdb()
+  con <- dromas_connect(dromas_test_db())
+  ctrdb <- dromas_connect(dromas_ctrdb_db())
+  on.exit({
+    dromas_disconnect(con)
+    dromas_disconnect(ctrdb)
+  }, add = TRUE)
+
+  info <- dromas_ctrdb_cohort_info(con, ctrdb)
+  manifest <- dromas_ctrdb_cohorts(ctrdb)
+  m <- manifest[match(info$table_name, manifest$table_name), ]
+  expect_identical(info$source_scale, m$source_scale)
+  expect_identical(info$applied_rule, m$applied_rule)
+  expect_identical(info$note, ifelse(is.na(m$note), "", m$note))
+  # the 15 count cohorts carry their processing in the label
+  counts <- info[info$source_scale == "counts", ]
+  expect_identical(nrow(counts), 15L)
+  expect_true(all(counts$scale == "log2(count+1)"))
+})
+
 test_that("dromas_ctrdb_matrix() mirrors dromas_load_matrix()", {
   skip_if_no_ctrdb()
   ctrdb <- dromas_connect(dromas_ctrdb_db())

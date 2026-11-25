@@ -115,6 +115,94 @@ dromas_ctrdb_cohorts <- function(ctrdb = NULL) {
   manifest
 }
 
+#' Per-cohort facts for the CTRDB cohorts
+#'
+#' One row per expression cohort in `ctrdb.sqlite`: what the cohort is
+#' (tumor type, treatment), what the file holds (samples, scale) and how many
+#' response records it carries. These are the dataset-level facts the web
+#' inventory lists next to the model datasets and that Table 2 prints per
+#' cohort.
+#'
+#' `samples` counts the expression columns, `labelled` the `sample_anno`
+#' records for the cohort, `matched` the labelled ones whose `SampleID` is a
+#' column of the expression table. The three can differ: a cohort that
+#' arrived as several CTR batches is imported with one batch's samples, so
+#' the other batches keep their response record but have no expression. The
+#' response split (`responders` / `non_responders`) counts matched rows only.
+#'
+#' `scale` names the measure the way `log2(TPM+1)` does, so both databases
+#' speak one vocabulary; it is derived from the manifest's `source_scale` and
+#' `applied_rule`, and a pair outside that vocabulary is an error rather than
+#' a guess.
+#'
+#' @param con A read-only connection to `droma.sqlite`; the response labels
+#'   live in its `sample_anno`.
+#' @param ctrdb A read-only connection to `ctrdb.sqlite`.
+#' @return A data.frame with `cohort`, `table_name`, `tumor_type`, `drugs`,
+#'   `n_drugs`, `samples`, `labelled`, `matched`, `responders`,
+#'   `non_responders`, `source_scale`, `applied_rule`, `scale`, `usable` and
+#'   `note`.
+#' @export
+dromas_ctrdb_cohort_info <- function(con, ctrdb) {
+  manifest <- dromas_ctrdb_cohorts(ctrdb)
+  anno <- DBI::dbGetQuery(
+    con,
+    paste0("SELECT PatientID, SampleID, Response, TumorType, CliUsedDrug ",
+           "FROM sample_anno WHERE ProjectID = 'CTRDB'")
+  )
+  scale <- .dromas_ctrdb_scale_label(manifest$source_scale, manifest$applied_rule)
+  rows <- lapply(seq_len(nrow(manifest)), function(i) {
+    m <- manifest[i, , drop = FALSE]
+    keep <- anno[anno$PatientID == m$cohort, , drop = FALSE]
+    columns <- setdiff(DBI::dbListFields(ctrdb, m$table_name), "feature_id")
+    matched <- keep[keep$SampleID %in% columns, , drop = FALSE]
+    tumors <- sort(unique(keep$TumorType[!is.na(keep$TumorType) & nzchar(keep$TumorType)]))
+    drugs <- sort(unique(keep$CliUsedDrug[!is.na(keep$CliUsedDrug) & nzchar(keep$CliUsedDrug)]))
+    data.frame(
+      cohort = m$cohort,
+      table_name = m$table_name,
+      tumor_type = paste(tumors, collapse = "; "),
+      drugs = paste(drugs, collapse = ", "),
+      n_drugs = length(drugs),
+      samples = length(columns),
+      labelled = nrow(keep),
+      matched = nrow(matched),
+      responders = sum(matched$Response == "Response", na.rm = TRUE),
+      non_responders = sum(matched$Response == "Non_response", na.rm = TRUE),
+      source_scale = m$source_scale,
+      applied_rule = m$applied_rule,
+      scale = scale[[i]],
+      usable = m$usable,
+      note = ifelse(is.na(m$note), "", m$note),
+      stringsAsFactors = FALSE
+    )
+  })
+  do.call(rbind, rows)
+}
+
+#' Display label for a CTRDB cohort's stored scale
+#'
+#' Maps the manifest's (`source_scale`, `applied_rule`) pair to the label the
+#' two databases share: `log2(count+1)` is the CTRDB counterpart of
+#' `log2(TPM+1)` because both are written as "what is stored, as a formula".
+#' @noRd
+.dromas_ctrdb_scale_label <- function(source_scale, applied_rule) {
+  key <- paste(source_scale, applied_rule, sep = "/")
+  labels <- c(
+    "log2/identity" = "log2 microarray",
+    "counts/log2p1" = "log2(count+1)",
+    "linear/log2p1" = "log2(intensity+1)",
+    "mas5/log2clamp1" = "log2(max(MAS5,1))",
+    "constant/identity" = "constant"
+  )
+  out <- unname(labels[key])
+  if (anyNA(out)) {
+    stop("CTRDB scale not in the vocabulary: ",
+         paste(unique(key[is.na(out)]), collapse = ", "), call. = FALSE)
+  }
+  out
+}
+
 #' Look up one cohort in the manifest
 #' @noRd
 .dromas_ctrdb_cohort <- function(patient_id) {
