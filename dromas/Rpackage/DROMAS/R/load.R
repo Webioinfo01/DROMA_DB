@@ -269,6 +269,30 @@ dromas_matrix_table <- function(con, project, feature_type, metric = "auc",
 #' @export
 dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
                                feature_col = "feature_id") {
+  .dromas_load_matrix(con, table, features = features, samples = samples,
+                      feature_col = feature_col)
+}
+
+#' dromas_load_matrix() with a table read in batches of rows
+#'
+#' The same result as [dromas_load_matrix()]. Without `features`, a table is
+#' read in batches of `batch_rows` rows (`ORDER BY rowid`), and every batch
+#' is one chance to report progress or to stop. A table that cannot be
+#' ordered by rowid (`WITHOUT ROWID`) is read at once.
+#'
+#' @param batch_rows Rows per batch for a whole-table read.
+#' @param progress Optional `function(done_rows, total_rows)`, called after
+#'   every batch.
+#' @param cancel Optional `function()` returning `TRUE` to stop before the
+#'   next batch; the rows read so far are returned with the attribute
+#'   `cancelled`.
+#' @inheritParams dromas_load_matrix
+#' @return A numeric matrix, as [dromas_load_matrix()].
+#' @keywords internal
+#' @noRd
+.dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
+                                feature_col = "feature_id", batch_rows = 10000L,
+                                progress = NULL, cancel = NULL) {
   parsed <- dromas_pathway_parse(table)
   if (!is.null(parsed)) {
     return(.dromas_load_pathway(con, parsed, features = features,
@@ -291,12 +315,16 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
   fq <- as.character(DBI::dbQuoteIdentifier(con, feature_col))
 
   if (is.null(features)) {
-    df <- DBI::dbGetQuery(
-      con,
-      sprintf("SELECT %s FROM %s", sql_cols, sql_table)
+    m <- .dromas_read_whole_table(
+      con, sql_cols, sql_table, feature_col,
+      batch_rows = batch_rows, progress = progress, cancel = cancel
     )
-    m <- .dromas_matrix_from_df(df, feature_col)
-    return(m[, samples, drop = FALSE])
+    stopped <- isTRUE(attr(m, "cancelled"))
+    out <- m[, samples, drop = FALSE]
+    # taking the columns makes a new matrix; the mark of a stopped read
+    # travels with the rows
+    if (stopped) attr(out, "cancelled") <- TRUE
+    return(out)
   }
 
   features <- unique(as.character(features))
@@ -339,6 +367,76 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
   df <- df[match(features[features %in% found], found), , drop = FALSE]
   m <- .dromas_matrix_from_df(df, feature_col)
   m[, samples, drop = FALSE]
+}
+
+# Every row of a table, in batches when the table has a rowid. Reading a wide
+# table is seconds of RSQLite building R vectors, and a screen that changes
+# drug always reads cold (its sample columns differ), so this is the first
+# long step of the API's advanced screen; in batches it can report progress
+# and be stopped like the statistics.
+#
+# @param sql_cols,sql_table Quoted column list and table name.
+# @return A numeric matrix with the feature ids as row names and the other
+#   selected columns in their selected order; `cancelled` when stopped.
+.dromas_read_whole_table <- function(con, sql_cols, sql_table, feature_col,
+                                      batch_rows, progress = NULL,
+                                      cancel = NULL) {
+  stopifnot(length(batch_rows) == 1L, batch_rows >= 1L)
+  as_matrix <- function(df) {
+    m <- .dromas_matrix_from_df(df, feature_col)
+    m[, setdiff(names(df), feature_col), drop = FALSE]
+  }
+  at_once <- function() {
+    as_matrix(DBI::dbGetQuery(
+      con, sprintf("SELECT %s FROM %s", sql_cols, sql_table)
+    ))
+  }
+  if (!is.finite(batch_rows)) return(at_once())
+  # rowid orders the batches. A WITHOUT ROWID table has none: the probe
+  # fails, and the table is read at once.
+  probe <- tryCatch(
+    DBI::dbGetQuery(
+      con, sprintf("SELECT COUNT(*) AS n FROM %s ORDER BY rowid", sql_table)
+    ),
+    error = identity
+  )
+  if (inherits(probe, "error")) return(at_once())
+  total <- as.numeric(probe$n[[1]])
+  if (is.null(progress) && is.null(cancel) && total <= batch_rows) return(at_once())
+  # the selected columns, for a result that stopped before reading any
+  unbatch_cols <- DBI::dbGetQuery(
+    con, sprintf("SELECT %s FROM %s LIMIT 0", sql_cols, sql_table)
+  ) |> names() |> setdiff(feature_col)
+  parts <- list()
+  offset <- 0L
+  repeat {
+    if (!is.null(cancel) && isTRUE(cancel())) {
+      # stopped: the rows read so far, or a matrix with the selected columns
+      # and no rows when it stopped before the first batch
+      m <- if (length(parts)) as_matrix(do.call(rbind, parts)) else
+        matrix(numeric(0), nrow = 0L,
+               ncol = length(unbatch_cols),
+               dimnames = list(character(0), unbatch_cols))
+      attr(m, "cancelled") <- TRUE
+      return(m)
+    }
+    part <- DBI::dbGetQuery(
+      con,
+      sprintf("SELECT %s FROM %s ORDER BY rowid LIMIT %d OFFSET %d",
+              sql_cols, sql_table, as.integer(batch_rows), offset)
+    )
+    if (!nrow(part)) break
+    parts[[length(parts) + 1L]] <- part
+    offset <- offset + nrow(part)
+    if (!is.null(progress)) progress(offset, total)
+    if (offset >= total) break
+  }
+  if (!length(parts)) {
+    # an empty table: a 0 x k matrix with the selected columns
+    df <- DBI::dbGetQuery(con, sprintf("SELECT %s FROM %s", sql_cols, sql_table))
+    return(as_matrix(df))
+  }
+  as_matrix(do.call(rbind, parts))
 }
 
 #' Load drug sensitivity values for one drug

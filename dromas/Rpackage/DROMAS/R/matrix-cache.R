@@ -179,9 +179,12 @@
 #' dromas_load_matrix().
 #' @noRd
 .dromas_load_matrix_cached <- function(con, table, features = NULL, samples = NULL,
-                                       feature_col = "feature_id") {
+                                       feature_col = "feature_id", batch_rows = 10000L,
+                                       progress = NULL, cancel = NULL) {
   if (!.dromas_matrix_cache_enabled() || !is.null(dromas_pathway_parse(table))) {
-    return(dromas_load_matrix(con, table, features, samples, feature_col))
+    return(.dromas_load_matrix(con, table, features, samples, feature_col,
+                               batch_rows = batch_rows, progress = progress,
+                               cancel = cancel))
   }
   # the cache holds real column names, so resolve the request the way the
   # loader does before looking the key up
@@ -189,7 +192,10 @@
   key <- .dromas_matrix_cache_key(con, table, features, feature_col, resolved)
   hit <- .dromas_matrix_cache_get(key, resolved)
   if (!is.null(hit)) return(hit)
-  matrix <- dromas_load_matrix(con, table, features, samples, feature_col)
-  .dromas_matrix_cache_put(key, matrix)
+  matrix <- .dromas_load_matrix(con, table, features, samples, feature_col,
+                                batch_rows = batch_rows, progress = progress,
+                                cancel = cancel)
+  # a load that was stopped is not a table: it must not be kept as one
+  if (!isTRUE(attr(matrix, "cancelled"))) .dromas_matrix_cache_put(key, matrix)
   matrix
 }
