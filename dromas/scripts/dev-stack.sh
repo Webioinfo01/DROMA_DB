@@ -25,14 +25,51 @@ MCP_PORT="${DROMAS_MCP_PORT:-8001}"
 PANEL_PORT="${DROMAS_PANEL_PORT:-8010}"
 PYTHON="$ROOT/dromas/mcp/.venv/bin/python"
 
+# The command a service runs. It is built here instead of being passed on the
+# command line, so the supervisor's own argv stays free of the service's
+# paths: `pkill -f plumber.R` is the documented way to restart the API by
+# hand, and if the supervisor matched that pattern the kill would take down
+# the supervisor as well -- the API would then stay down instead of coming
+# back on its own.
+service_argv() {
+  case "$1" in
+    api)
+      SERVICE_ARGV=(env "DROMAS_DB=$ROOT/Input/droma.sqlite"
+                    "DROMAS_CTRDB=$ROOT/Input/ctrdb.sqlite"
+                    "DROMAS_PORT=$API_PORT"
+                    Rscript "$ROOT/dromas/Rpackage/DROMAS/inst/api/plumber.R")
+      ;;
+    mcp)
+      SERVICE_ARGV=(env "DROMAS_API_URL=http://127.0.0.1:$API_PORT"
+                    "DROMAS_MCP_PORT=$MCP_PORT"
+                    "$PYTHON" "$ROOT/dromas/mcp/server.py")
+      ;;
+    panel)
+      SERVICE_ARGV=(env "DROMAS_PANEL_API_PORT=$API_PORT"
+                    "DROMAS_PANEL_MCP_PORT=$MCP_PORT"
+                    "DROMAS_PANEL_PORT=$PANEL_PORT"
+                    "DROMAS_LOG_DIR=$LOG"
+                    python3 "$ROOT/dromas/scripts/panel.py")
+      ;;
+    *)
+      echo "unknown service: $1" >&2
+      exit 2
+      ;;
+  esac
+}
+
 # Internal: one supervisor per service, started detached from `start`.
 if [[ "${1:-}" == "__supervise" ]]; then
-  shift
+  name="$2"
   set +e
-  name="$1"; shift
+  service_argv "$name"
   echo $$ > "$RUN/$name.loop.pid"
+  # Job control gives the service its own process group, so a kill aimed at
+  # that group takes the service down and leaves this supervisor standing to
+  # restart it.
+  set -m
   while : ; do
-    "$@" >> "$LOG/$name.log" 2>&1 &
+    "${SERVICE_ARGV[@]}" >> "$LOG/$name.log" 2>&1 &
     child=$!
     echo "$child" > "$RUN/$name.pid"
     wait "$child"
@@ -51,9 +88,9 @@ port_up() {
   curl -s -m 1 -o /dev/null "http://127.0.0.1:$1/" 2>/dev/null
 }
 
-# start <name> <command...>
+# start <name>
 start() {
-  local name="$1"; shift
+  local name="$1"
   if pid_alive "$(cat "$RUN/$name.loop.pid" 2>/dev/null || true)"; then
     echo "  $name    already running" >&2
     return 0
@@ -68,7 +105,7 @@ start() {
     echo "  $name    port $port is taken by a process this script does not own; skipping" >&2
     return 1
   fi
-  nohup bash "$0" __supervise "$name" "$@" >/dev/null 2>&1 &
+  nohup bash "$0" __supervise "$name" >/dev/null 2>&1 &
   for _ in $(seq 1 40); do
     pid_alive "$(cat "$RUN/$name.pid" 2>/dev/null || true)" && return 0
     sleep 0.25
@@ -123,21 +160,9 @@ mkdir -p "$RUN" "$LOG"
 case "${1:-}" in
   start)
     require_mcp_venv
-    start api env \
-      DROMAS_DB="$ROOT/Input/droma.sqlite" \
-      DROMAS_CTRDB="$ROOT/Input/ctrdb.sqlite" \
-      DROMAS_PORT="$API_PORT" \
-      Rscript "$ROOT/dromas/Rpackage/DROMAS/inst/api/plumber.R"
-    start mcp env \
-      DROMAS_API_URL="http://127.0.0.1:$API_PORT" \
-      DROMAS_MCP_PORT="$MCP_PORT" \
-      "$PYTHON" "$ROOT/dromas/mcp/server.py"
-    start panel env \
-      DROMAS_PANEL_API_PORT="$API_PORT" \
-      DROMAS_PANEL_MCP_PORT="$MCP_PORT" \
-      DROMAS_PANEL_PORT="$PANEL_PORT" \
-      DROMAS_LOG_DIR="$LOG" \
-      python3 "$ROOT/dromas/scripts/panel.py"
+    start api
+    start mcp
+    start panel
     echo
     status
     echo
