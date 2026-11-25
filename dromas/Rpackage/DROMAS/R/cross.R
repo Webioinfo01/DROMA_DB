@@ -248,12 +248,9 @@
 
 #' Everything a cross run needs before any row is tested
 #'
-#' @param direction `"features"` (fix a drug, screen omics features) or
-#'   `"drugs"` (fix a feature, screen drugs).
-#' @param anchor The fixed drug name or feature id.
-#' @param features Screen rows to keep per screen project: `NULL` loads
-#'   every row, a character vector is used for every screen project, and a
-#'   named list gives each project its own rows.
+#' A plan (which combinations exist and which columns each table is read
+#' with: cheap, only column names) followed by the values.
+#' @inheritParams .dromas_cross_plan
 #' @return A list with the anchor and screen sources, the resolved
 #'   combinations and the run's settings.
 #' @noRd
@@ -263,6 +260,33 @@
                                 censor_filter = "all", tumor_type = "all",
                                 min_samples = 3L, features = NULL,
                                 geneset_collection = NULL) {
+  plan <- .dromas_cross_plan(
+    con, direction, drug_projects, omic_projects, anchor, feature_type,
+    metric, censor_filter, tumor_type, min_samples, features = features,
+    geneset_collection = geneset_collection
+  )
+  .dromas_cross_load(plan)
+}
+
+#' The combinations of a cross run and the columns each table is read with
+#'
+#' Nothing here reads a value: matching needs only the column names, so no
+#' matrix is read before it is known which combinations survive.
+#' @param direction `"features"` (fix a drug, screen omics features) or
+#'   `"drugs"` (fix a feature, screen drugs).
+#' @param anchor The fixed drug name or feature id.
+#' @param features Screen rows to keep per screen project: `NULL` loads
+#'   every row, a character vector is used for every screen project, and a
+#'   named list gives each project its own rows.
+#' @return The arguments of the run, the combinations, and per screen
+#'   project the sample columns its combinations read.
+#' @noRd
+.dromas_cross_plan <- function(con, direction = c("features", "drugs"),
+                               drug_projects, omic_projects, anchor,
+                               feature_type = "mRNA", metric = "auc",
+                               censor_filter = "all", tumor_type = "all",
+                               min_samples = 3L, features = NULL,
+                               geneset_collection = NULL) {
   direction <- match.arg(direction)
   if (identical(direction, "features")) {
     anchor_kind <- "drug_vector"
@@ -276,8 +300,7 @@
     screen_projects <- drug_projects
   }
 
-  # Pass 1: tables and their sample columns. Matching only needs the column
-  # names, so no matrix is read before we know which combinations survive.
+  # Pass 1: tables and their sample columns.
   anchor_sources <- .dromas_cross_sources(
     con, anchor_projects, anchor_kind, anchor, feature_type, metric,
     censor_filter, load = FALSE, geneset_collection = geneset_collection
@@ -292,20 +315,45 @@
     screen_sources, tumor_type, min_samples
   )
 
-  # Pass 2: values. The anchor is one row per project, so it is loaded in
-  # full; every screen matrix is read with only the sample columns its
-  # combinations use (CCLE_mRNA stores 1,406 columns, one combination reads
-  # about 467 of them).
+  list(con = con, direction = direction, anchor = anchor, metric = metric,
+       feature_type = feature_type, censor_filter = censor_filter,
+       geneset_collection = geneset_collection,
+       anchor_projects = anchor_projects, anchor_kind = anchor_kind,
+       screen_projects = screen_projects, screen_kind = screen_kind,
+       features = features, min_samples = min_samples, combos = combos,
+       screen_samples = .dromas_cross_screen_samples(combos, screen_projects))
+}
+
+#' The values of a cross plan
+#'
+#' The anchor is one row per project, so it is loaded in full; every screen
+#' matrix is read with only the sample columns its combinations use
+#' (CCLE_mRNA stores 1,406 columns, one combination reads about 467 of them).
+#'
+#' @param plan A plan from [.dromas_cross_plan()].
+#' @param preloaded Screen matrices a caller has read already, by project.
+#'   A task reads one table per slice and hands the matrices back here
+#'   (R/tasks.R), so that assembling the setup is written once.
+#' @return A list with the anchor and screen sources, the resolved
+#'   combinations and the run's settings, as [.dromas_cross_setup()].
+#' @noRd
+.dromas_cross_load <- function(plan, preloaded = NULL) {
+  con <- plan$con
+  # Pass 2: values.
   anchor_sources <- .dromas_cross_sources(
-    con, anchor_projects, anchor_kind, anchor, feature_type, metric,
-    censor_filter, load = TRUE, geneset_collection = geneset_collection
+    con, plan$anchor_projects, plan$anchor_kind, plan$anchor, plan$feature_type,
+    plan$metric, plan$censor_filter, load = TRUE,
+    geneset_collection = plan$geneset_collection
   )
+  todo <- setdiff(plan$screen_projects, names(preloaded))
   screen_sources <- .dromas_cross_sources(
-    con, screen_projects, screen_kind, anchor, feature_type, metric,
-    censor_filter, features = features,
-    samples = .dromas_cross_screen_samples(combos, screen_projects),
-    load = TRUE, geneset_collection = geneset_collection
+    con, todo, plan$screen_kind, plan$anchor, plan$feature_type,
+    plan$metric, plan$censor_filter, features = plan$features,
+    samples = plan$screen_samples,
+    load = TRUE, geneset_collection = plan$geneset_collection
   )
+  # in the order of the plan, whatever was read where
+  screen_sources <- c(screen_sources, preloaded)[plan$screen_projects]
 
   # A table that fails to load now invalidates its combinations exactly like a
   # resolution failure did in pass 1.
@@ -314,7 +362,7 @@
     Filter(function(source) inherits(source, "error"), screen_sources)
   )
   if (length(failed)) {
-    combos <- lapply(combos, function(combo) {
+    plan$combos <- lapply(plan$combos, function(combo) {
       failure <- failed[[combo$anchor_project]]
       if (is.null(failure)) failure <- failed[[combo$screen_project]]
       if (is.null(failure)) return(combo)
@@ -331,9 +379,20 @@
     })
   }
 
-  list(direction = direction, anchor = anchor, metric = metric,
+  list(direction = plan$direction, anchor = plan$anchor, metric = plan$metric,
        anchor_sources = anchor_sources, screen_sources = screen_sources,
-       combos = combos, min_samples = min_samples)
+       combos = plan$combos, min_samples = plan$min_samples)
+}
+
+# One screen table of a plan, read the way .dromas_cross_load() reads it.
+# A task calls this once per slice (R/tasks.R).
+.dromas_cross_read_screen <- function(plan, project) {
+  .dromas_cross_sources(
+    plan$con, project, plan$screen_kind, plan$anchor, plan$feature_type,
+    plan$metric, plan$censor_filter, features = plan$features,
+    samples = plan$screen_samples[project],
+    load = TRUE, geneset_collection = plan$geneset_collection
+  )[[1]]
 }
 
 #' Complete pairs per screen row for one combination
@@ -448,8 +507,8 @@
 #' pairs or a varying vector).
 #'
 #' @param block_rows The screen rows are taken in blocks of this many; each
-#'   block is one row of `.dromas_spearman_rows()`'s work and one chance to
-#'   report progress or to stop.
+#'   block is one call of `.dromas_spearman_rows()` and one chance to report
+#'   progress or to stop.
 #' @param progress Optional `function(done_cells)` called after each block.
 #' @param cancel Optional `function()`; when it returns `TRUE` before a
 #'   block, the rows finished so far are returned with the attribute
@@ -458,59 +517,77 @@
 #' @noRd
 .dromas_cross_combo_stats <- function(setup, combo, block_rows = 4000L,
                                       progress = NULL, cancel = NULL) {
+  prep <- .dromas_cross_combo_prepare(setup, combo, block_rows)
+  if (is.null(prep)) return(NULL)
+  parts <- vector("list", length(prep$blocks))
+  done <- 0
+  for (b in seq_along(prep$blocks)) {
+    if (!is.null(cancel) && isTRUE(cancel())) {
+      out <- do.call(rbind, Filter(Negate(is.null), parts[seq_len(b - 1L)]))
+      attr(out, "cancelled") <- TRUE
+      return(out)
+    }
+    part <- .dromas_cross_block_stats(combo, prep, prep$blocks[[b]])
+    if (!is.null(part)) parts[[b]] <- part
+    # the same unit as the total: matched columns, before the anchor's
+    # missing samples are dropped
+    done <- done + length(prep$blocks[[b]]) * length(combo[["a"]])
+    if (!is.null(progress)) progress(done)
+  }
+  out <- do.call(rbind, Filter(Negate(is.null), parts))
+  if (is.null(out)) NULL else out
+}
+
+# Everything a combination needs before a block of its rows can be tested:
+# the complete pairs of every row, which rows the pair count keeps, and the
+# rows in blocks. Preparing is the expensive part of a block (it takes the
+# whole sub-matrix and scans it), so it is done once per combination, here
+# and by a task that takes the blocks one per slice (R/tasks.R).
+#
+# Blocks cover every row of the matrix, so that the progress reported adds
+# up to the total .dromas_cross_stats() announced (rows x matched columns).
+# The pair count is a per-row number, so a row is testable whichever block
+# it is taken in; rows it rules out are over with their block.
+#' @return `NULL` when nothing in the combination can be tested; otherwise a
+#'   list with `pairs`, `ok` and `blocks`.
+#' @noRd
+.dromas_cross_combo_prepare <- function(setup, combo, block_rows = 4000L) {
   if (!is.null(combo$problem)) return(NULL)
   pairs <- .dromas_combo_pairs(setup, combo)
   # the anchor must vary; the pair workflow skips a constant one
   if (length(unique(pairs$anchor_values)) < 2L) return(NULL)
   ok <- pairs$n >= setup$min_samples & pairs$n > 2
   if (!any(ok)) return(NULL)
-  # Blocks cover every row of the matrix, so that the progress reported
-  # here adds up to the total .dromas_cross_stats() announced (rows x
-  # matched columns). The pair count is a per-row number, so a row is
-  # testable whichever block it is taken in; rows it rules out are over
-  # with their block.
-  sub <- pairs$sub
-  n <- pairs$n
-  rows <- seq_len(nrow(sub))
-  blocks <- split(rows, ceiling(rows / block_rows))
-  parts <- vector("list", length(blocks))
-  done <- 0
-  for (b in seq_along(blocks)) {
-    if (!is.null(cancel) && isTRUE(cancel())) {
-      out <- do.call(rbind, Filter(Negate(is.null), parts[seq_len(b - 1L)]))
-      attr(out, "cancelled") <- TRUE
-      return(out)
-    }
-    take <- blocks[[b]][ok[blocks[[b]]]]
-    if (length(take)) {
-      block <- sub[take, , drop = FALSE]
-      # rho and the per-row tie flag in one pass (see spearman-rows.R)
-      stats_ <- .dromas_spearman_rows(block, pairs$anchor_values)
-      rho <- stats_$rho
-      # rho is NA for a constant row; the pair workflow rejects a constant
-      # vector, so drop the NA rows here too
-      keep <- is.finite(rho)
-      if (any(keep)) {
-        parts[[b]] <- data.frame(
-          study = combo$key,
-          drug_project = combo$drug_project,
-          omics_project = combo$omic_project,
-          dataset_type = combo$dataset_type,
-          feature_id = rownames(block)[keep],
-          effect = rho[keep],
-          p = .dromas_spearman_p(rho[keep], n[take][keep], stats_$tied[keep]),
-          n = as.integer(n[take][keep]),
-          stringsAsFactors = FALSE
-        )
-      }
-    }
-    # the same unit as the total: matched columns, before the anchor's
-    # missing samples are dropped
-    done <- done + length(blocks[[b]]) * length(combo[["a"]])
-    if (!is.null(progress)) progress(done)
-  }
-  out <- do.call(rbind, Filter(Negate(is.null), parts))
-  if (is.null(out)) NULL else out
+  rows <- seq_len(nrow(pairs$sub))
+  list(pairs = pairs, ok = ok, blocks = split(rows, ceiling(rows / block_rows)))
+}
+
+# The statistics of one block of screen rows in one combination: the rows
+# of the block that the pair count keeps, against the anchor.
+#' @noRd
+.dromas_cross_block_stats <- function(combo, prep, rows) {
+  take <- rows[prep$ok[rows]]
+  if (!length(take)) return(NULL)
+  pairs <- prep$pairs
+  block <- pairs$sub[take, , drop = FALSE]
+  # rho and the per-row tie flag in one pass (see spearman-rows.R)
+  stats_ <- .dromas_spearman_rows(block, pairs$anchor_values)
+  rho <- stats_$rho
+  # rho is NA for a constant row; the pair workflow rejects a constant
+  # vector, so drop the NA rows here too
+  keep <- is.finite(rho)
+  if (!any(keep)) return(NULL)
+  data.frame(
+    study = combo$key,
+    drug_project = combo$drug_project,
+    omics_project = combo$omic_project,
+    dataset_type = combo$dataset_type,
+    feature_id = rownames(block)[keep],
+    effect = rho[keep],
+    p = .dromas_spearman_p(rho[keep], pairs$n[take][keep], stats_$tied[keep]),
+    n = as.integer(pairs$n[take][keep]),
+    stringsAsFactors = FALSE
+  )
 }
 
 #' The single-row statistics of one combination, as a one-row list

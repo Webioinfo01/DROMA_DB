@@ -157,6 +157,27 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 #'   pair in `summary`, and `skipped`.
 #' @export
 batchScreenAdvanced <- function(con, params) {
+  plan <- .dromas_advanced_plan(con, params)
+  setup <- .dromas_cross_load(plan$cross)
+  .dromas_advanced_assemble(
+    setup, .dromas_cross_stats(
+      setup, Filter(function(c) is.null(c$problem), setup$combos)
+    ),
+    adjust_method = plan$adjust_method, feature_type = plan$feature_type,
+    metric = plan$metric
+  )
+}
+
+#' The arguments of an advanced screen, and its cross plan
+#'
+#' Resolves the parameters the way [batchScreenAdvanced()] always did and
+#' makes the cross plan (which combinations, which columns each table is
+#' read with). Reading the values is left to [.dromas_cross_load()], so that
+#' a task can do it in batches (R/tasks.R).
+#' @return A list with `cross` (the plan), `adjust_method`, `feature_type`
+#'   and `metric`.
+#' @noRd
+.dromas_advanced_plan <- function(con, params) {
   direction <- .dromas_param_chr(params, "direction",
                                  .dromas_param_chr(params, "mode", "features"))
   drug_projects <- unique(as.character(.dromas_param(params, "drug_projects")))
@@ -210,12 +231,27 @@ batchScreenAdvanced <- function(con, params) {
     feature_ids <- stats::setNames(rep(list(shared), length(screen_projects)),
                                    screen_projects)
   }
-  setup <- .dromas_cross_setup(
-    con, direction, drug_projects, omic_projects, anchor,
-    feature_type, metric, censor_filter, tumor_type, min_samples,
-    features = feature_ids, geneset_collection = geneset_collection
+  list(
+    cross = .dromas_cross_plan(
+      con, direction, drug_projects, omic_projects, anchor,
+      feature_type, metric, censor_filter, tumor_type, min_samples,
+      features = feature_ids, geneset_collection = geneset_collection
+    ),
+    adjust_method = adjust_method, feature_type = feature_type, metric = metric
   )
+}
 
+#' Pool the statistics of an advanced screen
+#'
+#' @param stats Per-combination statistics, as [.dromas_cross_stats()]
+#'   returns. When they are a part of the screen (a stopped task), the
+#'   response says so in `cancelled` and `n_pending`.
+#' @inheritParams batchScreenAdvanced
+#' @return The response of [batchScreenAdvanced()].
+#' @noRd
+.dromas_advanced_assemble <- function(setup, stats, adjust_method = "BH",
+                                      feature_type = "mRNA", metric = "auc") {
+  direction <- setup$direction
   skipped <- .dromas_skipped_frame()
   for (combo in setup$combos) {
     if (!is.null(combo$problem)) {
@@ -228,9 +264,22 @@ batchScreenAdvanced <- function(con, params) {
   }
   rownames(skipped) <- NULL
 
-  stats <- .dromas_cross_stats(
-    setup, Filter(function(c) is.null(c$problem), setup$combos)
-  )
+  stopped <- isTRUE(attr(stats, "cancelled"))
+  if (stopped) {
+    # the combinations that were not computed are reported as skipped, so
+    # that the counts of the response add up
+    pending <- attr(stats, "pending")
+    for (key in pending) {
+      combo <- Filter(function(c) identical(c$key, key), setup$combos)[[1]]
+      skipped <- rbind(skipped, data.frame(
+        drug_project = combo$drug_project, omics_project = combo$omic_project,
+        n_matched = as.integer(combo$n_matched), reason = "Stopped before this combination was computed",
+        stringsAsFactors = FALSE
+      ))
+    }
+    attr(stats, "cancelled") <- NULL
+  }
+
   summary <- .dromas_advanced_summary(stats)
   if (!nrow(stats)) {
     data <- .dromas_advanced_empty()
@@ -254,9 +303,15 @@ batchScreenAdvanced <- function(con, params) {
     }
   }
   rownames(data) <- NULL
-  list(direction = direction, data = data, studies = stats, summary = summary,
-       skipped = skipped, feature_type = feature_type, metric = metric,
-       metric_info = dromas_metric_info(metric))
+  out <- list(direction = direction, data = data, studies = stats,
+              summary = summary, skipped = skipped,
+              feature_type = feature_type, metric = metric,
+              metric_info = dromas_metric_info(metric))
+  if (stopped) {
+    out$cancelled <- TRUE
+    out$n_pending <- length(pending)
+  }
+  out
 }
 
 #' Per-combination row counts for the summary table

@@ -1219,6 +1219,23 @@ dromas_api_batch_advanced <- function(con, params) {
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   res <- batchScreenAdvanced(con, params)
+  .dromas_api_batch_advanced_format(res, params, p_threshold, effect_threshold)
+}
+
+#' The API response for the result of an advanced screen
+#'
+#' Split from [dromas_api_batch_advanced()] so that a task which computed
+#' the screen in slices (R/tasks.R) formats what it computed instead of
+#' running the screen again. A result that was stopped part-way carries
+#' `cancelled` and `n_pending`, and they travel into the response.
+#' @param res The result of [batchScreenAdvanced()].
+#' @inheritParams dromas_api_batch_advanced
+#' @return The response of [dromas_api_batch_advanced()].
+#' @noRd
+.dromas_api_batch_advanced_format <- function(res, params, p_threshold = NULL,
+                                               effect_threshold = NULL) {
+  if (is.null(p_threshold)) p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
+  if (is.null(effect_threshold)) effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   top_n <- .dromas_param_int(params, "top_n", 100L)
   volcano <- if (nrow(res$data)) {
     plotMetaVolcano(res$data, p_threshold = p_threshold,
@@ -1237,7 +1254,7 @@ dromas_api_batch_advanced <- function(con, params) {
   } else {
     res$studies
   }
-  list(
+  out <- list(
     status = "ok",
     mode = "advanced",
     direction = res$direction,
@@ -1261,6 +1278,11 @@ dromas_api_batch_advanced <- function(con, params) {
       NULL
     }
   )
+  if (isTRUE(res$cancelled)) {
+    out$cancelled <- TRUE
+    out$n_pending <- res$n_pending
+  }
+  out
 }
 
 #' POST /api/clinical handler
