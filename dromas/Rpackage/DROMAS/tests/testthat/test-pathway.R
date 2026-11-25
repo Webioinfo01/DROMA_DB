@@ -306,6 +306,136 @@ test_that("pathway feature matching sees every set past the 5,000-name page", {
   expect_identical(matched$matched, late)
 })
 
+test_that("a few gene sets are read by row, not through the whole table", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  testthat::skip_if(is.null(dromas_pathway_db()), "no pathway.sqlite")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  collection <- "c5.go.bp.v2026.1.Hs"
+  pre <- tryCatch(dromas_gsva_scores(con, "CCLE", collection,
+                                     source = "precomputed"),
+                  error = function(e) NULL)
+  testthat::skip_if(is.null(pre), "no table for CCLE x GO BP")
+
+  whole <- pre
+  # the request's order is not the table's
+  asked <- rev(rownames(whole$scores))[1:3]
+  clear <- function() {
+    rm(list = ls(DROMAS:::.dromas_pathway_cache, all.names = TRUE),
+       envir = DROMAS:::.dromas_pathway_cache)
+  }
+
+  clear()
+  part <- dromas_gsva_scores(con, "CCLE", collection, rows = asked)
+  expect_identical(part$scores, whole$scores[asked, , drop = FALSE])
+  expect_identical(colnames(part$scores), colnames(whole$scores))
+  expect_identical(part$meta$source, "precomputed")
+  # a partial read is not the table and is not kept as one
+  expect_length(ls(DROMAS:::.dromas_pathway_cache, all.names = TRUE), 0L)
+  expect_identical(dromas_gsva_scores(con, "CCLE", collection)$scores,
+                   whole$scores)
+
+  # a warm whole-table cache serves the rows with the same numbers
+  warm <- dromas_gsva_scores(con, "CCLE", collection, rows = asked)
+  expect_identical(warm$scores, part$scores)
+  clear()
+
+  # through the matrix interface, the shape the analysis layer sees
+  table <- dromas_pathway_table("CCLE", collection)
+  samples <- head(colnames(whole$scores), 20)
+  m <- dromas_load_matrix(con, table, features = asked, samples = samples)
+  expect_identical(dim(m), c(3L, 20L))
+  expect_identical(rownames(m), asked)
+  expect_identical(unname(m), unname(whole$scores[asked, samples, drop = FALSE]))
+  # one of the asked sets is not a pathway: reported, the others returned
+  expect_warning(mixed <- dromas_load_matrix(
+    con, table, features = c(asked, "NOT_A_SET"), samples = samples
+  ), "NOT_A_SET")
+  expect_identical(mixed, m)
+})
+
+test_that("a pathway screen keeps its matrix in the matrix cache like mRNA", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  testthat::skip_if(is.null(dromas_pathway_db()), "no pathway.sqlite")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  table <- dromas_pathway_table("UMPDO2", "h.all.v2026.1.Hs")
+  have <- tryCatch(dromas_gsva_scores(con, "UMPDO2", "h.all.v2026.1.Hs",
+                                      source = "precomputed"),
+                   error = function(e) NULL)
+  testthat::skip_if(is.null(have), "no table for UMPDO2 x HALLMARK")
+
+  clear <- function() {
+    rm(list = ls(DROMAS:::.dromas_pathway_cache, all.names = TRUE),
+       envir = DROMAS:::.dromas_pathway_cache)
+  }
+  samples <- head(DROMAS:::.dromas_sample_columns(con, table), 12)
+
+  DROMAS:::.dromas_matrix_cache_disable()
+  on.exit(DROMAS:::.dromas_matrix_cache_disable(), add = TRUE)
+  clear()
+  plain <- DROMAS:::.dromas_load_matrix_cached(con, table, samples = samples)
+  expect_identical(DROMAS:::.dromas_matrix_cache_size(), 0L)
+
+  DROMAS:::.dromas_matrix_cache_enable(64)
+  clear()
+  first <- DROMAS:::.dromas_load_matrix_cached(con, table, samples = samples)
+  second <- DROMAS:::.dromas_load_matrix_cached(con, table, samples = samples)
+  stats <- DROMAS:::.dromas_matrix_cache_stats()
+  expect_identical(stats[["miss"]], 1L)
+  expect_identical(stats[["hit"]], 1L)
+  expect_identical(stats[["held"]], 1L)
+  expect_identical(first, plain)
+  expect_identical(second, plain)
+  # the caller owns what it gets
+  second[1, 1] <- -999
+  expect_identical(DROMAS:::.dromas_load_matrix_cached(con, table, samples = samples),
+                   plain)
+
+  # a few sets are not a matrix the cache keeps
+  DROMAS:::.dromas_matrix_cache_disable()
+  DROMAS:::.dromas_matrix_cache_enable(64)
+  few <- DROMAS:::.dromas_load_matrix_cached(con, table,
+                                             features = rownames(plain)[1:2],
+                                             samples = samples)
+  expect_identical(few, plain[1:2, , drop = FALSE])
+  expect_identical(DROMAS:::.dromas_matrix_cache_size(), 0L)
+})
+
+test_that("the pathway inventory runs the checks a read runs", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  testthat::skip_if(is.null(dromas_pathway_db()), "no pathway.sqlite")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  inv <- dromas_pathway_inventory(con)
+  expect_true(all(c("project", "collection", "usable", "built_at", "reason") %in%
+                    names(inv)))
+  # every pathway dataset against every collection, once each
+  expect_identical(nrow(inv),
+                   length(dromas_projects_with_pathway(con)) * nrow(dromas_geneset_collections()))
+  expect_false(any(duplicated(paste(inv$project, inv$collection))))
+  expect_true(is.logical(inv$usable))
+  # a usable row has no reason, an unusable one names why
+  expect_true(all(!nzchar(inv$reason[inv$usable])))
+  expect_true(all(nzchar(inv$reason[!inv$usable])))
+
+  # a row marked usable is one a read does not compute
+  usable <- inv[inv$usable, , drop = FALSE]
+  testthat::skip_if(!nrow(usable), "no usable table in this database")
+  one <- usable[1, ]
+  expect_identical(dromas_gsva_scores(con, one$project, one$collection)$meta$source,
+                   "precomputed")
+
+  # without the score database every row says so, and nothing is an error
+  withr::with_envvar(c(DROMAS_PATHWAY_DB = tempfile(fileext = ".sqlite")),
+                     expect_identical(unique(dromas_pathway_inventory(con)$reason),
+                                      "no pathway.sqlite"))
+})
+
 test_that("z-scored mRNA datasets have no pathway feature", {
   skip_if_no_db()
   skip_if_no_genesets()

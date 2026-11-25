@@ -264,12 +264,16 @@ dromas_pathway_db <- function() {
 #' @param expression_table The mRNA table the caller will read.
 #' @param gmt_key Fingerprint of the collection file, as
 #'   [.dromas_geneset_cache_key()] returns it.
-#' @return `list(scores, meta)`, or `NULL`.
+#' @param rows Gene sets to read; `NULL` reads the whole table.
+#' @param probe `TRUE` runs every check and returns `TRUE` instead of the
+#'   scores, so a caller can ask whether a table would be used without
+#'   reading it.
+#' @return `list(scores, meta)`, `TRUE` when `probe`, or `NULL`.
 #' @noRd
 .dromas_pathway_precomputed <- function(project, collection, method,
                                         min_size, max_size, source,
                                         analysis_con, expression_table,
-                                        gmt_key) {
+                                        gmt_key, rows = NULL, probe = FALSE) {
   if (identical(source, "compute") || !identical(method, "gsva")) return(NULL)
   path <- dromas_pathway_db()
   if (is.null(path)) return(NULL)
@@ -327,8 +331,16 @@ dromas_pathway_db <- function() {
   }
   table <- dromas_pathway_table(project, collection)
   if (!DBI::dbExistsTable(con, table)) return(NULL)
-  df <- DBI::dbGetQuery(con, sprintf("SELECT * FROM %s",
-                                    DBI::dbQuoteIdentifier(con, table)))
+  if (probe) return(TRUE)
+  sql_table <- as.character(DBI::dbQuoteIdentifier(con, table))
+  rows <- if (is.null(rows)) character(0) else unique(as.character(rows))
+  df <- if (length(rows)) {
+    # Only the asked-for sets, through the feature_id index the build makes.
+    # A set the dataset dropped is left out; the caller reports it.
+    .dromas_read_rows(con, sql_table, rows)
+  } else {
+    DBI::dbGetQuery(con, sprintf("SELECT * FROM %s", sql_table))
+  }
   feature_id <- df[["feature_id"]]
   df[["feature_id"]] <- NULL
   scores <- as.matrix(df)
@@ -352,6 +364,122 @@ dromas_pathway_db <- function() {
   )
 }
 
+#' Which precomputed pathway score tables a request would use
+#'
+#' Runs the checks [dromas_gsva_scores()] makes before it reads a stored
+#' table (GSVA version, size window, expression table, sample and GMT
+#' fingerprints) for every dataset that can carry pathway scores and every
+#' gene-set collection, without reading a score. A table that fails one of
+#' them is not an error: the score is computed on demand, which costs
+#' seconds to minutes. This makes that visible, at start-up or from a
+#' prompt, instead of leaving it to be noticed as a slow request.
+#'
+#' @param con A read-only DROMAS connection.
+#' @return A data.frame with `project`, `collection`, `usable` (logical),
+#'   `built_at` (when the table was built, `NA` when there is none) and
+#'   `reason` (why it would not be used, empty when it would).
+#' @export
+dromas_pathway_inventory <- function(con) {
+  path <- dromas_pathway_db()
+  collections <- tryCatch(dromas_geneset_collections()$id, error = function(e) character(0))
+  projects <- tryCatch(dromas_projects_with_pathway(con), error = function(e) character(0))
+  if (!length(projects) || !length(collections)) {
+    return(data.frame(project = character(0), collection = character(0),
+                      usable = logical(0), built_at = character(0),
+                      reason = character(0), stringsAsFactors = FALSE))
+  }
+  meta <- NULL
+  if (!is.null(path)) {
+    pcon <- tryCatch(.dromas_pathway_connection(path), error = function(e) NULL)
+    if (!is.null(pcon)) {
+      meta <- tryCatch(DBI::dbGetQuery(pcon, "SELECT * FROM pathway_meta"),
+                       error = function(e) NULL)
+    }
+  }
+  rows <- lapply(projects, function(project) {
+    mrna <- tryCatch(.dromas_pathway_mrna_table(con, project),
+                     error = function(e) NULL)
+    lapply(collections, function(collection) {
+      resolved <- tryCatch(.dromas_geneset_resolve(collection), error = function(e) NULL)
+      m <- if (is.null(meta)) NULL else
+        meta[meta$project == project & meta$collection == collection, , drop = FALSE]
+      built <- if (!is.null(m) && nrow(m) == 1L) m$built_at[[1]] else NA_character_
+      reason <- character(0)
+      if (is.null(path)) {
+        reason <- "no pathway.sqlite"
+      } else if (is.null(meta)) {
+        reason <- "pathway.sqlite cannot be read"
+      } else if (is.null(m) || nrow(m) != 1L) {
+        reason <- "no table built"
+      } else if (is.null(mrna)) {
+        reason <- "no measured-scale mRNA table"
+      } else if (is.null(resolved)) {
+        reason <- "gene-set collection not found"
+      } else {
+        usable <- !is.null(.dromas_pathway_precomputed(
+          project, collection, "gsva", 5L, 500L, "auto",
+          analysis_con = con, expression_table = mrna,
+          gmt_key = .dromas_geneset_cache_key(resolved$file), probe = TRUE
+        ))
+        if (!usable) reason <- "inputs changed since it was built (rebuild)"
+      }
+      data.frame(project = project, collection = collection,
+                 usable = length(reason) == 0L, built_at = built,
+                 reason = paste(reason, collapse = "; "),
+                 stringsAsFactors = FALSE)
+    })
+  })
+  out <- do.call(rbind, unlist(rows, recursive = FALSE))
+  rownames(out) <- NULL
+  out
+}
+
+#' Rows of a table by feature id, in the order asked for
+#'
+#' Reads through the `feature_id` index in chunks, so SQLite's bound-parameter
+#' limit is never met, and returns the rows in the request's order. A feature
+#' that is not in the table is left out; no row matching gives the table's
+#' shape with no rows in it.
+#'
+#' @param con A connection.
+#' @param sql_table Quoted table name.
+#' @param rows Feature ids.
+#' @return A data.frame with a `feature_id` column.
+#' @noRd
+.dromas_read_rows <- function(con, sql_table, rows) {
+  chunks <- split(rows, ceiling(seq_along(rows) / 500L))
+  parts <- lapply(chunks, function(chunk) {
+    DBI::dbGetQuery(
+      con,
+      sprintf("SELECT * FROM %s WHERE feature_id IN (%s)", sql_table,
+              paste(rep("?", length(chunk)), collapse = ", ")),
+      params = as.list(chunk)
+    )
+  })
+  df <- do.call(rbind, parts)
+  if (is.null(df)) {
+    df <- DBI::dbGetQuery(con, sprintf("SELECT * FROM %s LIMIT 0", sql_table))
+    return(df)
+  }
+  found <- as.character(df[["feature_id"]])
+  df[match(intersect(rows, found), found), , drop = FALSE]
+}
+
+#' Restrict a cached score matrix to the asked-for gene sets
+#'
+#' A cache hit is a whole matrix; a request for a few sets takes its rows.
+#' `NULL` returns it as it is.
+#' @param x Output of [.dromas_pathway_precomputed()] or of a computation.
+#' @param rows Gene sets, or `NULL`.
+#' @return `x`, with `scores` reduced to `rows` when they are given.
+#' @noRd
+.dromas_pathway_rows <- function(x, rows) {
+  if (is.null(rows)) return(x)
+  keep <- intersect(unique(as.character(rows)), rownames(x$scores))
+  x$scores <- x$scores[keep, , drop = FALSE]
+  x
+}
+
 #' GSVA pathway scores for one project
 #'
 #' Computes GSVA scores from the project's mRNA matrix against a gene-set
@@ -370,6 +498,11 @@ dromas_pathway_db <- function() {
 #'   [dromas_pathway_db()] when one exists and computes otherwise;
 #'   `"precomputed"` requires the table; `"compute"` always computes and
 #'   neither reads nor fills the cache.
+#' @param rows Gene sets to read from a precomputed table. `NULL` reads the
+#'   whole table. A request for a few sets does not move the whole matrix
+#'   into R: the largest table (CCLE x GO BP, 7,196 x 1,406) takes about 5 s
+#'   to read whole and 4 ms per row through its index. It only applies to
+#'   a precomputed table; a score that has to be computed is computed whole.
 #' @return list with `scores` (sets x samples matrix) and `meta`.
 #' @export
 #' @details A missing expression value drops that gene from the pathway in
@@ -382,7 +515,8 @@ dromas_gsva_scores <- function(con, project, collection,
                                method = c("gsva", "ssgsea", "plage", "zscore"),
                                min_size = 5L, max_size = 500L,
                                use_cache = TRUE,
-                               source = c("auto", "precomputed", "compute")) {
+                               source = c("auto", "precomputed", "compute"),
+                               rows = NULL) {
   method <- match.arg(method)
   source <- match.arg(source)
   resolved <- .dromas_geneset_resolve(collection)
@@ -395,15 +529,18 @@ dromas_gsva_scores <- function(con, project, collection,
   use_cache <- isTRUE(use_cache) && !identical(source, "compute")
   if (use_cache) {
     hit <- .dromas_pathway_cache_get(key)
-    if (!is.null(hit)) return(hit)
+    if (!is.null(hit)) return(.dromas_pathway_rows(hit, rows))
   }
   stored <- .dromas_pathway_precomputed(
     project, collection, method, min_size, max_size, source,
     analysis_con = con, expression_table = mrna,
-    gmt_key = .dromas_geneset_cache_key(resolved$file)
+    gmt_key = .dromas_geneset_cache_key(resolved$file),
+    rows = rows
   )
   if (!is.null(stored)) {
-    .dromas_pathway_cache_put(key, stored)
+    # A few rows read through the index are not the table: keeping them as
+    # if they were would serve a whole-table request from a partial matrix.
+    if (is.null(rows)) .dromas_pathway_cache_put(key, stored)
     return(stored)
   }
   if (identical(source, "precomputed")) {
@@ -468,7 +605,9 @@ dromas_gsva_scores <- function(con, project, collection,
     )
   )
   .dromas_pathway_cache_put(key, out)
-  out
+  # A computed score is always the whole matrix (and is cached as one); the
+  # caller still only gets the sets it asked for.
+  .dromas_pathway_rows(out, rows)
 }
 
 #' Load pathway scores through the matrix interface
@@ -478,7 +617,10 @@ dromas_gsva_scores <- function(con, project, collection,
 #' @return Matrix like [dromas_load_matrix()].
 #' @noRd
 .dromas_load_pathway <- function(con, parsed, features = NULL, samples = NULL) {
-  scores <- dromas_gsva_scores(con, parsed$project, parsed$collection)$scores
+  # A request for a few sets reads those rows of the precomputed table and
+  # not the whole matrix (the largest is 7,196 x 1,406).
+  scores <- dromas_gsva_scores(con, parsed$project, parsed$collection,
+                               rows = features)$scores
   samples <- if (is.null(samples)) colnames(scores) else samples
   samples <- intersect(samples, colnames(scores))
   if (!length(samples)) {

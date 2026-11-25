@@ -183,7 +183,12 @@
 .dromas_load_matrix_cached <- function(con, table, features = NULL, samples = NULL,
                                        feature_col = "feature_id", batch_rows = 10000L,
                                        progress = NULL, cancel = NULL) {
-  if (!.dromas_matrix_cache_enabled() || !is.null(dromas_pathway_parse(table))) {
+  # A pathway table asked for a few gene sets reads those rows through the
+  # index (milliseconds) and is not a matrix worth keeping; a screen reads
+  # the whole score table, seconds for the largest one, and keeps it like any
+  # other matrix under the same byte limit.
+  partial_pathway <- !is.null(dromas_pathway_parse(table)) && !is.null(features)
+  if (!.dromas_matrix_cache_enabled() || partial_pathway) {
     return(.dromas_load_matrix(con, table, features, samples, feature_col,
                                batch_rows = batch_rows, progress = progress,
                                cancel = cancel))
