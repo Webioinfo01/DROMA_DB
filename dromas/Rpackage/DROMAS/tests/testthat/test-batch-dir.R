@@ -67,13 +67,18 @@ test_that("advanced batch pools every dataset pair into one row per feature", {
   expect_true(all(c("feature_id", "effect_size", "p_value", "q_value",
                     "n_datasets", "n_total", "ci_lower", "ci_upper", "i2",
                     "tau2", "method", "direction") %in% names(res$data)))
-  expect_true(all(res$data$n_datasets == 4L))
+  # the two omics datasets paired with the same response dataset share
+  # response samples, so one study per response dataset enters the pool
+  expect_true(all(res$data$n_datasets == 2L))
   expect_true(all(res$data$method == "fisher_z_reml_hk"))
   expect_true(all(is.finite(res$data$n_total) & res$data$n_total > 0L))
+  expect_identical(nrow(res$overlap), 2L)
+  expect_true(all(res$overlap$n_shared > 0L))
   # the per-dataset rows the pooled estimate came from travel with the response
-  expect_true(all(c("study", "feature_id", "effect", "p", "n") %in%
+  expect_true(all(c("study", "feature_id", "effect", "p", "n", "used") %in%
                     names(res$studies)))
   expect_identical(nrow(res$studies), 40L)
+  expect_identical(sum(res$studies$used), 20L)
   expect_gt(nchar(res$plots$volcano), 1000)
 
   # the headline count is the rows that meet both thresholds across the whole
@@ -138,8 +143,8 @@ test_that("advanced batch rows equal the pair page's pooled estimate", {
   expect_identical(row$n_datasets, cross$meta$n_datasets)
   expect_equal(row$ci_lower, cross$meta$ci_lower, tolerance = 0)
   expect_equal(row$i2, cross$meta$i2, tolerance = 0)
-  # and each pooled row is the pooling of its own per-dataset rows
-  studies <- res$studies[res$studies$feature_id == feature, ]
+  # and each pooled row is the pooling of its own used per-dataset rows
+  studies <- res$studies[res$studies$feature_id == feature & res$studies$used, ]
   expect_equal(row$effect_size, dromas_meta_concon(studies)$effect_size,
                tolerance = 0)
 })

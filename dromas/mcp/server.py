@@ -821,7 +821,11 @@ def cross_dataset_pair(
     drug-response dataset x omics dataset, pools the effects with Fisher-z
     meta-analysis and returns a multi-panel scatter grid (shared axes) plus a
     forest plot. Combinations with too few matched samples are listed as
-    skipped instead of aborting.
+    skipped instead of aborting. Combinations that reuse the same response
+    samples (two omics datasets against one response dataset) are not pooled
+    as independent studies: `combinations` holds the studies that entered the
+    pool and `overlap` lists the pairs that shared samples. The scatter grid
+    still shows every combination.
 
     Args:
         drug_projects: drug-response datasets; None = every dataset with the
@@ -859,6 +863,7 @@ def cross_dataset_pair(
         "n_combinations": data["n_combinations"],
         "combinations": data["data"],
         "meta": data["meta"],
+        "overlap": data.get("overlap", []),
         "skipped": data["skipped"],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
@@ -1002,7 +1007,10 @@ def batch_screen_advanced(
     number of datasets, I2 and total complete pairs — not one row per dataset
     combination. Those pooled numbers are what `cross_dataset_pair` reports
     for the same item and datasets. Combinations without enough matched
-    samples are reported in `skipped` instead of aborting the run.
+    samples are reported in `skipped` instead of aborting the run. A
+    combination that reuses response samples already pooled for the same item
+    (two omics datasets against one response dataset) is marked unused in
+    `studies` and listed in `overlap`, so a sample is never counted twice.
 
     Args:
         drug_projects: drug-response project names.
@@ -1071,6 +1079,7 @@ def batch_screen_advanced(
         "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
         "datasets": data.get("summary", []),
+        "overlap": data.get("overlap", []),
         "skipped": data.get("skipped", []),
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]

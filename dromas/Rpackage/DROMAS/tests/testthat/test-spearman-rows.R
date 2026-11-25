@@ -168,6 +168,33 @@ test_that("the native row-ranker is registered and agrees with the R fallback", 
   }
 })
 
+test_that("a constant anchor gives NA instead of a shape error", {
+  x <- matrix(c(1, 2, 3, 4, 5, 6), nrow = 2, byrow = TRUE)
+  y <- rep(1, 3)
+  got <- DROMAS:::.dromas_spearman_rows_r(x, y)
+  expect_true(all(is.na(got$rho)))
+  expect_identical(got$n, c(3L, 3L))
+  # one row, one block: the apply()/cumsum() path must keep its shape
+  one <- DROMAS:::.dromas_spearman_rows_r(matrix(c(1, 2, 3), nrow = 1), y)
+  expect_true(is.na(one$rho))
+  expect_identical(one$n, 3L)
+})
+
+test_that("the native ranker treats a non-finite anchor value as missing", {
+  skip_if(is.null(get0("dromas_row_spearman", envir = asNamespace("DROMAS"))),
+          "native routine not compiled")
+  x <- matrix(c(2, NA, 1, 3), nrow = 1)
+  y <- c(2, NA, 1, 3)
+  native <- .Call(DROMAS:::dromas_row_spearman, x, y)
+  fallback <- DROMAS:::.dromas_spearman_rows_r(x, y)
+  expect_equal(native$rho, fallback$rho, tolerance = 1e-12)
+  expect_identical(native$n, fallback$n)
+  expect_identical(native$tied, fallback$tied)
+  # a constant anchor is NA on both routes, not an error
+  constant <- .Call(DROMAS:::dromas_row_spearman, x, rep(1, 4))
+  expect_true(is.na(constant$rho))
+})
+
 test_that("the dispatcher uses the native routine and stays equal to the R route", {
   x <- matrix(stats::rnorm(50 * 40), 50, 40)
   y <- stats::rnorm(40)

@@ -10,13 +10,15 @@
 
 .dromas_enrich_cache_key <- function(con, source) {
   fields <- sort(names(source))
-  # Hash it: an explicit feature list can make the raw key longer than R's
-  # 10,000-byte limit for a variable name.
-  rlang::hash(paste(c(.dromas_connection_key(con),
-                      paste(vapply(fields, function(f) {
-                        paste(source[[f]], collapse = ",")
-                      }, character(1)), fields, sep = "=", collapse = "|")),
-                    collapse = "::"))
+  # Hash the structured values, not a comma-joined string: an id can itself
+  # contain a comma (`1,3-Bis(2-chloroethyl)-1-nitrosourea` is a GDSC2 drug),
+  # so joining with "," made two different requests share a key. rlang::hash
+  # also keeps an explicit feature list below R's 10,000-byte name limit.
+  values <- lapply(source[fields], function(value) {
+    unname(as.character(unlist(value, use.names = FALSE)))
+  })
+  rlang::hash(list(database = .dromas_connection_key(con),
+                   fields = fields, values = values))
 }
 
 .dromas_enrich_cache_put <- function(key, value) {

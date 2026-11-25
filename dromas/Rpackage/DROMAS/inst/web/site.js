@@ -2107,10 +2107,14 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
     omics_project: projectLabel(row.omics_project),
     dataset_type: datasetLabel(row.dataset_type) }));
   const skipped = data.skipped || [];
+  const overlap = data.overlap || [];
   return {
     status: "",
     content: `<p class="result-query">${esc(drug)} × ${esc(feature)} <span>${esc(metricLabel(data.metric))}</span></p>
-      <p class="result-counts"><span>${fmt(rows.length)} analyzed · ${fmt(skipped.length)} skipped</span>${pooled}</p>` +
+      <p class="result-counts"><span>${fmt(data.n_combinations)} analyzed · ${fmt(rows.length)} pooled · ${fmt(skipped.length)} skipped</span>${pooled}</p>` +
+      (overlap.length
+        ? `<p class="note">${fmt(overlap.length)} dataset pair(s) shared response samples; only one study per shared sample set entered the pooled estimate. The grid still shows every combination.</p>`
+        : "") +
       (rows.length ? "" : `<p class="note">No selected combination had enough usable data. See skip reasons below.</p>`),
     mount(result) {
       showCrossPlots(result, data.plots, CROSS_CHARTS, {
@@ -2126,7 +2130,7 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
         { key: "effect", label: "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
         { key: "n", label: "Samples" }
-      ], "Combination results", 10, "DROMAS_cross_results"));
+      ], "Pooled studies", 10, "DROMAS_cross_results"));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset" },
         { key: "omic_project", label: "Omics dataset" },
@@ -3340,11 +3344,14 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   }
   const unit = features ? "features" : "drugs";
   const statusLine = state =>
-    `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds when pooled across ${fmt(state.n_combinations)} dataset combinations.` +
+    `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
     (state.data.length < state.n_features
       ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
     (state.stopped
       ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
+      : "") +
+    (state.overlap?.length
+      ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`
       : "");
 
   // The live view behind the settings strip, the downloads and the

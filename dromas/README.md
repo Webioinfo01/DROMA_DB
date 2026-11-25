@@ -163,6 +163,15 @@ including matrices borrowed from another project, and offers the omics dataset
 with the most matched samples first. Datasets with no screenable omics are not
 offered.
 
+Advanced pools one study per shared response-sample set. When two omics
+datasets are paired with the same response dataset, the shared cell lines
+carry the same response values; counting both as independent studies would
+inflate the pooled evidence. For each item the engine keeps the study with the
+most matched samples among the overlapping ones, marks the per-dataset rows
+that entered the pool with `studies$used`, and lists the pairs in `overlap`.
+The Cross-dataset tab applies the same rule to its pooled `meta`; its scatter
+grid still shows every combination.
+
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and
 skip reasons open in separate tables with eight rows per page.

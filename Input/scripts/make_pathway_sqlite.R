@@ -38,6 +38,7 @@ suppressPackageStartupMessages({
   library(RSQLite)
   library(GSVA)
   library(BiocParallel)
+  library(rlang)
 })
 
 args <- commandArgs(trailingOnly = TRUE)
@@ -104,12 +105,23 @@ read_gmt <- function(file) {
 names_of <- function(file) {
   sub("\t.*$", "", readLines(file, warn = FALSE, encoding = "UTF-8"))
 }
+# The same fingerprint the package computes in .dromas_geneset_cache_key().
+# A changed GMT invalidates the stored scores, because the gene sets are an
+# input to GSVA, not just a label.
+gmt_key <- function(file) {
+  info <- file.info(file)
+  paste(normalizePath(file), as.numeric(info$mtime), info$size, sep = "::")
+}
 sets <- lapply(collections, function(c) {
   s <- read_gmt(file.path(msigdb_dir, c$file))
   names(s) <- names_of(file.path(msigdb_dir, c$file))
   s
 })
 names(sets) <- vapply(collections, `[[`, "", "id")
+gmt_keys <- setNames(
+  lapply(collections, function(c) gmt_key(file.path(msigdb_dir, c$file))),
+  vapply(collections, `[[`, "", "id")
+)
 
 cat(sprintf("GSVA %s | %d worker(s) | %d dataset(s) x %d collection(s)\n",
             packageVersion("GSVA"), opt$workers, length(projects), length(collections)))
@@ -146,22 +158,56 @@ invisible(dbExecute(out, "CREATE TABLE IF NOT EXISTS pathway_meta (
   max_size INTEGER NOT NULL,
   built_at TEXT NOT NULL,
   elapsed_sec REAL NOT NULL,
+  expression_rows INTEGER NOT NULL DEFAULT 0,
+  sample_fingerprint TEXT NOT NULL DEFAULT '',
+  gmt_fingerprint TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (project, collection)
 )"))
 
+# A database written by an older build lacks the provenance columns; add
+# them in place so a resumed build can fill them without a full rebuild.
+meta_fields <- dbListFields(out, "pathway_meta")
+if (!"expression_rows" %in% meta_fields) {
+  dbExecute(out, "ALTER TABLE pathway_meta ADD COLUMN expression_rows INTEGER NOT NULL DEFAULT 0")
+}
+if (!"sample_fingerprint" %in% meta_fields) {
+  dbExecute(out, "ALTER TABLE pathway_meta ADD COLUMN sample_fingerprint TEXT NOT NULL DEFAULT ''")
+}
+if (!"gmt_fingerprint" %in% meta_fields) {
+  dbExecute(out, "ALTER TABLE pathway_meta ADD COLUMN gmt_fingerprint TEXT NOT NULL DEFAULT ''")
+}
+
 table_name <- function(project, collection) paste0(project, "__pathway__", collection)
 # A table is current when it exists, has one column per sample plus
-# feature_id, and its metadata row is present.
+# feature_id, its metadata row is present, and the inputs it was built from
+# (the expression rows and the GMT) have not changed since. A metadata row
+# from before the provenance columns is accepted as-is; --force rebuilds it.
 is_built <- function(project, collection) {
   name <- table_name(project, collection)
   exists <- dbGetQuery(out, "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ?",
                        params = list(name))$n > 0
   if (!exists) return(FALSE)
-  meta <- dbGetQuery(out, "SELECT n_samples FROM pathway_meta WHERE project = ? AND collection = ?",
-                     params = list(project, collection))
+  meta <- dbGetQuery(out,
+    paste("SELECT n_samples, expression_rows, gmt_fingerprint",
+          "FROM pathway_meta WHERE project = ? AND collection = ?"),
+    params = list(project, collection))
   if (nrow(meta) != 1L) return(FALSE)
   fields <- dbListFields(out, name)
-  length(fields) == meta$n_samples[[1]] + 1L && "feature_id" %in% fields
+  if (!(length(fields) == meta$n_samples[[1]] + 1L && "feature_id" %in% fields)) {
+    return(FALSE)
+  }
+  if (nzchar(meta$gmt_fingerprint[[1]]) &&
+      !identical(meta$gmt_fingerprint[[1]], gmt_keys[[collection]])) {
+    return(FALSE)
+  }
+  if (is.finite(meta$expression_rows[[1]]) && meta$expression_rows[[1]] > 0) {
+    rows <- dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM %s",
+      DBI::dbQuoteIdentifier(con, paste0(project, "_mRNA"))))$n[[1]]
+    if (!identical(as.integer(rows), as.integer(meta$expression_rows[[1]]))) {
+      return(FALSE)
+    }
+  }
+  TRUE
 }
 # The table and its metadata row are written in one transaction, so a run
 # that dies in between leaves neither (and is resumed from scratch).
@@ -177,7 +223,8 @@ write_table <- function(project, collection, scores, row) {
                          DBI::dbQuoteIdentifier(out, paste0("idx_", name, "_feature_id")),
                          DBI::dbQuoteIdentifier(out, name)))
   dbExecute(out, paste(
-    "INSERT OR REPLACE INTO pathway_meta VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
+    "INSERT OR REPLACE INTO pathway_meta VALUES",
+    "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
     params = row)
   invisible(dbCommit(out))
   on.exit()
@@ -198,11 +245,13 @@ for (k in seq_len(nrow(work))) {
                                 DBI::dbQuoteIdentifier(con, paste0(project, "_mRNA"))))
   rn <- df[["feature_id"]]
   df[["feature_id"]] <- NULL
+  expression_rows <- nrow(df)
   # drop = FALSE keeps one sample as a column; the matrix is numeric from
   # the start, so GSVA sees doubles and not a character matrix cast late
   expr <- as.matrix(df[, , drop = FALSE])
   storage.mode(expr) <- "double"
   rownames(expr) <- rn
+  sample_fp <- rlang::hash(sort(colnames(expr)))
 
   # Same matching as the package: upper-case symbols, one row per symbol,
   # and a gene with no value at all is not measured. Counting it would make a
@@ -239,7 +288,8 @@ for (k in seq_len(nrow(work))) {
     length(gene_sets), nrow(scores), ncol(scores), sum(is.na(scores)),
     version, as.character(packageVersion("GSVA")),
     "gsva", "Gaussian", na_use, min_size, max_size,
-    format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"), round(elapsed, 3)))
+    format(Sys.time(), "%Y-%m-%dT%H:%M:%S%z"), round(elapsed, 3),
+    expression_rows, sample_fp, gmt_keys[[collection]]))
   cat(sprintf("[%s] %s %5d pathways x %4d samples  NA %6d  %7.1f s\n",
               format(Sys.time(), "%H:%M:%S"), label, nrow(scores), ncol(scores),
               sum(is.na(scores)), elapsed))

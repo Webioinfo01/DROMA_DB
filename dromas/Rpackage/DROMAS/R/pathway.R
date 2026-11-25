@@ -249,14 +249,27 @@ dromas_pathway_db <- function() {
 
 #' A stored score table, when the build script made one
 #'
-#' The table is used only when it was built by the GSVA version in use and
-#' with the same missing-value rule; anything else falls back to computing.
-#' While the build runs, a collection that is not there yet simply computes.
-#'
+#' The table is used only when it was built by the GSVA version in use, with
+#' the same missing-value rule, and from the expression table the caller is
+#' about to use. The last check is provenance, not a formality: the score
+#' database is resolved from a path, not from the connection, so pointing it
+#' at another `droma.sqlite` with a table of the same name would otherwise
+#' return scores for samples the analysis does not have. The build records
+#' the expression row count, a hash of the sample names and the GMT file
+#' fingerprint; a table built before those columns existed is accepted as-is
+#' (the `n_samples` check still applies). Anything that does not match falls
+#' back to computing.
+#' @param analysis_con The read-only connection of the analysis, which owns
+#'   the expression table the scores must describe.
+#' @param expression_table The mRNA table the caller will read.
+#' @param gmt_key Fingerprint of the collection file, as
+#'   [.dromas_geneset_cache_key()] returns it.
 #' @return `list(scores, meta)`, or `NULL`.
 #' @noRd
 .dromas_pathway_precomputed <- function(project, collection, method,
-                                        min_size, max_size, source) {
+                                        min_size, max_size, source,
+                                        analysis_con, expression_table,
+                                        gmt_key) {
   if (identical(source, "compute") || !identical(method, "gsva")) return(NULL)
   path <- dromas_pathway_db()
   if (is.null(path)) return(NULL)
@@ -279,6 +292,37 @@ dromas_pathway_db <- function() {
   installed <- tryCatch(as.character(utils::packageVersion("GSVA")),
                         error = function(e) NA_character_)
   if (!is.na(installed) && !identical(meta$gsva_version[[1]], installed)) {
+    return(NULL)
+  }
+  if (!identical(meta$expression_table[[1]], expression_table) ||
+      !.dromas_table_exists(analysis_con, expression_table)) {
+    return(NULL)
+  }
+  current_samples <- .dromas_sample_columns(analysis_con, expression_table)
+  if (!identical(as.integer(meta$n_samples[[1]]), length(current_samples))) {
+    return(NULL)
+  }
+  if ("expression_rows" %in% names(meta) &&
+      is.finite(meta$expression_rows[[1]]) && meta$expression_rows[[1]] > 0) {
+    rows <- DBI::dbGetQuery(
+      analysis_con,
+      sprintf("SELECT COUNT(*) AS n FROM %s",
+              as.character(DBI::dbQuoteIdentifier(analysis_con,
+                                                  expression_table)))
+    )$n[[1]]
+    if (!identical(as.integer(rows), as.integer(meta$expression_rows[[1]]))) {
+      return(NULL)
+    }
+  }
+  if ("sample_fingerprint" %in% names(meta) &&
+      nzchar(meta$sample_fingerprint[[1]]) &&
+      !identical(meta$sample_fingerprint[[1]],
+                 rlang::hash(sort(current_samples)))) {
+    return(NULL)
+  }
+  if ("gmt_fingerprint" %in% names(meta) &&
+      nzchar(meta$gmt_fingerprint[[1]]) &&
+      !identical(meta$gmt_fingerprint[[1]], gmt_key)) {
     return(NULL)
   }
   table <- dromas_pathway_table(project, collection)
@@ -353,8 +397,11 @@ dromas_gsva_scores <- function(con, project, collection,
     hit <- .dromas_pathway_cache_get(key)
     if (!is.null(hit)) return(hit)
   }
-  stored <- .dromas_pathway_precomputed(project, collection, method,
-                                        min_size, max_size, source)
+  stored <- .dromas_pathway_precomputed(
+    project, collection, method, min_size, max_size, source,
+    analysis_con = con, expression_table = mrna,
+    gmt_key = .dromas_geneset_cache_key(resolved$file)
+  )
   if (!is.null(stored)) {
     .dromas_pathway_cache_put(key, stored)
     return(stored)

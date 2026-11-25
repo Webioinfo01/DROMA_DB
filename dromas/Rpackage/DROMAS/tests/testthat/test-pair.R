@@ -95,6 +95,43 @@ test_that("dromas_meta_concon() reproduces meta::metagen (REML, HK)", {
   }
 })
 
+test_that("REML keeps the boundary when it has the higher likelihood", {
+  skip_if_not_installed("meta")
+  # One small study and two large ones: the REML score dips below zero just
+  # above the boundary and rises again, so the old solver returned the larger
+  # root (tau2 = 0.77) although tau2 = 0 has the greater restricted
+  # likelihood. The pooled p-value moved from 0.00284 to 0.76.
+  stats <- data.frame(
+    study = c("a", "b", "c"),
+    effect = c(-0.9486833, 0.6638789, 0.6615337),
+    p = c(0.0513167, 1e-12, 1e-12),
+    n = c(4L, 769L, 1128L),
+    stringsAsFactors = FALSE
+  )
+  got <- dromas_meta_concon(stats)
+  ref <- suppressWarnings(meta::metagen(
+    TE = atanh(stats$effect), seTE = 1 / sqrt(stats$n - 3),
+    studlab = stats$study, sm = "Z", method.tau = "REML",
+    method.random.ci = "HK", prediction = TRUE
+  ))
+  expect_equal(got$tau2, 0, tolerance = 1e-8)
+  expect_equal(got$p_value, ref$pval.random, tolerance = 1e-6)
+  expect_equal(got$effect_size, tanh(ref$TE.random), tolerance = 1e-6)
+
+  # the returned estimate never has a lower restricted likelihood than the
+  # no-heterogeneity boundary
+  set.seed(7)
+  for (i in seq_len(50)) {
+    k <- sample(2:8, 1)
+    n <- sample(4:1200, k, TRUE)
+    z <- matrix(stats::rnorm(k, 0, 0.7), nrow = 1)
+    vi <- matrix(1 / (n - 3), nrow = 1)
+    tau2 <- DROMAS:::.dromas_reml_tau2(z, vi)
+    expect_gte(DROMAS:::.dromas_reml_ll(tau2, z, vi),
+               DROMAS:::.dromas_reml_ll(0, z, vi) - 1e-8)
+  }
+})
+
 test_that("dromas_meta_concon_many() matches one dromas_meta_concon() per feature", {
   stats <- data.frame(
     feature_id = c(rep("A", 4), rep("B", 2), "C", rep("D", 3)),

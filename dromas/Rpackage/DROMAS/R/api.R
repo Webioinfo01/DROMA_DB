@@ -1263,10 +1263,12 @@ dromas_api_pair <- function(con, params) {
 #'   (string vectors, or `"auto"` for every matching dataset), `drug`,
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
 #'   `censor_filter`, `tumor_type`, `format` (`"png"`, `"svg"` or `"pdf"`).
-#' @return A list with `data` (one row per combination), `meta`, `skipped`,
-#'   `pairs` (per-combination scatter points), `plots` (base64 images) and
-#'   `plot_data` (the table behind the forest figure; the grid's CSV is
-#'   rebuilt from `pairs`).
+#' @return A list with `data` (one row per pooled combination), `meta`,
+#'   `skipped`, `overlap` (pairs of combinations that shared response
+#'   samples; only independent studies enter `data` and `meta`), `pairs`
+#'   (per-combination scatter points, including the overlapping ones),
+#'   `plots` (base64 images) and `plot_data` (the table behind the forest
+#'   figure; the grid's CSV is rebuilt from `pairs`).
 #' @export
 dromas_api_cross <- function(con, params) {
   drug <- .dromas_param_chr(params, "drug")
@@ -1489,6 +1491,8 @@ dromas_api_batch <- function(con, params) {
     p_threshold <- kept$p_threshold
     effect_threshold <- kept$effect_threshold
     surface <- kept$surface
+    rendered <- kept$rendered
+    if (is.null(rendered)) rendered <- new.env(parent = emptyenv())
   } else {
     label_top <- .dromas_param_int(params, "label_top", 5L)
     labels <- .dromas_param_chr_vec(params, "labels")
@@ -1501,13 +1505,25 @@ dromas_api_batch <- function(con, params) {
                                  paste0(res$drug, " across features")
                                },
                                surface = surface)
+    # The page asks for the same figure for the CSV table and for every
+    # export; keep the bytes the first render produced per format, so the
+    # CSV request does not pay for a PNG it throws away.
+    rendered <- new.env(parent = emptyenv())
     .dromas_batch_keep_put(con, params, list(res = res, volcano = volcano,
                                               direction = direction,
                                               p_threshold = p_threshold,
                                               effect_threshold = effect_threshold,
-                                              surface = surface))
+                                              surface = surface,
+                                              rendered = rendered))
   }
   plot_data <- dromas_plot_data(volcano)
+  if (is.null(rendered[[format]])) {
+    .dromas_batch_keep_state$renders <- .dromas_batch_keep_state$renders + 1L
+    rendered[[format]] <- dromas_to_base64(
+      volcano, format = format, width = 7, height = 5,
+      bg = .dromas_surface(surface)$background
+    )
+  }
 
   significant <- res$significant
   n_significant_positive <- if (is.null(significant) || !nrow(significant)) {
@@ -1541,9 +1557,7 @@ dromas_api_batch <- function(con, params) {
     labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = utils::head(res$data, top_n),
-    plots = list(volcano = dromas_to_base64(
-      volcano, format = format, width = 7, height = 5,
-      bg = .dromas_surface(surface)$background)),
+    plots = list(volcano = rendered[[format]]),
     plot_data = if (include_data) {
       list(volcano = plot_data)
     } else {
@@ -1560,8 +1574,10 @@ dromas_api_batch <- function(con, params) {
 #'   with the response.
 #' @return A list with `data` (one pooled row per screened feature, capped at
 #'   `top_n`), `studies` (the per-dataset statistics those rows were pooled
-#'   from, capped the same way), `summary`, `skipped`, a volcano image of all
-#'   retained hits and `plot_data` (the table behind it).
+#'   from, capped the same way), `summary`, `skipped`, `overlap` (dataset
+#'   pairs that shared response samples; only one study per shared sample set
+#'   is pooled, and `studies$used` marks the rows that entered the pool), a
+#'   volcano image of all retained hits and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch_advanced <- function(con, params) {
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
@@ -1643,6 +1659,7 @@ dromas_api_batch_advanced <- function(con, params) {
     labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     summary = res$summary,
     skipped = res$skipped,
+    overlap = res$overlap,
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = shown,
     studies = studies,

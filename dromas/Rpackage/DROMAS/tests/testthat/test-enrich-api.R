@@ -144,7 +144,9 @@ test_that("POST /api/enrich enriches a pooled advanced screen", {
       omic_projects = c("CCLE", "GDSC"),
       drug = "Paclitaxel", metric = "auc", feature_type = "mRNA",
       p_threshold = 0.05, effect_threshold = 0.2, min_samples = 3,
-      max_features = 200
+      # one study per shared response set leaves fewer hits than four
+      # double-counted studies did; 1,000 features still fill the universe
+      max_features = 1000
     )
   ))
   expect_equal(res$status, "ok")

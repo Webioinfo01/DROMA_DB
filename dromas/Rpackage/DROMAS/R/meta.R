@@ -37,41 +37,89 @@
            rowSums(w^2 * (Z - mu)^2, na.rm = TRUE))
 }
 
+#' REML log-likelihood of the between-study variance, up to a constant
+#'
+#' The constant does not depend on `tau2`, so comparing two values of this
+#' function is comparing the restricted likelihoods. `Z` and `Vi` are
+#' fits x studies with NA where a study is absent; `tau2` is one value per
+#' fit (recycled row-wise).
+#' @noRd
+.dromas_reml_ll <- function(tau2, Z, Vi) {
+  v <- Vi + tau2
+  w <- 1 / v
+  sw <- rowSums(w, na.rm = TRUE)
+  mu <- rowSums(w * Z, na.rm = TRUE) / sw
+  -.5 * (rowSums(log(v), na.rm = TRUE) + log(sw) +
+           rowSums(w * (Z - mu)^2, na.rm = TRUE))
+}
+
 #' Between-study variance by REML, for many fits at once
 #'
-#' The estimate is the largest root of the REML score, or 0 when the score
-#' never exceeds 0. The score is not monotone when the sampling variances are
-#' unbalanced (it can dip below 0 just above the boundary and rise again), so
-#' the bracket is searched on a geometric grid instead of read off the sign
-#' at 0. The root is located by bisection to a relative width of 1e-12, which
-#' is tighter than the 1e-5 step of metafor's Fisher scoring; the pair page
-#' and the batch screen share this solver so they agree to the last digit.
+#' The estimate is the maximiser of the restricted likelihood over
+#' `tau2 >= 0`, not merely the largest root of the score. The score is not
+#' monotone when the sampling variances are unbalanced (it can dip below 0
+#' just above the boundary and rise again), so every positive-to-negative
+#' crossing on a geometric grid is a candidate root; the boundary `tau2 = 0`
+#' is a candidate too, and the restricted likelihood decides between them.
+#' Without the boundary comparison the solver could return a local maximum
+#' whose likelihood is lower than the no-heterogeneity estimate, which moves
+#' a pooled p-value across the significance line. Roots are located by
+#' bisection to a relative width of 1e-12; the pair page and the batch screen
+#' share this solver so they agree to the last digit.
 #' @param Z Fits x studies Fisher z values, NA where absent.
 #' @param Vi Fits x studies sampling variances, NA where absent.
 #' @return Numeric vector of tau2 estimates (one per fit).
 #' @noRd
 .dromas_reml_tau2 <- function(Z, Vi, iter = 50L) {
   n <- nrow(Z)
+  if (n == 0L) return(numeric(0))
   grid <- 10^seq(-6, 4, by = 0.5)
-  last_pos <- integer(n)
-  for (g in grid) {
-    pos <- .dromas_reml_score(g, Z, Vi) > 0
-    last_pos[pos] <- which(grid == g)
+  scores <- vapply(grid, function(g) .dromas_reml_score(g, Z, Vi), numeric(n))
+  if (is.null(dim(scores))) scores <- matrix(scores, nrow = n)
+  score0 <- .dromas_reml_score(0, Z, Vi)
+  ll0 <- .dromas_reml_ll(0, Z, Vi)
+
+  candidates <- list()
+  add <- function(fit, lo, hi) {
+    if (length(fit)) {
+      candidates[[length(candidates) + 1L]] <<- list(fit = fit, lo = lo, hi = hi)
+    }
   }
+  # a maximum just above the boundary
+  add(which(score0 > 0 & scores[, 1L] <= 0), 0, grid[[1L]])
+  # every positive-to-negative crossing of the grid
+  for (j in seq_len(length(grid) - 1L)) {
+    add(which(scores[, j] > 0 & scores[, j + 1L] <= 0),
+        grid[[j]], grid[[j + 1L]])
+  }
+  # a score still positive at the top of the grid: keep the boundary as a
+  # candidate, so it is chosen only when its likelihood beats tau2 = 0
+  add(which(scores[, length(grid)] > 0),
+      grid[[length(grid)]], grid[[length(grid)]])
+
   tau2 <- numeric(n)
-  active <- which(last_pos > 0L)
-  if (!length(active)) return(tau2)
-  Za <- Z[active, , drop = FALSE]
-  Va <- Vi[active, , drop = FALSE]
-  lo <- grid[last_pos[active]]
-  hi <- grid[pmin(last_pos[active] + 1L, length(grid))]
+  if (!length(candidates)) return(tau2)
+
+  fit_idx <- unlist(lapply(candidates, `[[`, "fit"), use.names = FALSE)
+  lo <- unlist(lapply(candidates, function(c) rep(c$lo, length(c$fit))),
+                use.names = FALSE)
+  hi <- unlist(lapply(candidates, function(c) rep(c$hi, length(c$fit))),
+                use.names = FALSE)
+  Zc <- Z[fit_idx, , drop = FALSE]
+  Vc <- Vi[fit_idx, , drop = FALSE]
   for (i in seq_len(iter)) {
     mid <- (lo + hi) / 2
-    up <- .dromas_reml_score(mid, Za, Va) > 0
+    up <- .dromas_reml_score(mid, Zc, Vc) > 0
     lo[up] <- mid[up]
     hi[!up] <- mid[!up]
   }
-  tau2[active] <- (lo + hi) / 2
+  cand_tau <- (lo + hi) / 2
+  cand_ll <- .dromas_reml_ll(cand_tau, Zc, Vc)
+  by_fit <- split(seq_along(cand_tau), fit_idx)
+  best <- vapply(by_fit, function(ix) ix[[which.max(cand_ll[ix])]], integer(1))
+  fits <- as.integer(names(by_fit))
+  take <- cand_ll[best] > ll0[fits]
+  tau2[fits[take]] <- cand_tau[best[take]]
   tau2
 }
 

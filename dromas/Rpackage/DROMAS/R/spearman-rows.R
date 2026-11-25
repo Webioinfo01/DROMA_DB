@@ -94,7 +94,12 @@
   # Accumulate along the sorted blocks: transpose to blocks x rows so the
   # cumsum() runs down each row's column (one compiled call per block, and
   # there are far fewer blocks than rows), then transpose back.
-  upto <- t(apply(t(present_in_block), 2, cumsum))
+  # t(present_in_block) is blocks x rows; cumsum() runs down the blocks for
+  # each row. With one block apply() drops the matrix, so put the shape back
+  # before transposing (a constant anchor has exactly one block).
+  upto <- apply(t(present_in_block), 2, cumsum)
+  if (is.null(dim(upto))) upto <- matrix(upto, nrow = 1L)
+  upto <- t(upto)
   # present samples strictly before each block = total up to it minus its own
   before <- upto - present_in_block
   # average rank of a block = (first rank + last rank) / 2

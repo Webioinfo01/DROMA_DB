@@ -82,6 +82,37 @@ test_that("the keep holds the last few screens", {
   expect_identical(DROMAS:::.dromas_batch_keep_stats()$miss, before + 1L)
 })
 
+test_that("ids containing the key separator stay distinct", {
+  DROMAS:::.dromas_batch_keep_clear()
+  comma <- "1,3-Bis(2-chloroethyl)-1-nitrosourea"
+  params <- variant(
+    screen(), direction = "drugs", drug_project = "GDSC2",
+    omic_project = "GDSC", feature = "TP53", features = list(comma)
+  )
+  first <- dromas_api_batch(con, params)
+  expect_identical(first$n_features, 1L)
+  # assign the list directly: utils::modifyList() merges unnamed lists
+  # element by element, so it would not replace `features` here
+  split <- params
+  split$features <- as.list(strsplit(comma, ",", fixed = TRUE)[[1]])
+  # "1" and "3-Bis..." are not drugs; before the key was hashed as a
+  # structure, this request reused the first answer instead
+  expect_error(dromas_api_batch(con, split),
+               "None of the requested drugs")
+})
+
+test_that("the CSV request reuses the figure's bytes", {
+  DROMAS:::.dromas_batch_keep_clear()
+  params <- screen()
+  invisible(dromas_api_batch(con, params))
+  invisible(dromas_api_batch(con, variant(params, plot_data = TRUE)))
+  expect_identical(DROMAS:::.dromas_batch_keep_stats()$renders, 1L)
+  invisible(dromas_api_batch(con, variant(params, format = "svg")))
+  expect_identical(DROMAS:::.dromas_batch_keep_stats()$renders, 2L)
+  invisible(dromas_api_batch(con, variant(params, format = "svg")))
+  expect_identical(DROMAS:::.dromas_batch_keep_stats()$renders, 2L)
+})
+
 test_that("the keep is per database", {
   DROMAS:::.dromas_batch_keep_clear()
   params <- screen()

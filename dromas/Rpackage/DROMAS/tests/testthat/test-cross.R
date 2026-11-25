@@ -10,16 +10,19 @@ test_that("analyzeDrugOmicCross() pairs every drug x omic combination", {
     feature = "CACNA1H", drug = "Paclitaxel", metric = "auc"
   )
   expect_identical(res$n_combinations, 4L)
-  expect_identical(nrow(res$data), 4L)
+  # the two omics datasets paired with one response dataset share response
+  # samples; one study per response dataset enters data/meta
+  expect_identical(nrow(res$data), 2L)
   expect_identical(res$data$study[[1]], "CCLE \u00d7 CCLE")
   # the CCLE x CCLE cell reproduces the pair-analysis golden anchor
   expect_equal(res$data$effect[[1]], 0.1063, tolerance = 1e-3)
   expect_equal(res$data$p[[1]], 0.0216, tolerance = 1e-3)
   expect_identical(res$data$n[[1]], 467L)
   # cross-dataset pairing matches more samples than either alone
-  expect_gt(res$data$n[[2]], 500L)  # GDSC2 drug x CCLE omics via harmonized ids
-  expect_identical(res$meta$n_datasets, 4L)
+  expect_gt(res$data$n[[2]], 500L)  # the GDSC2 study kept for its anchor
+  expect_identical(res$meta$n_datasets, 2L)
   expect_identical(res$meta$method, "fisher_z_reml_hk")
+  expect_identical(nrow(res$overlap), 2L)
   expect_identical(nrow(res$skipped), 0L)
 })
 
@@ -94,13 +97,15 @@ test_that("analyzeDrugOmicCross() matches analyzeDrugOmicPair() in every combina
   )
   for (combo in combos) {
     key <- paste(combo, collapse = " \u00d7 ")
-    expect_true(key %in% cross$data$study, label = key)
+    expect_true(key %in% names(cross$pairs), label = key)
     pair <- analyzeDrugOmicPair(con, combo[[1]], "CACNA1H", "Paclitaxel",
                                 omic_project = combo[[2]])
-    row <- cross$data[cross$data$study == key, ]
-    expect_equal(row$effect, pair$data$effect[[1]], tolerance = 1e-12)
-    expect_equal(row$p, pair$data$p[[1]], tolerance = 1e-12)
-    expect_identical(row$n, pair$data$n)
+    # the per-combination values live in `pairs`; `data` keeps the studies
+    # that entered the pooled estimate (overlapping ones are not pooled)
+    part <- cross$pairs[[key]]
+    expect_equal(part$effect, pair$data$effect[[1]], tolerance = 1e-12)
+    expect_equal(part$p_value, pair$data$p[[1]], tolerance = 1e-12)
+    expect_equal(part$n_samples, pair$data$n[[1]])
   }
 })
 
@@ -167,7 +172,9 @@ test_that("dromas_api_cross() returns rows, skips and figures", {
     drug = "Paclitaxel", feature = "CACNA1H"
   ))
   expect_identical(res$status, "ok")
-  expect_identical(nrow(res$data), 4L)
+  # one pooled study per response dataset; the grid still has four panels
+  expect_identical(nrow(res$data), 2L)
+  expect_identical(nrow(res$overlap), 2L)
   expect_gt(nchar(res$plots$grid), 1000)
   expect_gt(nchar(res$plots$forest), 1000)
 })
