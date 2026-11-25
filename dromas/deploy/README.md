@@ -82,12 +82,24 @@ fails with a permission error:
       - ../data/custom-genesets:/data/custom-genesets
 ```
 
-`DROMAS_GSVA_CACHE_SIZE` (default 6) caps the in-process GSVA matrix cache;
 `DROMAS_GSVA_WORKERS` (default `min(8, cores, sets)`, `1` = serial) sets how
-many workers the one-off GSVA computation uses. Both are performance knobs
-only and hold no semantically meaningful state.
+many workers the one-off GSVA computation uses; `DROMAS_GSVA_CACHE_SIZE`
+(default 6) caps how many computed score matrices are kept. Both are
+performance knobs only and hold no semantically meaningful state.
 MSigDB is CC BY 4.0 — keep the attribution in any redistribution. The
 `KEGG_LEGACY` / `KEGG_MEDICUS` subsets carry extra conditions.
+
+Pathway scores come from `pathway.sqlite` next to the database (or
+`DROMAS_PATHWAY_DB`), built by `Input/scripts/make_pathway_sqlite.R`. They are
+read like any other matrix, not loaded as a block: a pair analysis reads only
+the pathway rows it names (about 50 ms against 5 s for the largest whole
+table), and a screen keeps its score table in the matrix cache under the same
+byte limit as an mRNA table. Starting up, the API checks every precomputed
+table the way a read does -- GSVA version, expression table, sample and GMT
+fingerprints -- and logs `pathway scores: N of M precomputed tables usable`,
+listing the rest with the reason; a table whose inputs changed is computed on
+request instead (seconds to minutes), so this is the line to look at when a
+pathway request turns slow.
 
 ## Without Docker
 
