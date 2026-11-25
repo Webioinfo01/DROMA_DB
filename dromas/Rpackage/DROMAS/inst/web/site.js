@@ -856,7 +856,11 @@ function enrichSource(payload) {
     kind: payload.mode === "advanced" ? "advanced" : "screen",
     direction: payload.direction,
     drug_project: payload.drug_project,
-    omics_project: payload.omics_project,
+    // The engine reads the omics dataset as "omics_project"; a screen payload
+    // calls it "omic_project" (one dataset) or "omic_projects" (many). Without
+    // it the engine falls back to the drug dataset and enriches a ranking the
+    // screen never produced.
+    omics_project: payload.omics_project ?? payload.omic_project,
     drug_projects: payload.drug_projects,
     omic_projects: payload.omic_projects,
     drug: payload.drug,
@@ -1073,9 +1077,11 @@ function enrichBlock(payload, data) {
               format: value => value === "positive" ? "Up" : "Down"
             });
           }
+          // The row belongs to the collection this result came from, not to
+          // whatever the select holds when the row is clicked.
           result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
             { header: "Pair", label: "Inspect →",
-              onClick: row => openPathwayInPair(select.value, row.set, payload) }));
+              onClick: row => openPathwayInPair(body.collection, row.set, payload) }));
         }
       } catch (error) {
         status.textContent = error.message;
@@ -1087,15 +1093,18 @@ function enrichBlock(payload, data) {
 
 // Fill the Pair form with a pathway score and jump there.
 async function openPathwayInPair(collection, set, payload) {
-  if (!pairsLoaded) return;
-  // A batch result can be the first thing the pair form ever receives: fill
-  // its selects, and mark the panel primed so the queued hash change does not
-  // sync it a second time.
+  // The pair inventory may not be in hand yet: a batch result can be the
+  // first thing the pair form ever receives.
+  if (!pairsLoaded) {
+    await ensurePairFields().catch(() => {});
+    if (!pairsLoaded) return;
+  }
   if (!pairPanelPrimed) {
     pairPanelPrimed = true;
     syncPairFields();
   }
   modelSelect.value = "all";
+  syncPairFields();
   projectSelect.value = payload.drug_project;
   syncPairFields();
   metricSelect.value = payload.metric;
@@ -1107,13 +1116,20 @@ async function openPathwayInPair(collection, set, payload) {
   // default collection and lose the clicked pathway's set.
   await syncCollectionVisibility("pair", true);
   el("pair-collection").value = collection;
-  omicSelect.value = payload.omics_project;
+  // The screen names its omics dataset "omic_project"; the pair payload calls
+  // it "omics_project". Either way the select is filled by now, so the
+  // assignment lands.
+  omicSelect.value = payload.omics_project ?? payload.omic_project;
   pairDrug.value = payload.drug;
   pairFeature.value = set;
   checkPairSelection();
   location.hash = "pair";
   renderNavigation(true);
-  setStatus("pair-status", `Pathway scores for ${set} — press Run analysis.`, false);
+  const omic = payload.omics_project ?? payload.omic_project;
+  const landed = omic && omicSelect.value !== omic
+    ? ` ${omicLabel(omic)} is not an option for this metric and feature type; the form kept ${omicSelect.value ? projectLabel(omicSelect.value) : "its default"}.`
+    : "";
+  setStatus("pair-status", `Pathway scores for ${set} — press Run analysis.${landed}`, false);
 }
 
 async function loadClinicalOptions() {
