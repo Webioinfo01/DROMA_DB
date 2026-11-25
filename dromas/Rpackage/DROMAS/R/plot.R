@@ -1096,6 +1096,11 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
          call. = FALSE)
   }
 
+  # Built once: the theme is the same object for every panel, and building it
+  # (theme_bw() + theme()) costs more than the rest of a panel. With one
+  # theme and patchwork adding the labels to all panels, nothing about the
+  # picture depends on which panel the theme was first attached to.
+  theme <- .dromas_theme(compact = TRUE)
   parts <- lapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
     sub <- sprintf("rho = %.3f, p = %.3g, n = %d", p$effect,
@@ -1107,7 +1112,7 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
       ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
                            colour = "#B23A48", linewidth = 0.7) +
       ggplot2::labs(subtitle = sub) +
-      .dromas_theme(compact = TRUE)
+      theme
   })
   names(parts) <- names(pairs)
 
