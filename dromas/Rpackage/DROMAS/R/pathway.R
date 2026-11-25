@@ -249,16 +249,20 @@ dromas_pathway_db <- function() {
 
 #' A stored score table, when the build script made one
 #'
-#' The table is used only when it was built by the GSVA version in use, with
-#' the same missing-value rule, and from the expression table the caller is
-#' about to use. The last check is provenance, not a formality: the score
-#' database is resolved from a path, not from the connection, so pointing it
-#' at another `droma.sqlite` with a table of the same name would otherwise
-#' return scores for samples the analysis does not have. The build records
-#' the expression row count, a hash of the sample names and the GMT file
-#' fingerprint; a table built before those columns existed is accepted as-is
-#' (the `n_samples` check still applies). Anything that does not match falls
-#' back to computing.
+#' The table is used when it was built for the expression table the caller is
+#' about to read, with the same sample count and the same missing-value rule.
+#' The first check is provenance, not a formality: the score database is
+#' resolved from a path, not from the connection, so pointing it at another
+#' `droma.sqlite` with a table of the same name would otherwise return scores
+#' for samples the analysis does not have. The GSVA version that built the
+#' table is recorded in `pathway_meta` but is not enforced: the scores are
+#' frozen data, like every other feature table, and refusing them over a
+#' version difference would send a small server into a minutes-long recompute
+#' of a table that is already there. The build records the expression row
+#' count, a hash of the sample names and the GMT file fingerprint; a table
+#' built before those columns existed is accepted as-is (the `n_samples`
+#' check still applies). Anything that does not match falls back to
+#' computing.
 #' @param analysis_con The read-only connection of the analysis, which owns
 #'   the expression table the scores must describe.
 #' @param expression_table The mRNA table the caller will read.
@@ -291,13 +295,9 @@ dromas_pathway_db <- function() {
       !identical(meta$na_use[[1]], .dromas_gsva_na_use)) {
     return(NULL)
   }
-  # packageVersion() reads the installed DESCRIPTION without loading the
-  # namespace; loading GSVA costs seconds, which would defeat a table read.
-  installed <- tryCatch(as.character(utils::packageVersion("GSVA")),
-                        error = function(e) NA_character_)
-  if (!is.na(installed) && !identical(meta$gsva_version[[1]], installed)) {
-    return(NULL)
-  }
+  # The GSVA version that built the table is provenance, not a gate: the
+  # scores are frozen data, and a version difference must not turn a small
+  # server's pathway request into a minutes-long recompute.
   if (!identical(meta$expression_table[[1]], expression_table) ||
       !.dromas_table_exists(analysis_con, expression_table)) {
     return(NULL)

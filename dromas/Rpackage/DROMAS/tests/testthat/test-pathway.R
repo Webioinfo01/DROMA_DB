@@ -286,6 +286,57 @@ test_that("a precomputed table is refused when the expression table changed", {
   )
 })
 
+test_that("a stored table is used whatever GSVA version built it", {
+  skip_if_not_installed("withr")
+  root <- withr::local_tempdir()
+  builtin <- file.path(root, "msigdb")
+  custom <- file.path(root, "custom")
+  dir.create(builtin); dir.create(custom)
+  writeLines(
+    paste(c("SET_A", "fixture", paste0("G", 1:10)), collapse = "\t"),
+    file.path(builtin, "fixture.gmt")
+  )
+  pathway_db <- file.path(root, "pathway.sqlite")
+  withr::local_envvar(c(
+    DROMAS_MSIGDB_DIR = builtin,
+    DROMAS_GENESETS_DIR = custom,
+    DROMAS_PATHWAY_DB = pathway_db
+  ))
+
+  analysis_path <- file.path(root, "analysis.sqlite")
+  analysis <- DBI::dbConnect(RSQLite::SQLite(), analysis_path)
+  expr <- data.frame(feature_id = paste0("G", 1:10),
+                     matrix(stats::rnorm(50), nrow = 10))
+  names(expr)[-1] <- paste0("s", 1:5)
+  DBI::dbWriteTable(analysis, "UMPDO2_mRNA", expr)
+  DBI::dbDisconnect(analysis)
+
+  # built by an GSVA the machine does not have: the version is provenance,
+  # and the scores are used as they are
+  p <- DBI::dbConnect(RSQLite::SQLite(), pathway_db)
+  DBI::dbWriteTable(p, "pathway_meta", data.frame(
+    project = "UMPDO2", collection = "fixture",
+    expression_table = "UMPDO2_mRNA", n_sets_total = 1L, n_sets_kept = 1L,
+    n_samples = 5L, n_na_scores = 0L, msigdb_version = "1.0",
+    gsva_version = "9.9.9",
+    method = "gsva", kcdf = "Gaussian", na_use = "na.rm",
+    min_size = 5L, max_size = 500L, built_at = "test", elapsed_sec = 0,
+    stringsAsFactors = FALSE
+  ))
+  DBI::dbWriteTable(p, "UMPDO2__pathway__fixture",
+                    data.frame(feature_id = "SET_A",
+                               s1 = 1, s2 = 2, s3 = 3, s4 = 4, s5 = 5))
+  DBI::dbDisconnect(p)
+
+  con <- dromas_connect(analysis_path)
+  on.exit(dromas_disconnect(con), add = TRUE)
+  out <- dromas_gsva_scores(con, "UMPDO2", "fixture", source = "precomputed")
+  expect_identical(out$meta$source, "precomputed")
+  expect_identical(dim(out$scores), c(1L, 5L))
+  expect_identical(as.numeric(out$scores), as.numeric(1:5))
+  expect_identical(colnames(out$scores), paste0("s", 1:5))
+})
+
 test_that("pathway feature matching sees every set past the 5,000-name page", {
   skip_if_no_db()
   skip_if_no_genesets()

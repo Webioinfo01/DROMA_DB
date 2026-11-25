@@ -95,11 +95,13 @@ read like any other matrix, not loaded as a block: a pair analysis reads only
 the pathway rows it names (about 50 ms against 5 s for the largest whole
 table), and a screen keeps its score table in the matrix cache under the same
 byte limit as an mRNA table. Starting up, the API checks every precomputed
-table the way a read does -- GSVA version, expression table, sample and GMT
-fingerprints -- and logs `pathway scores: N of M precomputed tables usable`,
-listing the rest with the reason; a table whose inputs changed is computed on
-request instead (seconds to minutes), so this is the line to look at when a
-pathway request turns slow.
+table the way a read does -- expression table, sample count and the
+missing-value rule -- and logs `pathway scores: N of M precomputed tables
+usable`, listing the rest with the reason; a table whose inputs changed is
+computed on request instead (seconds to minutes), so this is the line to
+look at when a pathway request turns slow. The scores are frozen data, like
+every other feature table: the GSVA version that built them is recorded for
+provenance, not enforced.
 
 ## Without Docker
 
