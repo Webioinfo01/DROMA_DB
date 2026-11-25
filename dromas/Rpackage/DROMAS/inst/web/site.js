@@ -2664,20 +2664,31 @@ function minSamples(input) {
   return Number.isFinite(value) && value >= 3 ? Math.floor(value) : 3;
 }
 
+// The card's worked example, before any roll: the CCLE pair the figure was
+// drawn from. The link opens it in Pair analysis, so the example is usable
+// without rolling a new one first.
+const HERO_EXAMPLE = {
+  drug_project: "CCLE", metric: "auc", omic_project: "CCLE",
+  feature_type: "mRNA", drug: "Paclitaxel", feature: "CACNA1H"
+};
+
 // Prefill the Single dataset form with the drawn combination and run the
 // check, so the user lands on a ready-to-run form, not an empty one. The
 // selects cascade (project → metric → type → omics), so each is set after
 // the sync that fills its options.
 async function openSurpriseInPair() {
-  if (!surprisePair) return;
+  const pair = surprisePair || HERO_EXAMPLE;
+  const drug = surprisePair ? surpriseDrug : HERO_EXAMPLE.drug;
+  const feature = surprisePair ? surpriseFeature : HERO_EXAMPLE.feature;
   // A roll from the landing page arrives before the pair form has ever been
   // shown: its selects have no options yet, and assigning a value to a select
   // without a matching option is silently dropped. Fill the lists first.
+  if (!pairsLoaded) await ensurePairFields().catch(() => {});
   if (!pairPanelPrimed) {
     pairPanelPrimed = true;
     syncPairFields();
   }
-  const { drug_project, omic_project, metric, feature_type } = surprisePair;
+  const { drug_project, omic_project, metric, feature_type } = pair;
   modelSelect.value = "all";
   projectSelect.value = drug_project;
   omicSelect.value = "";
@@ -2712,6 +2723,8 @@ el("hero-surprise").addEventListener("click", rollSurprise);
 el("hero-surprise").addEventListener("pointerenter", () => warmSurprise(true));
 el("hero-surprise").addEventListener("focus", () => warmSurprise(true));
 el("hero-open").addEventListener("click", openSurpriseInPair);
+// The card's own example is openable from the start; a roll replaces it.
+el("hero-open").hidden = false;
 
 // Single dataset screen ---------------------------------------------------
 const batchDrug = el("batch-drug");
