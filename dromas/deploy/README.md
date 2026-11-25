@@ -37,6 +37,17 @@ The compose file enforces both limits. If the host is smaller than ~1 GB,
 raise `api.mem_limit` rather than lowering it: the full transcriptome screen
 needs the matrix in memory.
 
+## Pathway scores
+
+`Input/pathway.sqlite` holds the precomputed GSVA scores (one table per
+dataset and gene-set collection). It sits next to `droma.sqlite`, so the
+existing `/data` mount already serves it as `/data/pathway.sqlite`; no extra
+volume is needed. `dromas_gsva_scores()` looks for it there, then falls back
+to `DROMAS_PATHWAY_DB`. The image does not install GSVA: pathway features read
+the precomputed tables, and a collection that was never built is reported as
+such instead of being computed. Rebuild the file with
+`Rscript Input/scripts/make_pathway_sqlite.R` and restart the API.
+
 ## Database mounting
 
 `../../Input` is mounted read-only at `/data`. The service opens both

@@ -170,6 +170,115 @@ dromas_projects_with_pathway <- function(con) {
   }
 }
 
+#' Path to the precomputed pathway score database
+#'
+#' Scores are computed once into `Input/pathway.sqlite` by
+#' `Input/scripts/make_pathway_sqlite.R`. Resolution order:
+#' `DROMAS_PATHWAY_DB`, the directory of `DROMAS_DB`, then
+#' `Input/pathway.sqlite` found by walking up from the working directory.
+#' `NULL` when there is none, in which case every score is computed on demand.
+#'
+#' @return A file path, or `NULL`.
+#' @export
+dromas_pathway_db <- function() {
+  env <- Sys.getenv("DROMAS_PATHWAY_DB", unset = "")
+  if (nzchar(env)) {
+    return(if (file.exists(env)) normalizePath(env) else NULL)
+  }
+  main <- Sys.getenv("DROMAS_DB", unset = "")
+  if (nzchar(main)) {
+    candidate <- file.path(dirname(normalizePath(main, mustWork = FALSE)),
+                          "pathway.sqlite")
+    if (file.exists(candidate)) return(normalizePath(candidate))
+  }
+  root <- getwd()
+  repeat {
+    candidate <- file.path(root, "Input", "pathway.sqlite")
+    if (file.exists(candidate)) return(normalizePath(candidate))
+    parent <- dirname(root)
+    if (identical(parent, root)) break
+    root <- parent
+  }
+  NULL
+}
+
+# One connection per path. Unlike dromas_connect() this does not open with
+# immutable=1: the build appends collections to the file, and an immutable
+# reader would miss the -wal content and could read a torn snapshot. The
+# connection is made read-only with PRAGMA query_only instead.
+.dromas_pathway_connections <- new.env(parent = emptyenv())
+
+.dromas_pathway_connection <- function(path) {
+  key <- normalizePath(path, mustWork = FALSE)
+  hit <- .dromas_pathway_connections[[key]]
+  if (!is.null(hit)) return(hit)
+  con <- DBI::dbConnect(RSQLite::SQLite(), key)
+  DBI::dbExecute(con, "PRAGMA query_only = ON")
+  .dromas_pathway_connections[[key]] <- con
+  con
+}
+
+#' A stored score table, when the build script made one
+#'
+#' The table is used only when it was built by the GSVA version in use and
+#' with the same missing-value rule; anything else falls back to computing.
+#' While the build runs, a collection that is not there yet simply computes.
+#'
+#' @return `list(scores, meta)`, or `NULL`.
+#' @noRd
+.dromas_pathway_precomputed <- function(project, collection, method,
+                                        min_size, max_size, source) {
+  if (identical(source, "compute") || !identical(method, "gsva")) return(NULL)
+  path <- dromas_pathway_db()
+  if (is.null(path)) return(NULL)
+  con <- tryCatch(.dromas_pathway_connection(path), error = function(e) NULL)
+  if (is.null(con)) return(NULL)
+  meta <- tryCatch(
+    DBI::dbGetQuery(con, paste("SELECT * FROM pathway_meta",
+                               "WHERE project = ? AND collection = ?"),
+                    params = list(project, collection)),
+    error = function(e) NULL
+  )
+  if (is.null(meta) || nrow(meta) != 1L) return(NULL)
+  if (!identical(as.integer(meta$min_size[[1]]), as.integer(min_size)) ||
+      !identical(as.integer(meta$max_size[[1]]), as.integer(max_size)) ||
+      !identical(meta$na_use[[1]], .dromas_gsva_na_use)) {
+    return(NULL)
+  }
+  # packageVersion() reads the installed DESCRIPTION without loading the
+  # namespace; loading GSVA costs seconds, which would defeat a table read.
+  installed <- tryCatch(as.character(utils::packageVersion("GSVA")),
+                        error = function(e) NA_character_)
+  if (!is.na(installed) && !identical(meta$gsva_version[[1]], installed)) {
+    return(NULL)
+  }
+  table <- dromas_pathway_table(project, collection)
+  if (!DBI::dbExistsTable(con, table)) return(NULL)
+  df <- DBI::dbGetQuery(con, sprintf("SELECT * FROM %s",
+                                    DBI::dbQuoteIdentifier(con, table)))
+  feature_id <- df[["feature_id"]]
+  df[["feature_id"]] <- NULL
+  scores <- as.matrix(df)
+  storage.mode(scores) <- "double"
+  rownames(scores) <- feature_id
+  list(
+    scores = scores,
+    meta = list(
+      project = project, collection = collection, source = "precomputed",
+      expression_table = meta$expression_table[[1]],
+      expression_scale = "log2tpm",
+      method = meta$method[[1]],
+      min_size = as.integer(meta$min_size[[1]]),
+      max_size = as.integer(meta$max_size[[1]]),
+      na_use = meta$na_use[[1]],
+      n_sets_used = nrow(scores),
+      n_sets_dropped = as.integer(meta$n_sets_total[[1]]) - nrow(scores),
+      workers = NA_integer_, elapsed_sec = NA_real_,
+      built_at = meta$built_at[[1]], pathway_db = path
+    )
+  )
+}
+
 #' GSVA pathway scores for one project
 #'
 #' Computes GSVA scores from the project's mRNA matrix against a gene-set
@@ -184,6 +293,10 @@ dromas_projects_with_pathway <- function(con) {
 #'   `"zscore"`.
 #' @param min_size,max_size Set-size window after matching to the matrix.
 #' @param use_cache Reuse a cached matrix when available.
+#' @param source `"auto"` reads the precomputed table in
+#'   [dromas_pathway_db()] when one exists and computes otherwise;
+#'   `"precomputed"` requires the table; `"compute"` always computes and
+#'   neither reads nor fills the cache.
 #' @return list with `scores` (sets x samples matrix) and `meta`.
 #' @export
 #' @details A missing expression value drops that gene from the pathway in
@@ -195,20 +308,35 @@ dromas_projects_with_pathway <- function(con) {
 dromas_gsva_scores <- function(con, project, collection,
                                method = c("gsva", "ssgsea", "plage", "zscore"),
                                min_size = 5L, max_size = 500L,
-                               use_cache = TRUE) {
+                               use_cache = TRUE,
+                               source = c("auto", "precomputed", "compute")) {
   method <- match.arg(method)
-  if (!requireNamespace("GSVA", quietly = TRUE)) {
-    stop("Pathway scores need the GSVA package: ",
-         "BiocManager::install(\"GSVA\")", call. = FALSE)
-  }
+  source <- match.arg(source)
   resolved <- .dromas_geneset_resolve(collection)
   mrna <- .dromas_pathway_mrna_table(con, project)
   key <- paste(.dromas_connection_key(con), project, collection,
                .dromas_geneset_cache_key(resolved$file), method, min_size,
                max_size, .dromas_gsva_na_use, sep = "::")
+  # "compute" is the escape hatch for tests and for a caller that wants a
+  # fresh number: it neither reads nor fills the cache.
+  use_cache <- isTRUE(use_cache) && !identical(source, "compute")
   if (use_cache) {
     hit <- .dromas_pathway_cache_get(key)
     if (!is.null(hit)) return(hit)
+  }
+  stored <- .dromas_pathway_precomputed(project, collection, method,
+                                        min_size, max_size, source)
+  if (!is.null(stored)) {
+    .dromas_pathway_cache_put(key, stored)
+    return(stored)
+  }
+  if (identical(source, "precomputed")) {
+    stop("No precomputed pathway scores for ", project, " x ", collection,
+         call. = FALSE)
+  }
+  if (!requireNamespace("GSVA", quietly = TRUE)) {
+    stop("Pathway scores need the GSVA package: ",
+         "BiocManager::install(\"GSVA\")", call. = FALSE)
   }
 
   expr <- dromas_load_matrix(con, mrna)
@@ -243,12 +371,15 @@ dromas_gsva_scores <- function(con, project, collection,
     elapsed <- proc.time()[["elapsed"]] - started
   }
   storage.mode(scores) <- "double"
+  # GSVA attaches a `geneSets` index-to-name list that nothing here reads;
+  # dropping it keeps the computed and the stored result the same object.
+  attr(scores, "geneSets") <- NULL
   # `.dromas_pathway_mrna_table()` only returns a measured-scale table, so the
   # expression here is always log2; a z-scored dataset is refused above.
   out <- list(
     scores = scores,
     meta = list(
-      project = project, collection = collection,
+      project = project, collection = collection, source = "computed",
       collection_source = resolved$source,
       expression_table = mrna, expression_scale = "log2tpm",
       method = method, min_size = min_size, max_size = max_size,

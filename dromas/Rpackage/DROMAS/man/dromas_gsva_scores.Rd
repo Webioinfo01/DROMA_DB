@@ -11,7 +11,8 @@ dromas_gsva_scores(
   method = c("gsva", "ssgsea", "plage", "zscore"),
   min_size = 5L,
   max_size = 500L,
-  use_cache = TRUE
+  use_cache = TRUE,
+  source = c("auto", "precomputed", "compute")
 )
 }
 \arguments{
@@ -27,6 +28,11 @@ dromas_gsva_scores(
 \item{min_size, max_size}{Set-size window after matching to the matrix.}
 
 \item{use_cache}{Reuse a cached matrix when available.}
+
+\item{source}{\code{"auto"} reads the precomputed table in
+\code{\link[=dromas_pathway_db]{dromas_pathway_db()}} when one exists and computes otherwise;
+\code{"precomputed"} requires the table; \code{"compute"} always computes and
+neither reads nor fills the cache.}
 }
 \value{
 list with \code{scores} (sets x samples matrix) and \code{meta}.

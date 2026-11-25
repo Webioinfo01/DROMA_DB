@@ -454,6 +454,12 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   `everything` 会让含缺失基因的通路**整行 NA**——cmp_sanger 和 cmp_pdo 的
   KEGG 因此各空 10 个通路。改 `na.rm` 后无 NA；没有缺失的数据集分数逐位不变。
   每张表的 NA 个数仍记在 `pathway_meta.n_na_scores`（应为 0）。
+- **读取**：`dromas_gsva_scores()` 与通过它读矩阵的分析层先查这张库，
+  命中直接返回（`meta$source = "precomputed"`），未命中才现算。路径解析：
+  `DROMAS_PATHWAY_DB` → `DROMAS_DB` 同目录 → 从工作目录向上找
+  `Input/pathway.sqlite`。只读打开且不用 `immutable=1`，所以构建期间可以
+  同时读。GSVA 版本或 `na_use` 与表里记录的不一致时不用该表，回落到现算；
+  用户上传的基因集没有预存表，同样现算。
 - **并行**：无缺失的数据集用 4 个 worker；有缺失的三个（cmp_broad、
   cmp_sanger、cmp_pdo）串行。实测 `cmp_pdo × GO MF` 串行 32 s，4 worker
   20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s（串行约 56 s）。

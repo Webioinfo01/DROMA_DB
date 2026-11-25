@@ -83,6 +83,27 @@ test_that("a dataset with missing genes still scores every pathway", {
   expect_gt(nrow(scores$scores), 40L)
 })
 
+test_that("a stored score table is served instead of recomputing", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("GSVA")
+  testthat::skip_if(is.null(dromas_pathway_db()), "no pathway.sqlite")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  collection <- "h.all.v2026.1.Hs"
+  pre <- tryCatch(dromas_gsva_scores(con, "UMPDO2", collection,
+                                     source = "precomputed"),
+                  error = function(e) NULL)
+  testthat::skip_if(is.null(pre), "no table for UMPDO2 x HALLMARK")
+  live <- dromas_gsva_scores(con, "UMPDO2", collection, source = "compute")
+  expect_equal(pre$meta$source, "precomputed")
+  expect_equal(pre$scores, live$scores)
+  expect_identical(dimnames(pre$scores), dimnames(live$scores))
+  # the default path sees the same numbers as the stored table
+  expect_equal(dromas_gsva_scores(con, "UMPDO2", collection)$scores,
+               live$scores)
+})
+
 test_that("dromas_load_matrix dispatches pathway tables", {
   skip_if_no_db()
   skip_if_no_genesets()
