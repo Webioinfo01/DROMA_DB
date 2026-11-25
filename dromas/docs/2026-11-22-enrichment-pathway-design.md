@@ -197,6 +197,11 @@ dromas_gsva_scores(con, project, collection,
 - **含缺失值时不并行**：`na.rm` 下按块 fork 会退化。实测 `cmp_pdo × GO MF`
   串行 32 s、4 worker 20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s
   （串行约 56 s）。构建脚本对含缺失的数据集强制串行。
+- **整行无值的基因不算已测**：它不计入集合大小，集合低于 `minSize` 就丢弃。
+  `na.rm` 只剔除单个样本里的缺失值；一个基因在所有样本都无值时，集合仍会
+  因为「匹配基因数够」而被保留，最终整行 NA。`GOMF_MRNA_CDS_BINDING`
+  5 个基因里 2 个（MIR31、MIR485）在 cmp_broad 整行无值，就是这种情形。
+  改为按有值的基因计数后该集合被丢弃，其余 1,821 行分数逐位不变。
 
 ### 6.2 接入现有分析
 

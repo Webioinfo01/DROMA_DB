@@ -204,10 +204,14 @@ for (k in seq_len(nrow(work))) {
   storage.mode(expr) <- "double"
   rownames(expr) <- rn
 
-  # Same matching as the package: upper-case symbols, one row per symbol.
+  # Same matching as the package: upper-case symbols, one row per symbol,
+  # and a gene with no value at all is not measured. Counting it would make a
+  # small set look large enough, and GSVA then scores the whole set NA:
+  # GOMF_MRNA_CDS_BINDING has five genes, two of them empty in cmp_broad.
   rownames(expr) <- toupper(rownames(expr))
   expr <- expr[!duplicated(rownames(expr)), , drop = FALSE]
-  matched <- lapply(gene_sets, function(g) intersect(g, rownames(expr)))
+  measured <- rownames(expr)[rowSums(is.finite(expr)) > 0L]
+  matched <- lapply(gene_sets, function(g) intersect(g, measured))
   sizes <- lengths(matched)
   keep <- sizes >= min_size & sizes <= max_size
   if (!any(keep)) stop(label, ": no gene set has ", min_size, "-", max_size,

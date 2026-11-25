@@ -138,6 +138,35 @@ dromas_projects_with_pathway <- function(con) {
   invisible(NULL)
 }
 
+#' Genes with at least one measured value
+#'
+#' @param expr Expression matrix, features in the rows.
+#' @return The row names that have a finite value somewhere.
+#' @noRd
+.dromas_measured_features <- function(expr) {
+  rownames(expr)[rowSums(is.finite(expr)) > 0L]
+}
+
+#' Match gene sets to the genes a dataset actually measures
+#'
+#' A gene that has no value in any sample is not measured by this dataset.
+#' Leaving it in the match makes a small set look large enough, and GSVA then
+#' scores the whole set NA in every sample: `GOMF_MRNA_CDS_BINDING` has five
+#' genes, two of them empty in cmp_broad, so `use = "na.rm"` left three and
+#' the pathway came back all-NA. Sets that fall below `min_size` measured
+#' genes are dropped by the caller instead.
+#'
+#' @param expr Expression matrix, features in the rows, symbols upper-cased.
+#' @param sets Named list of gene symbol vectors.
+#' @return `list(matched, measured)`: per-set measured symbols and the
+#'   measured symbols of the matrix.
+#' @noRd
+.dromas_pathway_matched_sets <- function(expr, sets) {
+  measured <- .dromas_measured_features(expr)
+  matched <- lapply(sets, function(g) intersect(toupper(g), measured))
+  list(matched = matched, measured = measured)
+}
+
 #' GSVA execution backend
 #'
 #' `GSVA::gsva()` is serial by default. Gene sets are scored independently, so
@@ -343,7 +372,8 @@ dromas_gsva_scores <- function(con, project, collection,
   sets <- .dromas_read_gmt_file(resolved$file)
   rownames(expr) <- toupper(rownames(expr))
   expr <- expr[!duplicated(rownames(expr)), , drop = FALSE]
-  matched <- lapply(sets, function(g) intersect(toupper(g), rownames(expr)))
+  matched <- .dromas_pathway_matched_sets(expr, sets)
+  matched <- matched$matched
   sizes <- lengths(matched)
   keep <- sizes >= min_size & sizes <= max_size
   if (!any(keep)) {

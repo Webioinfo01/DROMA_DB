@@ -83,6 +83,18 @@ test_that("a dataset with missing genes still scores every pathway", {
   expect_gt(nrow(scores$scores), 40L)
 })
 
+test_that("a gene with no value does not count toward a pathway's size", {
+  expr <- rbind(A = c(1, 2), B = c(2, 3), C = c(3, 1), D = c(1, 3),
+                E = c(2, 1), EMPTY = c(NA_real_, NA_real_))
+  sets <- list(kept = c("A", "B", "C", "D", "E", "EMPTY"),
+               small = c("A", "B", "C", "D", "EMPTY"))
+  out <- .dromas_pathway_matched_sets(expr, sets)
+  expect_equal(out$measured, c("A", "B", "C", "D", "E"))
+  expect_equal(out$matched$kept, c("A", "B", "C", "D", "E"))
+  # four measured genes and one empty one: the set is not five genes long
+  expect_equal(out$matched$small, c("A", "B", "C", "D"))
+})
+
 test_that("a stored score table is served instead of recomputing", {
   skip_if_no_db()
   skip_if_no_genesets()

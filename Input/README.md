@@ -453,7 +453,11 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
 - **NA 口径**：缺失的表达值按基因逐个剔除，通路保留分数。GSVA 的默认
   `everything` 会让含缺失基因的通路**整行 NA**——cmp_sanger 和 cmp_pdo 的
   KEGG 因此各空 10 个通路。改 `na.rm` 后无 NA；没有缺失的数据集分数逐位不变。
-  每张表的 NA 个数仍记在 `pathway_meta.n_na_scores`（应为 0）。
+- **整行无值的基因不算已测**：它不进集合大小，集合按「有值的基因数」判断，
+  低于 `minSize = 5` 就丢弃，而不是产出一行 NA。例：`GOMF_MRNA_CDS_BINDING`
+  只有 5 个基因，其中 MIR31、MIR485 在 cmp_broad 整行无值，剩 3 个，
+  该通路被丢弃。其余通路的分数逐位不变（cmp_broad × GO MF 的 1,821 行相同，
+  最大差 0）。每张表的 NA 个数仍记在 `pathway_meta.n_na_scores`（应为 0）。
 - **读取**：`dromas_gsva_scores()` 与通过它读矩阵的分析层先查这张库，
   命中直接返回（`meta$source = "precomputed"`），未命中才现算。路径解析：
   `DROMAS_PATHWAY_DB` → `DROMAS_DB` 同目录 → 从工作目录向上找
@@ -469,7 +473,7 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   `--dry-run` 只列计划。中断后重跑会跳过已建好的表。
 - **验收**：UMPDO2、cmp_pdo、cmp_sanger 的全部 15 张表与
   `dromas_gsva_scores()` 现算结果逐位相同（数值、行列名、NA 位置），
-  最大绝对差 0。
+  最大绝对差 0；60 张表 `n_na_scores` 合计为 0。
 - MSigDB 为 CC BY 4.0，KEGG 子集有附加条款，再分发需保留归属。
 
 ---
