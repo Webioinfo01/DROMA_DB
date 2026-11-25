@@ -871,6 +871,93 @@ function enrichSource(payload) {
   };
 }
 
+// The volcano's own settings: the two cuts the screen used and the labels it
+// drew. They sit beside the figure because that is where the reader asks
+// "what does this look like at a tighter cut?", and none of them changes a
+// correlation -- a threshold decides which tested rows are flagged, a label
+// decides which points are named -- so applying them is a redraw of the
+// answer, never a new experiment.
+const VOLCANO_LABEL_CAP = 20;
+
+function volcanoLabelList(text) {
+  return [...new Set(String(text).split(/[\s,;]+/)
+    .map(name => name.trim()).filter(Boolean))];
+}
+
+function volcanoSettings(state, apply) {
+  const strip = document.createElement("div");
+  strip.className = "plot-settings";
+  strip.innerHTML = `
+    <p class="plot-settings-title">Plot settings</p>
+    <label>Maximum p-value
+      <input type="number" data-setting="p" step="any" min="0" max="1" value="${esc(state.p)}"></label>
+    <label>Minimum |rho|
+      <input type="number" data-setting="effect" step="any" min="0" max="1" value="${esc(state.effect)}"></label>
+    <label>Labels per side
+      <input type="number" data-setting="labelTop" step="1" min="0" max="10" value="${esc(state.labelTop)}"></label>
+    <label>Label genes
+      <input type="text" data-setting="labels" placeholder="Blank: the extreme hits; up to 20" value="${esc((state.labels || []).join(", "))}"></label>
+    <span class="plot-settings-status" role="status"></span>`;
+  const field = name => strip.querySelector(`[data-setting="${name}"]`);
+  const message = strip.querySelector(".plot-settings-status");
+  const show = (text, isError = false) => {
+    message.textContent = text;
+    message.classList.toggle("error", isError);
+  };
+  // A named list replaces the automatic tails, so the count stops meaning
+  // anything once the field has a name in it; say that by disabling it.
+  const labelsField = field("labels");
+  const countField = field("labelTop");
+  const syncCount = () => {
+    countField.disabled = volcanoLabelList(labelsField.value).length > 0;
+  };
+  labelsField.addEventListener("input", syncCount);
+  syncCount();
+  const read = () => {
+    const p = Number(field("p").value);
+    const effect = Number(field("effect").value);
+    const labelTop = Number(field("labelTop").value);
+    const labels = volcanoLabelList(labelsField.value);
+    if (!Number.isFinite(p) || p <= 0 || p > 1) {
+      throw new Error("Maximum p-value must be above 0 (the axis is −log10 p) and at most 1.");
+    }
+    if (!Number.isFinite(effect) || effect < 0 || effect > 1) {
+      throw new Error("Minimum |rho| must be between 0 and 1.");
+    }
+    if (!Number.isInteger(labelTop) || labelTop < 0 || labelTop > 10) {
+      throw new Error("Labels per side must be a whole number from 0 to 10.");
+    }
+    if (labels.length > VOLCANO_LABEL_CAP) {
+      throw new Error(`At most ${VOLCANO_LABEL_CAP} genes can be labelled.`);
+    }
+    return { p, effect, labelTop, labels };
+  };
+  strip.addEventListener("change", async () => {
+    let values;
+    try {
+      values = read();
+    } catch (error) {
+      show(error.message, true);
+      return;
+    }
+    show("Updating…");
+    try {
+      await apply(values, show);
+    } catch (error) {
+      show(error.message, true);
+    }
+  });
+  return strip;
+}
+
+function volcanoUnmatchedNote(names) {
+  if (!names?.length) return null;
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = `Not screened here, so not labelled: ${names.join(", ")}.`;
+  return note;
+}
+
 function enrichBlock(payload, data) {
   if (payload.direction !== "features" || data.feature_type === "pathway") return null;
   if (!data.n_features) return null;
@@ -2856,6 +2943,12 @@ for (const input of [batchDrug, batchFeature]) {
   input.addEventListener("change", () => refreshBatchAnchor());
 }
 
+// What the reader asked the figure to annotate. It follows the panel across
+// screens (a gene list is often the point of the comparison) and is sent with
+// every request, so the figure, its CSV and the enrichment block always
+// describe one screen.
+const batchView = { labelTop: 5, labels: [] };
+
 const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, report) => {
   const features = batchDirectionValue() === "features";
   report(features ? "Screening features…" : "Screening drugs…");
@@ -2873,6 +2966,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     metric: el("batch-metric").value,
     p_threshold: Number(el("batch-p").value),
     effect_threshold: Number(el("batch-effect").value),
+    label_top: batchView.labelTop,
     min_samples: minSamples(el("batch-min-samples")),
     top_n: 25,
     // The volcano draws every hit; shipping all of them would triple the
@@ -2881,6 +2975,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     geneset_collection: el("batch-ftype").value === "pathway"
       ? currentCollection("batch") : undefined
   };
+  if (batchView.labels.length) payload.labels = batchView.labels;
   if (features) payload.drug = anchor; else payload.feature = anchor;
   if (features && featureSetActive("batch")) {
     Object.assign(payload, featureScreenPayload("batch"));
@@ -2902,6 +2997,22 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
       (data.data.length ? "" : `<p class="note">No ${unit} could be tested.</p>`),
     // plots first, then the collapsible hit table, matching the Cross panel
     mount(result) {
+      // The settings are the form's own values, shown again where the reader
+      // is looking. Editing one writes it back to the form and re-runs the
+      // screen, so the figure, the hit count, the CSV behind it and the
+      // enrichment block keep coming from a single answer.
+      result.append(volcanoSettings(
+        { p: payload.p_threshold, effect: payload.effect_threshold,
+          labelTop: payload.label_top, labels: payload.labels || [] },
+        values => {
+          el("batch-p").value = values.p;
+          el("batch-effect").value = values.effect;
+          batchView.labelTop = values.labelTop;
+          batchView.labels = values.labels;
+          el("batch-form").requestSubmit();
+        }));
+      const unmatched = volcanoUnmatchedNote(data.labels_unmatched);
+      if (unmatched) result.append(unmatched);
       showCrossPlots(result, data.plots,
         [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]],
         { figure: {
@@ -3192,6 +3303,9 @@ for (const side of batchAdv.sides) {
   });
 }
 
+// What the reader asked the pooled figure to annotate; see batchView.
+const batchAdvView = { labelTop: 5, labels: [] };
+
 const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", async signal => {
   const features = batchAdvFeatures();
   const anchor = (features ? batchAdv.drug : batchAdv.feature).value.trim();
@@ -3205,6 +3319,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     metric: batchAdv.metric.value,
     p_threshold: Number(el("batch-adv-p").value),
     effect_threshold: Number(el("batch-adv-effect").value),
+    label_top: batchAdvView.labelTop,
     min_samples: minSamples(el("batch-adv-min-samples")),
     top_n: 100,
     plot_data: false,
@@ -3212,6 +3327,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       ? currentCollection("batch-adv") : undefined
   };
   if (features) payload.drug = anchor; else payload.feature = anchor;
+  if (batchAdvView.labels.length) payload.labels = batchAdvView.labels;
   if (features && featureSetActive("batch-adv")) {
     Object.assign(payload, featureScreenPayload("batch-adv"));
   } else if (maxRaw) {
@@ -3222,64 +3338,114 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   if (data.empty) {
     return { status: "Stopped before any dataset combination was computed.", content: "" };
   }
-  const displayNote = data.data.length < data.n_features
-    ? ` Showing the ${fmt(data.data.length)} lowest pooled p-values.` : "";
   const unit = features ? "features" : "drugs";
-  const skipped = data.skipped || [];
-  const stopped = data.stopped
-    ? ` Stopped after ${fmt(data.n_combinations)} of ${fmt(data.n_combinations + data.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
-    : "";
+  const statusLine = state =>
+    `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds when pooled across ${fmt(state.n_combinations)} dataset combinations.` +
+    (state.data.length < state.n_features
+      ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
+    (state.stopped
+      ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
+      : "");
+
+  // The live view behind the settings strip, the downloads and the
+  // enrichment block. A retune moves only these values: the pooled table the
+  // task kept does not depend on a threshold, so there is nothing to run
+  // again.
+  const view = { p: payload.p_threshold, effect: payload.effect_threshold,
+                 labelTop: payload.label_top, labels: payload.labels || [] };
+  const current = () => {
+    const body = { ...payload, p_threshold: view.p,
+                   effect_threshold: view.effect, label_top: view.labelTop };
+    if (view.labels.length) body.labels = view.labels;
+    else delete body.labels;
+    return body;
+  };
+  const query = extra => {
+    const params = new URLSearchParams({
+      p_threshold: String(view.p),
+      effect_threshold: String(view.effect),
+      label_top: String(view.labelTop)
+    });
+    if (view.labels.length) params.set("labels", view.labels.join(","));
+    for (const [key, value] of Object.entries(extra || {})) {
+      params.set(key, value);
+    }
+    return params.toString();
+  };
+
   return {
-    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds when pooled across ${fmt(data.n_combinations)} dataset combinations.${displayNote}${stopped}`,
+    status: statusLine(data),
     content: (data.data.length
       ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown · one pooled row per ${features ? "feature" : "drug"}</span></p>`
       : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`),
     // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
-      showCrossPlots(result, data.plots,
-        [["volcano", "Volcano", "Volcano plot of pooled effect size and −log10(pooled p)"]],
-        { figure: {
-          name: "DROMAS_batch_advanced",
-          data: data.plot_data,
-          dataRequest: () => data.task_id
-            ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?plot_data=1`)
-              .then(body => body.plot_data)
-            : post("/api/batch_advanced",
-              { ...payload, plot_data: true }).then(body => body.plot_data),
-          file: format => data.task_id
-            ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=${format}`)
-              .then(body => body.plots)
-            : post("/api/batch_advanced", { ...payload, format })
-              .then(body => body.plots)
-        } });
-      if (data.data.length) {
-        const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
-        result.append(pagedDetails(data.data, [
-          { key: "feature_id", label: features ? "Feature" : "Drug" },
-          { key: "effect_size", label: "Pooled rho", digits: 4 },
-          { key: "p_value", label: "p-value" },
-          { key: "q_value", label: "q-value" },
-          { key: "n_datasets", label: "Datasets" },
-          { key: "i2", label: "I²", format: percent }
-        ], "Advanced batch results", 10, "DROMAS_batch_advanced_results", {
-          header: "Pair analysis",
-          label: "Inspect →",
-          onClick: hit => openAdvancedHitInCross(payload, hit, features)
-        }));
-      }
-      if (data.summary?.length) result.append(pagedDetails(data.summary, [
-        { key: "drug_project", label: "Drug dataset" },
-        { key: "omics_project", label: "Omics dataset" },
-        { key: "n_features", label: `Screened ${unit}` },
-        { key: "n_significant", label: "Significant" }
-      ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets"));
-      if (skipped.length) result.append(pagedDetails(skipped, [
-        { key: "drug_project", label: "Drug dataset" },
-        { key: "omics_project", label: "Omics dataset" },
-        { key: "reason", label: "Reason" }
-      ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped"));
-      const enrich = enrichBlock(payload, data);
-      if (enrich) result.append(enrich);
+      let state = data;
+      const body = document.createElement("div");
+      const draw = () => {
+        body.replaceChildren();
+        const unmatched = volcanoUnmatchedNote(state.labels_unmatched);
+        if (unmatched) body.append(unmatched);
+        showCrossPlots(body, state.plots,
+          [["volcano", "Volcano", "Volcano plot of pooled effect size and −log10(pooled p)"]],
+          { figure: {
+            name: "DROMAS_batch_advanced",
+            data: state.plot_data,
+            dataRequest: () => data.task_id
+              ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?plot_data=1&${query()}`)
+                .then(body => body.plot_data)
+              : post("/api/batch_advanced",
+                { ...current(), plot_data: true }).then(body => body.plot_data),
+            file: format => data.task_id
+              ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=${format}&${query()}`)
+                .then(body => body.plots)
+              : post("/api/batch_advanced", { ...current(), format })
+                .then(body => body.plots)
+          } });
+        if (state.data.length) {
+          const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
+          body.append(pagedDetails(state.data, [
+            { key: "feature_id", label: features ? "Feature" : "Drug" },
+            { key: "effect_size", label: "Pooled rho", digits: 4 },
+            { key: "p_value", label: "p-value" },
+            { key: "q_value", label: "q-value" },
+            { key: "n_datasets", label: "Datasets" },
+            { key: "i2", label: "I²", format: percent }
+          ], "Advanced batch results", 10, "DROMAS_batch_advanced_results", {
+            header: "Pair analysis",
+            label: "Inspect →",
+            onClick: hit => openAdvancedHitInCross(payload, hit, features)
+          }));
+        }
+        if (state.summary?.length) body.append(pagedDetails(state.summary, [
+          { key: "drug_project", label: "Drug dataset" },
+          { key: "omics_project", label: "Omics dataset" },
+          { key: "n_features", label: `Screened ${unit}` },
+          { key: "n_significant", label: "Significant" }
+        ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets"));
+        if (state.skipped?.length) body.append(pagedDetails(state.skipped, [
+          { key: "drug_project", label: "Drug dataset" },
+          { key: "omics_project", label: "Omics dataset" },
+          { key: "reason", label: "Reason" }
+        ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped"));
+        const enrich = enrichBlock(current(), state);
+        if (enrich) body.append(enrich);
+      };
+      // The two cuts and the labels only decide which pooled rows are flagged
+      // or named, so the task answers with a redrawn figure and recomputed
+      // counts instead of running the screen a second time.
+      result.append(volcanoSettings(view, async (values, report) => {
+        Object.assign(view, values);
+        const next = data.task_id
+          ? await api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=png&${query()}`)
+          : await post("/api/batch_advanced", { ...current(), format: "png" });
+        state = { ...data, ...next };
+        draw();
+        setStatus("batch-adv-status", statusLine(state));
+        report("");
+      }));
+      result.append(body);
+      draw();
     }
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&

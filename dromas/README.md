@@ -169,16 +169,17 @@ skip reasons open in separate tables with eight rows per page.
 
 A drawn screen carries its own settings beside the figure: the two thresholds
 and the labels. Changing one never re-runs a correlation — a threshold only
-decides which tested rows are flagged — so Single dataset re-runs the screen
-(a few seconds, because that is how the hit set and the counts stay one
-answer) while Advanced redraws from the pooled table the task kept, without a
-second screen. `Labels per side` annotates 0–10 extreme hits per direction
-(at most 20); naming genes instead of the automatic tails replaces them,
-matched case-insensitively against the screened table, and a name the screen
-did not test is reported rather than silently dropped. What the figure
-annotates travels into its CSV as `labelled`, beside the screen's `q_value`.
-The hit set that ORA and GSEA see comes from the thresholds alone: a label is
-an annotation, never an input to enrichment.
+decides which tested rows are flagged, a label only which points are named —
+so the answer is a redraw: Single dataset from the screen the API process
+keeps (the last two, because a reader compares one screen with its own
+retunings), Advanced from the pooled table the task kept. `Labels per side`
+annotates 0–10 extreme hits per direction (at most 20); naming genes instead
+of the automatic tails replaces them, matched case-insensitively against the
+screened table, and a name the screen did not test is reported rather than
+silently dropped. What the figure annotates travels into its CSV as
+`labelled`, beside the screen's `q_value`. The hit set that ORA and GSEA see
+comes from the thresholds alone: a label is an annotation, never an input to
+enrichment.
 
 ## Layout
 
