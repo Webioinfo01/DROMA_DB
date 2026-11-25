@@ -14,6 +14,6 @@ A ggplot object.
 }
 \description{
 One box per dataset that measures the drug, points for the underlying
-samples, n (measured) under each box. Boxes are coloured by dataset type
-so a reader can see panel composition without a legend lookup.
+samples, measured sample count on the dataset label. Boxes are coloured by
+dataset type so a reader can see panel composition without a legend lookup.
 }

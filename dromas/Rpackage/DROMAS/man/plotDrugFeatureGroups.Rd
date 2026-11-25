@@ -23,5 +23,6 @@ A ggplot object.
 \description{
 Box + jitter by a categorical annotation (tumor type, gender) or by
 quantile bins of a continuous one (age), with the Kruskal-Wallis p-value
-in the subtitle. Groups with fewer than \code{min_group} values collapse out.
+in the subtitle. Groups with fewer than \code{min_group} values collapse out;
+more than eight groups flip the axes so the labels stay readable.
 }
