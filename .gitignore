@@ -79,3 +79,5 @@ Input/*.sqlite-wal
 preds/
 *_predictions.parquet
 train_fold*.jsonl
+/.codex
+/.opencode
