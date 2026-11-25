@@ -77,7 +77,110 @@
 #' @return A list with `projects`, each carrying its available metrics, its
 #'   omics feature types and the scale each is stored on.
 #' @export
+# ---- catalogue cache ---------------------------------------------------------
+#
+# The inventory endpoints answer the same thing for every caller as long as
+# the database file is the same, which is the life of a connection
+# (.dromas_alias_cache, .dromas_pair_inventory_cache and the matrix cache use
+# the same contract: a rebuilt database is picked up by restarting the API).
+# Building them is 0.2 s for the projects, 2.3 s for the pair inventory and
+# 4-6 s for the gene-set registry, which is what the first visitor used to
+# pay for on every process start.
+
+.dromas_catalogue_cache <- new.env(parent = emptyenv())
+
+# Everything under this prefix belongs to one database.
+.dromas_catalogue_prefix <- function(con) {
+  paste0(.dromas_connection_key(con), "::")
+}
+
+.dromas_catalogue_put <- function(con, name, value) {
+  key <- paste0(.dromas_catalogue_prefix(con), name)
+  assign(key, value, envir = .dromas_catalogue_cache)
+  invisible(TRUE)
+}
+
+.dromas_catalogue_take <- function(con, name) {
+  get0(paste0(.dromas_catalogue_prefix(con), name), envir = .dromas_catalogue_cache)
+}
+
+#' Forget every cached catalogue of one database
+#'
+#' @param con A read-only DROMAS connection.
+#' @return `TRUE` when something was forgotten.
+#' @keywords internal
+#' @noRd
+.dromas_catalogue_forget <- function(con) {
+  prefix <- .dromas_catalogue_prefix(con)
+  keys <- ls(.dromas_catalogue_cache, all.names = TRUE)
+  keys <- keys[startsWith(keys, prefix)]
+  if (length(keys)) rm(list = keys, envir = .dromas_catalogue_cache)
+  length(keys) > 0L
+}
+
+#' Which catalogues of one database are already in memory
+#'
+#' @param con A read-only DROMAS connection.
+#' @param ctrdb Optional read-only connection to `ctrdb.sqlite`.
+#' @return A named list of logicals, one per catalogue.
+#' @keywords internal
+#' @noRd
+.dromas_catalogue_state <- function(con, ctrdb = NULL) {
+  ctrdb_key <- if (is.null(ctrdb)) "" else paste0("+", .dromas_connection_key(ctrdb))
+  list(
+    projects = !is.null(.dromas_catalogue_take(con, paste0("projects", ctrdb_key))),
+    coverage = !is.null(.dromas_catalogue_take(con, "coverage")),
+    pair_sides = !is.null(.dromas_catalogue_take(con, "pair_sides"))
+  )
+}
+
+#' Warm every catalogue of one database
+#'
+#' Called once, before the API process starts listening: the first request of
+#' a cold process used to pay for the gene-set registry and the pair
+#' inventory. A catalogue that fails is left cold and reported, so a warm-up
+#' never keeps the process from serving.
+#'
+#' @param con A read-only DROMAS connection.
+#' @param ctrdb Optional read-only connection to `ctrdb.sqlite`.
+#' @return Invisibly the state after warming.
+#' @keywords internal
+#' @noRd
+.dromas_catalogue_warm <- function(con, ctrdb = NULL) {
+  ctrdb_key <- if (is.null(ctrdb)) "" else paste0("+", .dromas_connection_key(ctrdb))
+  steps <- list(
+    projects = list(args = list(ctrdb), name = paste0("projects", ctrdb_key),
+                    call = dromas_api_projects),
+    coverage = list(args = list(), name = "coverage", call = dromas_api_coverage),
+    pair_sides = list(args = list(), name = "pair_sides", call = dromas_api_pair_sides)
+  )
+  for (step in steps) {
+    if (!is.null(.dromas_catalogue_take(con, step$name))) next
+    tryCatch({
+      .dromas_catalogue_put(con, step$name,
+                            do.call(step$call, c(list(con), step$args)))
+    }, error = function(e) {
+      message("DROMAS API: warming ", step$name, " failed: ", conditionMessage(e))
+    })
+  }
+  # the gene-set registry does not take a connection; it is its own cache
+  tryCatch(dromas_api_genesets(), error = function(e) {
+    message("DROMAS API: warming genesets failed: ", conditionMessage(e))
+  })
+  invisible(.dromas_catalogue_state(con, ctrdb))
+}
+
+# ---- project inventory -------------------------------------------------------
+#
+# The project list is the answer behind GET /api/projects, the Browse Data
+# table, the pair inventory and the coverage counts. It depends only on the
+# database, so it is built once per database file.
+
 dromas_api_projects <- function(con, ctrdb = NULL) {
+  ctrdb_key <- if (is.null(ctrdb)) "" else paste0("+", .dromas_connection_key(ctrdb))
+  cached <- .dromas_catalogue_take(con, paste0("projects", ctrdb_key))
+  if (!is.null(cached)) return(cached)
+
   projects <- dromas_project_info(con)
   tables <- .dromas_table_names(con)
   ctrdb_scales <- if (!is.null(ctrdb)) .dromas_ctrdb_scale_tally(ctrdb) else NULL
@@ -149,7 +252,9 @@ dromas_api_projects <- function(con, ctrdb = NULL) {
       } else list()
     )
   })
-  list(status = "ok", n = length(rows), projects = rows)
+  out <- list(status = "ok", n = length(rows), projects = rows)
+  .dromas_catalogue_put(con, paste0("projects", ctrdb_key), out)
+  out
 }
 
 #' Tally the CTRDB cohorts by the scale they are stored on and came from
@@ -206,6 +311,9 @@ dromas_api_projects <- function(con, ctrdb = NULL) {
 #'   `n_omics_types` and `n_metrics`.
 #' @export
 dromas_api_coverage <- function(con) {
+  cached <- .dromas_catalogue_take(con, "coverage")
+  if (!is.null(cached)) return(cached)
+
   projects <- dromas_project_info(con)
   tables <- .dromas_table_names(con)
   drug_tables <- grep("_(drug_auc|drug_ic50_log10)$", tables, value = TRUE)
@@ -248,7 +356,7 @@ dromas_api_coverage <- function(con) {
                                             error = function(e) character(0)))
   }
 
-  list(
+  out <- list(
     status = "ok",
     n_samples = length(unique(harmonized)),
     n_drugs = as.integer(n_drugs),
@@ -269,6 +377,8 @@ dromas_api_coverage <- function(con) {
              "WHERE ProjectID = 'CTRDB' AND CliUsedDrug IS NOT NULL")
     )$n)
   )
+  .dromas_catalogue_put(con, "coverage", out)
+  out
 }
 
 #' Metric metadata for one project
