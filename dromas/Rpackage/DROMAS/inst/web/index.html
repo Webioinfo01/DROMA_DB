@@ -114,13 +114,6 @@
       </div>
 
       <div data-browse-panel="samples" hidden>
-        <div class="view-figure" id="overlap-figure">
-          <div class="view-figure-head">
-            <h2>Sample overlap across datasets</h2>
-          </div>
-          <p class="status" id="overlap-status" role="status">Loading overlap figure&hellip;</p>
-          <div class="figure-slot" id="overlap-plots"></div>
-        </div>
         <form class="browse-form" id="samples-form">
           <div class="browse-filters">
             <div><label for="sa-project">Dataset</label><select id="sa-project"><option value="">All datasets</option></select></div>
@@ -129,10 +122,24 @@
           </div>
           <p class="status browse-status" id="sa-status" role="status"></p>
         </form>
+        <div class="view-figure" id="overlap-figure">
+          <div class="view-figure-head">
+            <h2>Sample overlap across datasets</h2>
+          </div>
+          <p class="status" id="overlap-status" role="status">Loading overlap figure&hellip;</p>
+          <div class="figure-slot" id="overlap-plots"></div>
+        </div>
         <div class="results" id="samples-result"></div>
       </div>
 
       <div data-browse-panel="drugs" hidden>
+        <form class="browse-form" id="drugs-form">
+          <div class="browse-filters">
+            <div><label for="da-project">Dataset</label><select id="da-project"><option value="">All datasets</option></select></div>
+            <div class="browse-search"><label for="da-q">Search</label><input id="da-q" type="search" placeholder="Drug name, MOA, or target" autocomplete="off"></div>
+          </div>
+          <p class="status browse-status" id="da-status" role="status"></p>
+        </form>
         <div class="view-figure" id="landscape-figure">
           <div class="view-figure-head">
             <h2>Drug landscape</h2>
@@ -143,13 +150,6 @@
             <div id="landscape-moa"></div>
           </div>
         </div>
-        <form class="browse-form" id="drugs-form">
-          <div class="browse-filters">
-            <div><label for="da-project">Dataset</label><select id="da-project"><option value="">All datasets</option></select></div>
-            <div class="browse-search"><label for="da-q">Search</label><input id="da-q" type="search" placeholder="Drug name, MOA, or target" autocomplete="off"></div>
-          </div>
-          <p class="status browse-status" id="da-status" role="status"></p>
-        </form>
         <div class="results" id="drugs-result"></div>
       </div>
     </section>
