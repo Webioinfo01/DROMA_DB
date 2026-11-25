@@ -18,7 +18,10 @@
 #   DROMAS_MATRIX_CACHE_MB  memory the API process may keep for matrices it
 #                has read (default 800; 0 turns it off). A long-lived
 #                process re-reads the same tables on every screen, and moving
-#                a wide table into R is seconds of CPU per request.
+#                a wide table into R is seconds of CPU per request. A pathway
+#                screen keeps its score table here too; a pair reads only the
+#                pathway rows it names and keeps nothing.
+#   DROMAS_PATHWAY_DB  path to pathway.sqlite (default: next to the database)
 
 .dromas_script_file <- local({
   args <- commandArgs(trailingOnly = FALSE)
@@ -562,5 +565,23 @@ if (sys.nframe() == 0L) {
     invisible(DROMAS:::.dromas_catalogue_warm(con, ctrdb)),
     error = function(e) message("DROMAS API: warm-up failed: ", conditionMessage(e))
   )
+  # Pathway scores are read from the precomputed tables and never loaded as
+  # a block: a pair reads the rows it names (milliseconds) and a screen keeps
+  # its table in the matrix cache like any other matrix. What is worth
+  # knowing at start-up is whether those tables would be used at all, since
+  # one whose inputs changed falls back to computing on request (seconds to
+  # minutes) without a word. The inventory runs the same checks a read runs.
+  tryCatch({
+    inventory <- DROMAS::dromas_pathway_inventory(con)
+    usable <- sum(inventory$usable)
+    message("DROMAS API: pathway scores: ", usable, " of ", nrow(inventory),
+            " precomputed tables usable")
+    stale <- inventory[!inventory$usable, , drop = FALSE]
+    if (nrow(stale)) {
+      print(stale[, c("project", "collection", "reason")], row.names = FALSE)
+    }
+  }, error = function(e) {
+    message("DROMAS API: pathway inventory failed: ", conditionMessage(e))
+  })
   plumber::pr_run(pr, host = "0.0.0.0", port = port)
 }
