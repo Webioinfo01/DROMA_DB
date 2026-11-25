@@ -4996,10 +4996,20 @@ function renderBrowseTable(kind, data) {
     previous.disabled = state.offset <= 0;
     next.disabled = !state.has_more;
     pagination.hidden = state.total <= PAGE_SIZES[0];
+    // The table is rebuilt on every page change, so the control the reader
+    // pressed is gone; give the focus back to the same one.
+    if (state.focus === "prev" && !previous.disabled) previous.focus({ preventScroll: true });
+    else if (state.focus === "next" && !next.disabled) next.focus({ preventScroll: true });
+    else if (state.focus === "input") pageInput.focus({ preventScroll: true });
+    state.focus = null;
   }
 
   function goToOffset(offset) {
     state.offset = Math.max(0, offset);
+    const active = document.activeElement;
+    state.focus = active === pageInput ? "input"
+      : active === previous ? "prev"
+      : active === next ? "next" : null;
     loadBrowse(kind);
   }
 
@@ -5028,10 +5038,15 @@ const browseRequest = { samples: 0, drugs: 0 };
 async function loadBrowse(kind) {
   const cfg = browseForm[kind];
   const seq = ++browseRequest[kind];
+  // The filters the request is built from are the ones the rows will answer;
+  // a later edit of the form must not change what a download of this table
+  // exports.
+  const params = cfg.params();
   setStatus(cfg.status, `Loading ${kind}…`);
   try {
-    const data = await api(`/api/annotations?${cfg.params()}`);
+    const data = await api(`/api/annotations?${params}`);
     if (seq !== browseRequest[kind]) return;
+    browseState[kind].params = params;
     renderBrowseTable(kind, data);
   } catch (error) {
     if (seq !== browseRequest[kind]) return;
@@ -5128,8 +5143,9 @@ async function downloadBrowse(kind, button, status) {
     const all = [];
     // Snapshot the filters once: the table may be queried again while the
     // CSV pages are still being fetched, and the file must stay the table
-    // the reader actually downloaded.
-    const base = cfg.params();
+    // the reader actually downloaded -- the one on screen, not the one the
+    // form would ask for now.
+    const base = browseState[kind].params || cfg.params();
     let offset = 0;
     const pageSize = 1000;
     while (true) {
