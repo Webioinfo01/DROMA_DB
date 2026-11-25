@@ -435,6 +435,39 @@ Hanley-McNeil SE）。**不再把各队列原始表达值拼成一条合并 ROC 
 
 ---
 
+## 通路分数库 `pathway.sqlite`
+
+GSVA 通路分数，按通路当 feature。纯派生数据，删了可由脚本重建；只服务于
+feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不读它**
+（它们只读 GMT 里的基因名单）。
+
+- **来源**：`droma.sqlite` 的 12 张 log2(TPM+1) 表达矩阵 × `others/gene/msigdb/` 的 6 个集合。
+- **排除 z-score 数据集**（HKUPDO、LICOB）：GSVA 要看每个样本在全部基因上的表达分布，
+  z-score 之后分布被压平，分数无意义。可用数据集 = `dromas_projects_with_pathway()`。
+- **表结构**：每个（数据集 × 集合）一张表 `<project>__pathway__<collection>`，
+  一行一个通路、一列一个样本、`feature_id` 在最后，与 mRNA 表同形。
+- **元数据**：`pathway_meta`，每张表一行，记 MSigDB 版本、GSVA 版本、参数、
+  保留/丢弃的集合数、NA 分数个数、构建耗时。
+- **参数**：`method = gsva`、`kcdf = Gaussian`、`minSize = 5`、`maxSize = 500`、
+  `use = na.rm`（`dromas_gsva_scores()` 同值，两处必须同步）。
+- **NA 口径**：缺失的表达值按基因逐个剔除，通路保留分数。GSVA 的默认
+  `everything` 会让含缺失基因的通路**整行 NA**——cmp_sanger 和 cmp_pdo 的
+  KEGG 因此各空 10 个通路。改 `na.rm` 后无 NA；没有缺失的数据集分数逐位不变。
+  每张表的 NA 个数仍记在 `pathway_meta.n_na_scores`（应为 0）。
+- **并行**：无缺失的数据集用 4 个 worker；有缺失的三个（cmp_broad、
+  cmp_sanger、cmp_pdo）串行。实测 `cmp_pdo × GO MF` 串行 32 s，4 worker
+  20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s（串行约 56 s）。
+  GSVA 在含缺失值时按块 fork 会退化，这是绕开它的唯一办法。
+- **重建**：`Rscript Input/scripts/make_pathway_sqlite.R`（前 5 个集合，默认 4 核），
+  GO BP 单独跑 `--go-bp`；`--only CCLE` 只算指定数据集，`--force` 重算已有表，
+  `--dry-run` 只列计划。中断后重跑会跳过已建好的表。
+- **验收**：UMPDO2、cmp_pdo、cmp_sanger 的全部 15 张表与
+  `dromas_gsva_scores()` 现算结果逐位相同（数值、行列名、NA 位置），
+  最大绝对差 0。
+- MSigDB 为 CC BY 4.0，KEGG 子集有附加条款，再分发需保留归属。
+
+---
+
 ## 附录
 
 ### A. 与 PharmaFormer 三条线的对照
