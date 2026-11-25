@@ -183,6 +183,51 @@ test_that("dromas_api_batch() caps rows and returns a volcano plot", {
   expect_gt(nchar(res$plots$volcano), 1000)
 })
 
+test_that("dromas_api_batch() labels the features a caller names", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_batch(con, list(
+    project = "CCLE", drug = "Paclitaxel",
+    features = list("AGAP2", "SLC35F5", "TRNP1", "MMP24"),
+    labels = list("agap2", "SLC35F5", "NOT_A_FEATURE"),
+    top_n = 10
+  ))
+  # the named genes replace the automatic tails, matched case-insensitively;
+  # the one the screen did not test is reported, never drawn
+  expect_identical(res$n_labelled, 2L)
+  expect_identical(unlist(res$labels_unmatched), "NOT_A_FEATURE")
+  rows <- res$plot_data$volcano
+  expect_true(all(c("q_value", "labelled") %in% names(rows)))
+  expect_setequal(rows$feature_id[rows$labelled], c("AGAP2", "SLC35F5"))
+
+  # the cap protects the panel: 21 names is a refusal, not a quiet truncation
+  expect_error(
+    dromas_api_batch(con, list(
+      project = "CCLE", drug = "Paclitaxel", max_features = 20,
+      labels = sprintf("G%02d", 1:21)
+    )),
+    "at most 20"
+  )
+})
+
+test_that("dromas_api_batch_advanced() labels and returns the figure's marks", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_batch_advanced(con, list(
+    direction = "features", drug_projects = list("CCLE", "GDSC2"),
+    omic_projects = list("CCLE", "GDSC"), drug = "Paclitaxel",
+    max_features = 80, top_n = 5, labels = list("NOT_A_FEATURE")
+  ))
+  expect_identical(res$n_labelled, 0L)
+  expect_identical(unlist(res$labels_unmatched), "NOT_A_FEATURE")
+  expect_true(all(c("q_value", "labelled") %in%
+                    names(res$plot_data$volcano)))
+})
+
 test_that("dromas_api_clinical() returns the pooled and per-cohort figures", {
   skip_if_no_db()
   skip_if_no_ctrdb()

@@ -62,8 +62,9 @@ so nothing is web-only or MCP-only:
 | F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
 | F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab | `batchScreenAdvanced()` + `dromas_meta_concon_many()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | F: screen an explicit feature list (search, paste, checked names) | Feature limit → Choose… dialog | `batchScreen(features=)` / `batchFindSignificantFeatures(features=)` | `POST /api/batch`, `/api/batch_advanced` (`features=`) | `batch_screen(features=)` |
+| F: choose which hits the volcano labels (≤20) and follow them into the CSV | Batch result → plot settings beside the figure | `plotMetaVolcano(labels=, label_top=)` | `POST /api/batch`, `POST /api/batch_advanced`, `GET /api/tasks/<id>/result` (`label_top=`, `labels=`) | `batch_screen(labels=)`, `batch_screen_advanced(labels=)` |
 | Check a pasted feature list against the datasets | Choose… dialog marks unknown names | `dromas_api_feature_match()` | `POST /api/feature_match` | — (the batch tools return `feature_match` with unmatched names) |
-| Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
+| Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`, `?p_threshold=&effect_threshold=&label_top=&labels=` retunes a finished screen) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
 | Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
@@ -165,6 +166,19 @@ offered.
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and
 skip reasons open in separate tables with eight rows per page.
+
+A drawn screen carries its own settings beside the figure: the two thresholds
+and the labels. Changing one never re-runs a correlation — a threshold only
+decides which tested rows are flagged — so Single dataset re-runs the screen
+(a few seconds, because that is how the hit set and the counts stay one
+answer) while Advanced redraws from the pooled table the task kept, without a
+second screen. `Labels per side` annotates 0–10 extreme hits per direction
+(at most 20); naming genes instead of the automatic tails replaces them,
+matched case-insensitively against the screened table, and a name the screen
+did not test is reported rather than silently dropped. What the figure
+annotates travels into its CSV as `labelled`, beside the screen's `q_value`.
+The hit set that ORA and GSEA see comes from the thresholds alone: a label is
+an annotation, never an input to enrichment.
 
 ## Layout
 

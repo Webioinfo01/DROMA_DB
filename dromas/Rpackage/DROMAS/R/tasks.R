@@ -323,22 +323,65 @@
 #' `plot_data` adds the table behind the volcano, and `format` renders the
 #' volcano again in that format, both from the figure the task kept, so a
 #' download never runs the screen again.
+#'
+#' `p_threshold`, `effect_threshold`, `label_top` and `labels` retune a
+#' finished screen without running it again. Every one of them decides which
+#' rows are flagged or labelled, never what a row's effect or p-value is, so
+#' redrawing from the table the figure was drawn from is exact -- and for a
+#' pooled screen (minutes to compute) it is the only affordable way to answer
+#' "show me this again at a tighter cut".
 #' @return The response, or `NULL` while it is not finished.
 #' @keywords internal
 #' @noRd
-.dromas_task_result <- function(task_or_id, plot_data = FALSE, format = NULL) {
+.dromas_task_result <- function(task_or_id, plot_data = FALSE, format = NULL,
+                                p_threshold = NULL, effect_threshold = NULL,
+                                label_top = NULL, labels = NULL) {
   task <- .dromas_task_get(task_or_id)
   if (is.null(task) || !task$status %in% c("done", "cancelled")) return(NULL)
   out <- task$result
+  volcano <- task$volcano
+  retune <- !is.null(p_threshold) || !is.null(effect_threshold) ||
+    !is.null(label_top) || !is.null(labels)
+  if (retune && !is.null(volcano)) {
+    drawn <- volcano$data
+    p <- if (is.null(p_threshold)) {
+      .dromas_param_num(task$params, "p_threshold", 0.05)
+    } else p_threshold
+    e <- if (is.null(effect_threshold)) {
+      .dromas_param_num(task$params, "effect_threshold", 0)
+    } else effect_threshold
+    k <- if (is.null(label_top)) {
+      .dromas_param_int(task$params, "label_top", 5L)
+    } else label_top
+    # A retune carries the whole label state when it carries `label_top`;
+    # when it carries neither, the screen keeps the labels it was drawn with.
+    lab <- if (is.null(labels) && is.null(label_top)) {
+      .dromas_param_chr_vec(task$params, "labels")
+    } else labels
+    volcano <- plotMetaVolcano(drawn, p_threshold = p, effect_threshold = e,
+                               label_top = k, labels = lab,
+                               title = volcano$labels$title)
+    sig <- getSignificantFeatures(drawn, p_threshold = p,
+                                  effect_threshold = e, n_samples_min = NULL)
+    out$n_significant <- nrow(sig)
+    out$n_significant_positive <- sum(sig$effect_size > 0, na.rm = TRUE)
+    out$n_significant_negative <- sum(sig$effect_size < 0, na.rm = TRUE)
+    retuned <- dromas_plot_data(volcano)
+    out$n_labelled <- if (is.null(retuned)) 0L else sum(retuned$labelled)
+    out$labels_unmatched <- as.list(attr(volcano, "labels_unmatched"))
+  }
   # the figure travels beside the response, not in it
   attr(out, "volcano") <- NULL
   if (isTRUE(plot_data)) {
-    out$plot_data <- if (is.null(task$volcano)) NULL else
-      list(volcano = dromas_plot_data(task$volcano))
+    out$plot_data <- if (is.null(volcano)) NULL else
+      list(volcano = dromas_plot_data(volcano))
   }
-  if (!is.null(format)) {
-    out$plots <- if (is.null(task$volcano)) NULL else
-      list(volcano = dromas_to_base64(task$volcano, format = format,
+  # A download asks for one format; a retune always has to redraw, and then
+  # the PNG is the default the page shows.
+  want <- if (retune) format %||% "png" else format
+  if (!is.null(want)) {
+    out$plots <- if (is.null(volcano)) NULL else
+      list(volcano = dromas_to_base64(volcano, format = want,
                                       width = 8, height = 5.5))
   }
   out

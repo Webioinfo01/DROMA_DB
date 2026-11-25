@@ -15,16 +15,18 @@ and screens omics features; \code{"drugs"} fixes a feature and screens drugs),
 (\code{drug} or \code{feature}), \code{feature_type}, \code{metric}, \code{p_threshold},
 \code{effect_threshold}, \code{max_features} \strong{or} \code{features} (an explicit
 character vector of ids to screen, matched case-insensitively; mutually
-exclusive with \code{max_features}), \code{top_n}, \code{format} (\code{"png"},
-\code{"svg"} or \code{"pdf"}) and \code{plot_data} (default \code{TRUE}; set \code{FALSE} to
-skip the table behind the figure when the screen has tens of thousands
-of rows).}
+exclusive with \code{max_features}), \code{top_n}, \code{label_top} (automatic labels
+per direction, 0-10), \code{labels} (explicit feature ids to label instead,
+at most 20), \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}) and \code{plot_data}
+(default \code{TRUE}; set \code{FALSE} to skip the table behind the figure when
+the screen has tens of thousands of rows).}
 }
 \value{
 A list with \code{project}, \code{omics_project} (the source of the feature
 matrix), \code{data} (top hits), counts, \code{feature_match} (when \code{features} was
-given: requested, matched and unmatched names), \code{plots} (volcano image)
-and \code{plot_data} (the table behind it).
+given: requested, matched and unmatched names), \code{n_labelled},
+\code{labels_unmatched} (requested labels the screen did not test), \code{plots}
+(volcano image) and \code{plot_data} (the table behind it).
 }
 \description{
 POST /api/batch handler

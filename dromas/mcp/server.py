@@ -877,6 +877,8 @@ def batch_screen(
     metric: str = "auc",
     p_threshold: float = 0.05,
     effect_threshold: float = 0.0,
+    label_top: int = 5,
+    labels: list[str] | None = None,
     max_features: int | None = None,
     features: list[str] | None = None,
     min_samples: int = 3,
@@ -904,6 +906,14 @@ def batch_screen(
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
+        label_top: how many of the most extreme hits to label per direction
+            (0-10, so the figure carries at most 20 automatic labels).
+        labels: explicit feature ids to label instead of the automatic tails
+            (at most 20, matched case-insensitively against the screened
+            table). A name the screen did not test is reported in
+            `labels_unmatched`; a tested feature that missed the thresholds is
+            labelled all the same and keeps the colour of its group. The
+            figure's CSV says which rows were labelled (`labelled`).
         max_features: optional cap for a quick exploratory run.
         features: optional explicit ids to screen instead of every row:
             feature ids when direction="features", drug names when
@@ -924,6 +934,7 @@ def batch_screen(
         "metric": metric,
         "p_threshold": p_threshold,
         "effect_threshold": effect_threshold,
+        "label_top": label_top,
         "min_samples": min_samples,
         "top_n": top_n,
         "surface": surface,
@@ -932,6 +943,8 @@ def batch_screen(
         payload["drug"] = drug
     else:
         payload["feature"] = feature
+    if labels is not None:
+        payload["labels"] = list(labels)
     if omics_project is not None:
         payload["omic_project"] = omics_project
     if max_features is not None:
@@ -951,6 +964,8 @@ def batch_screen(
         "metric_note": _metric_blurb(metric),
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "n_labelled": data.get("n_labelled"),
+        "labels_unmatched": data.get("labels_unmatched"),
         "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
     }
@@ -970,6 +985,8 @@ def batch_screen_advanced(
     metric: str = "auc",
     p_threshold: float = 0.05,
     effect_threshold: float = 0.0,
+    label_top: int = 5,
+    labels: list[str] | None = None,
     max_features: int | None = None,
     features: list[str] | None = None,
     min_samples: int = 3,
@@ -997,6 +1014,11 @@ def batch_screen_advanced(
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
+        label_top: how many of the most extreme pooled hits to label per
+            direction (0-10, so at most 20 automatic labels).
+        labels: explicit feature ids to label instead of the automatic tails
+            (at most 20, matched case-insensitively). A name the screen did
+            not test is reported in `labels_unmatched`.
         max_features: keep the first N items the selected datasets share, so
             the limit is the number of pooled rows (default: every item).
         features: optional explicit ids to pool instead of every shared item:
@@ -1020,6 +1042,7 @@ def batch_screen_advanced(
         "metric": metric,
         "p_threshold": p_threshold,
         "effect_threshold": effect_threshold,
+        "label_top": label_top,
         "min_samples": min_samples,
         "top_n": top_n,
     }
@@ -1029,6 +1052,8 @@ def batch_screen_advanced(
         payload["feature"] = feature
     if max_features is not None:
         payload["max_features"] = max_features
+    if labels is not None:
+        payload["labels"] = list(labels)
     if features is not None:
         payload["features"] = list(features)
     if gene_set_collection is not None:
@@ -1041,6 +1066,8 @@ def batch_screen_advanced(
         "n_combinations": data["n_combinations"],
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "n_labelled": data.get("n_labelled"),
+        "labels_unmatched": data.get("labels_unmatched"),
         "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
         "datasets": data.get("summary", []),

@@ -201,11 +201,15 @@ async def main() -> None:
                 "max_features": 300,
                 "min_samples": 10,
                 "top_n": 5,
+                "label_top": 2,
             },
         )
         batch_data = _json_block(batch)
         assert batch_data["omics_project"] == "CCLE"
         assert batch_data["n_features"] <= 300
+        # two per direction is the cap the caller asked for
+        assert 0 <= batch_data["n_labelled"] <= 4
+        assert batch_data["labels_unmatched"] == []
         assert _count_images(batch) == 1
 
         drugs = await client.call_tool(

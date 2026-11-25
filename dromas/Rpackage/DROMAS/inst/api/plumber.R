@@ -374,16 +374,39 @@ pr <- plumber::pr_post(pr, "/api/tasks/<id>/cancel", function(id, res) {
 
 pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
                                                              plot_data = NULL,
-                                                             format = NULL) {
+                                                             format = NULL,
+                                                             p_threshold = NULL,
+                                                             effect_threshold = NULL,
+                                                             label_top = NULL,
+                                                             labels = NULL) {
   status <- DROMAS:::.dromas_task_status(id)
   if (identical(status$status, "missing")) {
     res$status <- 404L
     return(list(status = "missing"))
   }
+  # Retuning a finished screen: the values only move the thresholds and the
+  # labels, so the task answers from the table it kept instead of running
+  # again. An empty query value means "not given" (keep what the screen used).
+  number_or_null <- function(value) {
+    if (is.null(value) || !nzchar(value)) return(NULL)
+    as.numeric(value)
+  }
+  count_or_null <- function(value) {
+    number <- number_or_null(value)
+    if (is.null(number)) NULL else as.integer(number)
+  }
+  labels_or_null <- function(value) {
+    if (is.null(value) || !nzchar(value)) return(NULL)
+    trimws(strsplit(value, ",")[[1]])
+  }
   result <- DROMAS:::.dromas_task_result(
     id,
     plot_data = !is.null(plot_data) && tolower(plot_data) %in% c("1", "true", "yes"),
-    format = format
+    format = format,
+    p_threshold = number_or_null(p_threshold),
+    effect_threshold = number_or_null(effect_threshold),
+    label_top = count_or_null(label_top),
+    labels = labels_or_null(labels)
   )
   if (is.null(result)) {
     res$status <- 409L

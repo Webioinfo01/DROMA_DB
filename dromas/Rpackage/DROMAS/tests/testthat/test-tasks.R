@@ -64,6 +64,34 @@ test_that("a task reports its stage: loading, then computing, then finishing", {
   expect_true("computing" %in% stages)
 })
 
+test_that("a finished screen retunes its thresholds and labels without rerunning", {
+  clear_tasks()
+  params <- c(advanced(), list(p_threshold = 0.05, effect_threshold = 0.2,
+                               max_features = 150))
+  id <- DROMAS:::.dromas_task_submit("advanced", params, con)
+  DROMAS:::.dromas_task_run_to_end(id)
+  base <- DROMAS:::.dromas_task_result(id)
+  # a tighter cut and a label the screen never tested: both answered from
+  # the table the figure kept, not from a second run of the screen
+  tight <- DROMAS:::.dromas_task_result(
+    id, p_threshold = 1e-6, effect_threshold = 0.2,
+    label_top = 3, labels = list("NOT_A_FEATURE")
+  )
+  expect_identical(tight$n_features, base$n_features)
+  expect_lte(tight$n_significant, base$n_significant)
+  # the ranking is the same table: thresholds never change a pooled effect
+  expect_identical(tight$data, base$data)
+  expect_identical(unlist(tight$labels_unmatched), "NOT_A_FEATURE")
+  expect_identical(tight$n_labelled, 0L)
+  expect_gt(nchar(tight$plots$volcano), 1000)
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "done")
+
+  # a retune that only moves the cut keeps the screen's own annotation mode
+  plain <- DROMAS:::.dromas_task_result(id, p_threshold = 0.2)
+  expect_gt(nchar(plain$plots$volcano), 1000)
+  expect_length(plain$labels_unmatched, 0L)
+})
+
 test_that("cancelling stops the task at the next slice", {
   clear_tasks()
   id <- DROMAS:::.dromas_task_submit("advanced", advanced(), con)

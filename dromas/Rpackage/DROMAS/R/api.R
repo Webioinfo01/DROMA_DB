@@ -1229,14 +1229,16 @@ dromas_api_cross <- function(con, params) {
 #'   (`drug` or `feature`), `feature_type`, `metric`, `p_threshold`,
 #'   `effect_threshold`, `max_features` **or** `features` (an explicit
 #'   character vector of ids to screen, matched case-insensitively; mutually
-#'   exclusive with `max_features`), `top_n`, `format` (`"png"`,
-#'   `"svg"` or `"pdf"`) and `plot_data` (default `TRUE`; set `FALSE` to
-#'   skip the table behind the figure when the screen has tens of thousands
-#'   of rows).
+#'   exclusive with `max_features`), `top_n`, `label_top` (automatic labels
+#'   per direction, 0-10), `labels` (explicit feature ids to label instead,
+#'   at most 20), `format` (`"png"`, `"svg"` or `"pdf"`) and `plot_data`
+#'   (default `TRUE`; set `FALSE` to skip the table behind the figure when
+#'   the screen has tens of thousands of rows).
 #' @return A list with `project`, `omics_project` (the source of the feature
 #'   matrix), `data` (top hits), counts, `feature_match` (when `features` was
-#'   given: requested, matched and unmatched names), `plots` (volcano image)
-#'   and `plot_data` (the table behind it).
+#'   given: requested, matched and unmatched names), `n_labelled`,
+#'   `labels_unmatched` (requested labels the screen did not test), `plots`
+#'   (volcano image) and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch <- function(con, params) {
   direction <- .dromas_param_chr(params, "direction",
@@ -1304,8 +1306,11 @@ dromas_api_batch <- function(con, params) {
   if (!surface %in% c("light", "dark")) {
     stop("'surface' must be 'light' or 'dark'", call. = FALSE)
   }
+  label_top <- .dromas_param_int(params, "label_top", 5L)
+  labels <- .dromas_param_chr_vec(params, "labels")
   volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
                              effect_threshold = effect_threshold,
+                             label_top = label_top, labels = labels,
                              title = if (identical(direction, "drugs")) {
                                paste0(res$feature, " across drugs")
                              } else {
@@ -1314,6 +1319,7 @@ dromas_api_batch <- function(con, params) {
                              surface = surface)
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
+  plot_data <- dromas_plot_data(volcano)
   significant <- res$significant
   n_significant_positive <- if (is.null(significant) || !nrow(significant)) {
     0L
@@ -1342,13 +1348,15 @@ dromas_api_batch <- function(con, params) {
     n_significant = nrow(res$significant),
     n_significant_positive = n_significant_positive,
     n_significant_negative = n_significant_negative,
+    n_labelled = sum(plot_data$labelled),
+    labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = utils::head(res$data, top_n),
     plots = list(volcano = dromas_to_base64(
       volcano, format = format, width = 7, height = 5,
       bg = .dromas_surface(surface)$background)),
     plot_data = if (include_data) {
-      list(volcano = dromas_plot_data(volcano))
+      list(volcano = plot_data)
     } else {
       NULL
     }
@@ -1393,10 +1401,13 @@ dromas_api_batch_advanced <- function(con, params) {
   if (is.null(p_threshold)) p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   if (is.null(effect_threshold)) effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   top_n <- .dromas_param_int(params, "top_n", 100L)
+  label_top <- .dromas_param_int(params, "label_top", 5L)
+  labels <- .dromas_param_chr_vec(params, "labels")
   if (is.null(volcano)) {
     volcano <- if (nrow(res$data)) {
       plotMetaVolcano(res$data, p_threshold = p_threshold,
                       effect_threshold = effect_threshold,
+                      label_top = label_top, labels = labels,
                       title = if (identical(res$direction, "drugs")) {
                         "Pooled across datasets: drugs"
                       } else {
@@ -1406,6 +1417,7 @@ dromas_api_batch_advanced <- function(con, params) {
   }
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
+  plot_data <- if (is.null(volcano)) NULL else dromas_plot_data(volcano)
   shown <- utils::head(res$data, top_n)
   significant <- getSignificantFeatures(
     res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
@@ -1438,6 +1450,8 @@ dromas_api_batch_advanced <- function(con, params) {
     n_significant = n_significant,
     n_significant_positive = n_significant_positive,
     n_significant_negative = n_significant_negative,
+    n_labelled = if (is.null(plot_data)) 0L else sum(plot_data$labelled),
+    labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     summary = res$summary,
     skipped = res$skipped,
     feature_match = .dromas_feature_match_json(res$feature_match),
@@ -1446,7 +1460,7 @@ dromas_api_batch_advanced <- function(con, params) {
     plots = list(volcano = dromas_to_base64(volcano, format = format,
                                             width = 8, height = 5.5)),
     plot_data = if (include_data) {
-      list(volcano = dromas_plot_data(volcano))
+      list(volcano = plot_data)
     } else {
       NULL
     }
