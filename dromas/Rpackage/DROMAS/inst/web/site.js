@@ -4002,10 +4002,15 @@ async function openAdvancedHitInCross(payload, hit, features) {
   // This function configures the whole Cross panel; mark it primed so the
   // queued hash change does not sync the form a second time.
   crossPanelPrimed = true;
+  // The cross panel may never have been shown: without the inventory its
+  // dataset chips are empty and the comparison would run on nothing.
+  if (!pairsLoaded) await ensurePairFields().catch(() => {});
   crossModel.value = "all";
   crossTumor.value = "all";
   // Pass 1: the metric and feature type selects decide which dataset chips
-  // exist, so set them first and let the form repopulate.
+  // exist, and assigning a value to a select that does not have that option
+  // is dropped silently. Fill the lists first, then set each value.
+  syncCrossFields();
   crossMetric.value = payload.metric;
   syncCrossFields();
   crossType.value = payload.feature_type;
@@ -4500,23 +4505,36 @@ function renderDrugFeature(data, query) {
   }
 
   result.querySelectorAll("[data-df-pair]").forEach(button => {
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
       const project = button.dataset.dfPair;
       const metric = query.metric;
-      // The Pair form's metric, omic and tumor choices all depend on the drug
-      // project, so point it at this result before re-syncing. Doing it in two
-      // passes lets the metric select be populated for the new project first.
+      // The Pair form's selects cascade (project -> metric -> type -> omic),
+      // and assigning a value to a select that does not have that option is
+      // dropped silently. Fill the lists first, then set each value, so the
+      // form shows the dataset the reader clicked.
+      if (!pairsLoaded) await ensurePairFields().catch(() => {});
+      if (!pairPanelPrimed) {
+        pairPanelPrimed = true;
+        syncPairFields();
+      }
       modelSelect.value = "all";
+      syncPairFields();
       projectSelect.value = project;
       syncPairFields();
       if ([...metricSelect.options].some(option => option.value === metric)) {
         metricSelect.value = metric;
       }
+      syncPairFields();
       pairDrug.value = drug;
       syncPairFields();
       closePairDrug();
       location.hash = "pair";
       renderNavigation(true);
+      if (projectSelect.value !== project) {
+        setStatus("pair-status",
+          `${projectLabel(project)} does not carry ${metricLabel(metric)}; the form shows ` +
+          `${projectSelect.value ? projectLabel(projectSelect.value) : "no dataset"}.`, true);
+      }
     });
   });
 
