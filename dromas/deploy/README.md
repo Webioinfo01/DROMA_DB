@@ -78,6 +78,19 @@ MSigDB is CC BY 4.0 — keep the attribution in any redistribution. The
 
 ## Without Docker
 
+For local work, one command starts everything (API, MCP and the status panel)
+under restart loops:
+
+```bash
+dromas/scripts/dev-stack.sh start    # api :8760, mcp :8001, panel :8010
+dromas/scripts/dev-stack.sh status
+dromas/scripts/dev-stack.sh stop
+```
+
+PIDs go to `scratch/run/`, logs to `scratch/logs/`; ports can be overridden
+with `DROMAS_PORT`, `DROMAS_MCP_PORT` and `DROMAS_PANEL_PORT`. The individual
+commands, for a setup outside this checkout:
+
 ```bash
 # API
 DROMAS_DB=$PWD/Input/droma.sqlite \

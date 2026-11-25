@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Bring the whole local DROMAS stack up or down with one command.
+#
+#   dromas/scripts/dev-stack.sh start    # api + mcp + panel
+#   dromas/scripts/dev-stack.sh stop
+#   dromas/scripts/dev-stack.sh status
+#
+# Endpoints (all loopback):
+#   api    http://127.0.0.1:$DROMAS_PORT/           web page + /api/*
+#   mcp    http://127.0.0.1:$DROMAS_MCP_PORT/mcp    forwards to the api
+#   panel  http://127.0.0.1:$DROMAS_PANEL_PORT/     status + log tails
+#
+# Every service runs under a small restart loop: an exit is appended to its
+# log and the service comes back after 3 s, so a crash shows up on the panel
+# instead of silently disappearing. PIDs live in scratch/run/, logs in
+# scratch/logs/. This is a development helper; the deployment path is
+# dromas/deploy/.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+RUN="$ROOT/scratch/run"
+LOG="$ROOT/scratch/logs"
+API_PORT="${DROMAS_PORT:-8760}"
+MCP_PORT="${DROMAS_MCP_PORT:-8001}"
+PANEL_PORT="${DROMAS_PANEL_PORT:-8010}"
+PYTHON="$ROOT/dromas/mcp/.venv/bin/python"
+
+# Internal: one supervisor per service, started detached from `start`.
+if [[ "${1:-}" == "__supervise" ]]; then
+  shift
+  set +e
+  name="$1"; shift
+  echo $$ > "$RUN/$name.loop.pid"
+  while : ; do
+    "$@" >> "$LOG/$name.log" 2>&1 &
+    child=$!
+    echo "$child" > "$RUN/$name.pid"
+    wait "$child"
+    rc=$?
+    echo "[dev-stack] $name exited rc=$rc at $(date '+%F %T')" >> "$LOG/$name.log"
+    sleep 3
+  done
+fi
+
+pid_alive() {
+  local pid="${1:-}"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+port_up() {
+  curl -s -m 1 -o /dev/null "http://127.0.0.1:$1/" 2>/dev/null
+}
+
+# start <name> <command...>
+start() {
+  local name="$1"; shift
+  if pid_alive "$(cat "$RUN/$name.loop.pid" 2>/dev/null || true)"; then
+    echo "  $name    already running" >&2
+    return 0
+  fi
+  local port
+  case "$name" in
+    api)   port="$API_PORT" ;;
+    mcp)   port="$MCP_PORT" ;;
+    panel) port="$PANEL_PORT" ;;
+  esac
+  if port_up "$port"; then
+    echo "  $name    port $port is taken by a process this script does not own; skipping" >&2
+    return 1
+  fi
+  nohup bash "$0" __supervise "$name" "$@" >/dev/null 2>&1 &
+  for _ in $(seq 1 40); do
+    pid_alive "$(cat "$RUN/$name.pid" 2>/dev/null || true)" && return 0
+    sleep 0.25
+  done
+  echo "  $name    did not come up; see $LOG/$name.log" >&2
+  return 1
+}
+
+stop() {
+  local name="$1"
+  local loop child
+  loop="$(cat "$RUN/$name.loop.pid" 2>/dev/null || true)"
+  child="$(cat "$RUN/$name.pid" 2>/dev/null || true)"
+  # Kill the supervisor first so nothing restarts the child behind our back,
+  # then the child itself.
+  pid_alive "$loop" && kill "$loop" 2>/dev/null || true
+  pid_alive "$child" && kill "$child" 2>/dev/null || true
+  rm -f "$RUN/$name.loop.pid" "$RUN/$name.pid"
+}
+
+status() {
+  printf '%-6s %-24s %-8s %-7s %s\n' SERVICE ENDPOINT PID UPTIME STATE
+  local name port url pid etime state
+  for name in api mcp panel; do
+    case "$name" in
+      api)   port="$API_PORT";   url="http://127.0.0.1:$API_PORT/" ;;
+      mcp)   port="$MCP_PORT";   url="http://127.0.0.1:$MCP_PORT/mcp" ;;
+      panel) port="$PANEL_PORT"; url="http://127.0.0.1:$PANEL_PORT/" ;;
+    esac
+    pid="$(cat "$RUN/$name.pid" 2>/dev/null || true)"
+    if pid_alive "$pid"; then
+      etime="$(ps -p "$pid" -o etime= 2>/dev/null | tr -d ' ')"
+      state="up"
+    else
+      etime="-"
+      pid="-"
+      state="down"
+    fi
+    printf '%-6s %-24s %-8s %-7s %s\n' "$name" "$url" "$pid" "$etime" "$state"
+  done
+}
+
+require_mcp_venv() {
+  [[ -x "$PYTHON" ]] && return 0
+  echo "missing $PYTHON" >&2
+  echo "create it with: cd $ROOT/dromas/mcp && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2
+  exit 1
+}
+
+mkdir -p "$RUN" "$LOG"
+
+case "${1:-}" in
+  start)
+    require_mcp_venv
+    start api env \
+      DROMAS_DB="$ROOT/Input/droma.sqlite" \
+      DROMAS_CTRDB="$ROOT/Input/ctrdb.sqlite" \
+      DROMAS_PORT="$API_PORT" \
+      Rscript "$ROOT/dromas/Rpackage/DROMAS/inst/api/plumber.R"
+    start mcp env \
+      DROMAS_API_URL="http://127.0.0.1:$API_PORT" \
+      DROMAS_MCP_PORT="$MCP_PORT" \
+      "$PYTHON" "$ROOT/dromas/mcp/server.py"
+    start panel env \
+      DROMAS_PANEL_API_PORT="$API_PORT" \
+      DROMAS_PANEL_MCP_PORT="$MCP_PORT" \
+      DROMAS_PANEL_PORT="$PANEL_PORT" \
+      DROMAS_LOG_DIR="$LOG" \
+      python3 "$ROOT/dromas/scripts/panel.py"
+    echo
+    status
+    echo
+    echo "panel:  http://127.0.0.1:$PANEL_PORT/"
+    echo "web:    http://127.0.0.1:$API_PORT/"
+    echo "mcp:    http://127.0.0.1:$MCP_PORT/mcp"
+    echo "logs:   $LOG/{api,mcp,panel}.log"
+    ;;
+  stop)
+    for name in panel mcp api; do
+      stop "$name"
+      echo "  $name    stopped"
+    done
+    ;;
+  status)
+    status
+    ;;
+  *)
+    echo "usage: $(basename "$0") start|stop|status" >&2
+    exit 2
+    ;;
+esac
