@@ -9,6 +9,7 @@ plotMetaVolcano(
   p_threshold = 0.05,
   effect_threshold = 0,
   label_top = 5,
+  labels = NULL,
   title = "Drug-omic screen",
   surface = c("light", "dark")
 )
@@ -20,7 +21,15 @@ plotMetaVolcano(
 
 \item{label_top}{Number of most extreme hits to label \strong{per direction}
 (the most positive effects among the significant, and the most
-negative). Fewer significant points label them all.}
+negative). Fewer significant points label them all. At most 10, so a
+figure never carries more than 20 automatic labels.}
+
+\item{labels}{Optional feature ids to label instead of the automatic
+tails, e.g. the genes a reader wants to follow across figures. At most
+20. A name that the screen did not test is reported back on the plot's
+\code{"labels_unmatched"} attribute and drawn nowhere; a tested feature that
+did not pass the thresholds is labelled like any other (the point keeps
+its own colour, so the reader can see it is not a hit).}
 
 \item{title}{Plot title.}
 
@@ -28,7 +37,9 @@ negative). Fewer significant points label them all.}
 with light marks, for a dark background).}
 }
 \value{
-A ggplot object.
+A ggplot object. Its data carries \code{q_value} (when the table has
+one) and a \code{labelled} column, so the CSV a reader downloads says which
+points the figure annotated.
 }
 \description{
 Volcano plot of a batch screen

@@ -592,20 +592,88 @@ createForestPlot <- function(x, meta = NULL,
     .dromas_theme(surface = surface)
 }
 
+#' The rows a volcano labels, and the names it could not find
+#'
+#' Two ways to pick them, and one rule that makes both honest: the figure
+#' must be able to say whose label it drew. `labels` wins over the automatic
+#' tails because a reader who names a gene means that gene, not that gene
+#' plus five more.
+#' @param df The plotted table (`feature_id`, `group`, `effect_size`).
+#' @param label_top Rows per direction in the automatic mode.
+#' @param labels Explicit ids, or `NULL` for the automatic mode.
+#' @return The labelled rows, with the names no row matched on the
+#'   `"labels_unmatched"` attribute.
+#' @noRd
+.dromas_volcano_labels <- function(df, label_top = 5L, labels = NULL,
+                                   max_labels = 20L) {
+  if (!is.null(labels)) {
+    labels <- unique(trimws(as.character(unlist(labels, use.names = FALSE))))
+    labels <- labels[!is.na(labels) & nzchar(labels)]
+    if (length(labels) > max_labels) {
+      stop(sprintf("at most %d features can be labelled (got %d)",
+                   max_labels, length(labels)), call. = FALSE)
+    }
+    if (!length(labels)) labels <- character(0)
+    # Feature ids are matched the way the screen matches a name the user
+    # typed: case-insensitively, on the table the figure actually draws.
+    index <- match(tolower(labels), tolower(df$feature_id))
+    out <- df[index[!is.na(index)], , drop = FALSE]
+    attr(out, "labels_unmatched") <- labels[is.na(index)]
+    return(out)
+  }
+
+  label_top <- as.integer(label_top)[[1]]
+  if (length(label_top) != 1L || is.na(label_top) ||
+      label_top < 0L || label_top * 2L > max_labels) {
+    stop(sprintf("'label_top' must be between 0 and %d", max_labels %/% 2L),
+         call. = FALSE)
+  }
+  sig <- df[df$group != "NS", , drop = FALSE]
+  if (!nrow(sig) || label_top == 0L) {
+    out <- sig[0L, , drop = FALSE]
+    attr(out, "labels_unmatched") <- character(0)
+    return(out)
+  }
+  # Label the tails, not the smallest p-values: the most negative effects
+  # among the significant points and the most positive ones. A p-value
+  # ranking buries the direction story in the middle of the cloud.
+  # (reference: DROMA_R plotMetaVolcano, top_label_each)
+  tails <- rbind(
+    utils::head(sig[order(sig$effect_size), , drop = FALSE], label_top),
+    utils::head(sig[order(-sig$effect_size), , drop = FALSE], label_top)
+  )
+  # With fewer significant points than 2 * label_top both tails pick the
+  # same rows and the label is drawn twice (once with a leader, once
+  # without); one row per feature.
+  tails <- tails[!duplicated(tails$feature_id), , drop = FALSE]
+  attr(tails, "labels_unmatched") <- character(0)
+  tails
+}
+
 #' Volcano plot of a batch screen
 #'
 #' @param x A result of [batchFindSignificantFeatures()] or its `$data`.
 #' @param p_threshold,effect_threshold Thresholds drawn on the plot.
 #' @param label_top Number of most extreme hits to label **per direction**
 #'   (the most positive effects among the significant, and the most
-#'   negative). Fewer significant points label them all.
+#'   negative). Fewer significant points label them all. At most 10, so a
+#'   figure never carries more than 20 automatic labels.
+#' @param labels Optional feature ids to label instead of the automatic
+#'   tails, e.g. the genes a reader wants to follow across figures. At most
+#'   20. A name that the screen did not test is reported back on the plot's
+#'   `"labels_unmatched"` attribute and drawn nowhere; a tested feature that
+#'   did not pass the thresholds is labelled like any other (the point keeps
+#'   its own colour, so the reader can see it is not a hit).
 #' @param title Plot title.
 #' @param surface `"light"` (white card) or `"dark"` (transparent background
 #'   with light marks, for a dark background).
-#' @return A ggplot object.
+#' @return A ggplot object. Its data carries `q_value` (when the table has
+#'   one) and a `labelled` column, so the CSV a reader downloads says which
+#'   points the figure annotated.
 #' @export
 plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
-                            label_top = 5, title = "Drug-omic screen",
+                            label_top = 5, labels = NULL,
+                            title = "Drug-omic screen",
                             surface = c("light", "dark")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
@@ -620,6 +688,9 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
     p_value = x$p_value,
     stringsAsFactors = FALSE
   )
+  # The screen's own FDR travels with the figure: a reader who downloads the
+  # table behind it should not have to re-derive q from an invisible test set.
+  if (!is.null(x$q_value)) df$q_value <- as.numeric(x$q_value)
   df <- df[is.finite(df$effect_size) & is.finite(df$p_value) &
              df$p_value > 0, , drop = FALSE]
   df$log_p <- -log10(df$p_value)
@@ -631,23 +702,10 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   n_up <- sum(df$group == "Up")
   n_down <- sum(df$group == "Down")
 
-  # Label the tails, not the smallest p-values: the most negative effects
-  # among the significant points and the most positive ones. A p-value
-  # ranking buries the direction story in the middle of the cloud.
-  # (reference: DROMA_R plotMetaVolcano, top_label_each)
-  sig <- df[df$group != "NS", , drop = FALSE]
-  labelled <- if (nrow(sig) == 0L) {
-    sig
-  } else {
-    tails <- rbind(
-      utils::head(sig[order(sig$effect_size), , drop = FALSE], label_top),
-      utils::head(sig[order(-sig$effect_size), , drop = FALSE], label_top)
-    )
-    # With fewer significant points than 2 * label_top both tails pick the
-    # same rows and the label is drawn twice (once with a leader, once
-    # without); one row per feature.
-    tails[!duplicated(tails$feature_id), , drop = FALSE]
-  }
+  labelled <- .dromas_volcano_labels(df, label_top = label_top,
+                                     labels = labels)
+  labels_unmatched <- attr(labelled, "labels_unmatched")
+  df$labelled <- df$feature_id %in% labelled$feature_id
 
   effect_note <- if (effect_threshold > 0) {
     sprintf(" & |rho| >= %.3g", effect_threshold)
@@ -690,7 +748,12 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
                   subtitle = sprintf("%d features; %d up, %d down pass p <= %.3g%s",
                                      nrow(df), n_up, n_down, p_threshold,
                                      effect_note)) +
-    .dromas_theme(surface = surface)
+    .dromas_theme(surface = surface) -> plot
+
+  # A name the screen did not test cannot be drawn, so the caller has to be
+  # able to say which ones those were instead of letting them vanish.
+  attr(plot, "labels_unmatched") <- labels_unmatched
+  plot
 }
 
 #' ROC curve for clinical response classification

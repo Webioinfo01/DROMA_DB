@@ -127,6 +127,63 @@ test_that("plotMetaVolcano() labels every significant gene once", {
   expect_identical(ring[[1]]$data$feature_id, dup_labelled$feature_id)
 })
 
+test_that("plotMetaVolcano() labels the features a reader names", {
+  screen <- data.frame(
+    feature_id = c("AGAP2", "SLC35F5", "PTTG1IP", "MMP24", "TRNP1", "GRAMD2B"),
+    effect_size = c(-0.41, 0.40, 0.39, 0.38, 0.36, 0.05),
+    p_value = c(1e-20, 1e-19, 1e-18, 1e-17, 1e-16, 0.40),
+    q_value = c(1e-16, 1e-15, 1e-14, 1e-13, 1e-12, 0.35),
+    stringsAsFactors = FALSE
+  )
+  p <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.2,
+                       labels = c("slc35f5", "AGAP2", "NOT_A_GENE"))
+  repel <- vapply(p$layers, function(l) inherits(l$geom, "GeomTextRepel"),
+                  logical(1))
+  labelled <- p$layers[[which(repel)]]$data
+  # the named genes win over the automatic tails, matched case-insensitively
+  # against the table's own spelling
+  expect_setequal(labelled$feature_id, c("SLC35F5", "AGAP2"))
+  expect_identical(attr(p, "labels_unmatched"), "NOT_A_GENE")
+  # the data behind the figure says which rows were annotated
+  expect_setequal(p$data$feature_id[p$data$labelled],
+                  c("SLC35F5", "AGAP2"))
+  expect_equal(sum(p$data$labelled), 2L)
+  # the FDR travels with the figure, so its CSV can be read without the screen
+  expect_equal(p$data$q_value[p$data$feature_id == "AGAP2"], 1e-16)
+
+  # a named gene that missed the thresholds is still labelled: the point
+  # keeps the colour of its group, so the reader sees it is not a hit
+  hitless <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.2,
+                             labels = "GRAMD2B")
+  hitless_repel <- vapply(hitless$layers, function(l) {
+    inherits(l$geom, "GeomTextRepel")
+  }, logical(1))
+  expect_identical(hitless$layers[[which(hitless_repel)]]$data$feature_id,
+                   "GRAMD2B")
+  expect_identical(as.character(
+    hitless$data$group[hitless$data$feature_id == "GRAMD2B"]), "NS")
+})
+
+test_that("plotMetaVolcano() refuses more labels than a figure can carry", {
+  screen <- data.frame(
+    feature_id = sprintf("G%02d", 1:30),
+    effect_size = seq(-0.9, 0.9, length.out = 30),
+    p_value = 10^seq(-10, -1, length.out = 30),
+    stringsAsFactors = FALSE
+  )
+  expect_error(
+    plotMetaVolcano(screen, labels = sprintf("G%02d", 1:21)),
+    "at most 20"
+  )
+  expect_error(plotMetaVolcano(screen, label_top = 11), "between 0 and 10")
+  # the cap is on labels drawn, not on the table: ten per side is still legal
+  p <- plotMetaVolcano(screen, label_top = 10)
+  expect_equal(sum(p$data$labelled), 20L)
+  # zero turns the annotation off without touching the colours
+  plain <- plotMetaVolcano(screen, label_top = 0)
+  expect_false(any(plain$data$labelled))
+})
+
 test_that("createForestPlot() writes the pooled estimate at the bottom", {
   stats <- data.frame(
     study = c("A x B", "C x D", "E x F"),
