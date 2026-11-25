@@ -171,7 +171,7 @@
 .dromas_cross_screen_samples <- function(combos, screen_projects) {
   out <- lapply(screen_projects, function(project) {
     used <- unlist(lapply(combos, function(combo) {
-      if (identical(combo$screen_project, project)) combo$a
+      if (identical(combo$screen_project, project)) combo[["a"]]
     }), use.names = FALSE)
     unique(as.character(used))
   })
@@ -320,6 +320,11 @@
       if (is.null(failure)) return(combo)
       combo$problem <- conditionMessage(failure)
       combo$n_matched <- NA_integer_
+      # removes both elements (a NULL assigned to a list field deletes it).
+      # The column lists are therefore read by exact name everywhere
+      # (`combo[["a"]]`): a bare `combo$a` on this combination would
+      # partial-match `anchor_project` and hand a project name to
+      # dromas_load_matrix() as a sample column.
       combo$a <- NULL
       combo$b <- NULL
       combo
@@ -343,8 +348,8 @@
 .dromas_combo_pairs <- function(setup, combo) {
   anchor <- setup$anchor_sources[[combo$anchor_project]]$values
   screen <- setup$screen_sources[[combo$screen_project]]$values
-  anchor_values <- anchor[combo$b]
-  sub <- screen[, combo$a, drop = FALSE]
+  anchor_values <- anchor[combo[["b"]]]
+  sub <- screen[, combo[["a"]], drop = FALSE]
   keep <- is.finite(anchor_values)
   sub <- sub[, keep, drop = FALSE]
   anchor_values <- anchor_values[keep]
@@ -513,7 +518,7 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     values <- .dromas_pair_values(
       setup$screen_sources[[combo$screen_project]]$values,
       setup$anchor_sources[[combo$anchor_project]]$values,
-      data.frame(a = combo$a, b = combo$b)
+      data.frame(a = combo[["a"]], b = combo[["b"]])
     )
     if (isTRUE(zscore)) {
       s <- stats::sd(values$expression)

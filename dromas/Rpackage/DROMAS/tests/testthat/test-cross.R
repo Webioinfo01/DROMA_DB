@@ -179,3 +179,47 @@ test_that("dromas_api_cross() validates required parameters", {
 
   expect_error(dromas_api_cross(con, list(feature = "CACNA1H")), "required")
 })
+
+test_that("a skipped combination contributes no screen columns", {
+  # A drug missing from one response dataset skips its combinations. Their
+  # column lists are dropped from the combination (x$a <- NULL on a list
+  # *removes* the element), and a later `combo$a` then partial-matches
+  # `anchor_project` and returns the project's name. Those names reached
+  # dromas_load_matrix() as sample columns and were resolved by alias.
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  drug_projects <- c("CCLE", "GDSC2")
+  omic_projects <- c("CCLE", "GDSC")
+  # a drug CCLE has and GDSC2 does not: the GDSC2 combinations are skipped
+  ccle_drugs <- DROMAS:::.dromas_first_feature_ids(con, "CCLE_drug_auc", Inf)
+  gdsc2_drugs <- DROMAS:::.dromas_first_feature_ids(con, "GDSC2_drug_auc", Inf)
+  only_ccle <- setdiff(ccle_drugs, gdsc2_drugs)
+  skip_if(length(only_ccle) == 0L)
+  anchor <- only_ccle[[1]]
+
+  setup <- DROMAS:::.dromas_cross_setup(
+    con, "features", drug_projects, omic_projects, anchor
+  )
+  skipped <- Filter(function(k) !is.null(k$problem), setup$combos)
+  expect_gt(length(skipped), 0L)
+  expect_true(all(grepl("^Drug not found", vapply(skipped, function(k) k$problem, character(1)))))
+
+  # every combination that failed has lost its column lists ...
+  expect_true(all(vapply(skipped, function(k) is.null(k[["a"]]) && is.null(k[["b"]]), logical(1))))
+  # ... so the columns to read are real sample columns of the table, nothing else
+  screen <- DROMAS:::.dromas_cross_screen_samples(setup$combos, omic_projects)
+  for (project in names(screen)) {
+    columns <- DROMAS:::.dromas_sample_columns(con, paste0(project, "_mRNA"))
+    expect_true(all(screen[[project]] %in% columns),
+                info = sprintf("%s: not sample columns: %s", project,
+                               paste(setdiff(screen[[project]], columns), collapse = ", ")))
+  }
+  # the list is the union of the surviving combinations' columns
+  alive <- Filter(function(k) is.null(k$problem), setup$combos)
+  expected <- unlist(lapply(alive, function(k) k[["a"]]), use.names = FALSE)
+  expect_identical(sort(unique(unlist(screen, use.names = FALSE))), sort(unique(expected)))
+  # a skipped combination still reports which datasets it was
+  expect_identical(skipped[[1]]$drug_project, "GDSC2")
+})
