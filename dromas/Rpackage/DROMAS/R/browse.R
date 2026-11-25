@@ -423,6 +423,9 @@ dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
   limit <- max(1L, min(500L, as.integer(limit)))
   offset <- max(0L, as.integer(offset))
   if (identical(feature_type, "pathway")) {
+    # Same refusal as the feature search: no pathway features on a dataset
+    # whose expression is z-scored.
+    .dromas_pathway_mrna_table(con, project)
     collection <- .dromas_geneset_default_if_null(geneset_collection)
     sets <- dromas_geneset_sets(collection, query = query, limit = limit,
                                 offset = offset)

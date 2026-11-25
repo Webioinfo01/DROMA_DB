@@ -57,10 +57,32 @@ dromas_pathway_parse <- function(table) {
   list(project = project, collection = collection)
 }
 
+#' Wide mRNA tables that can carry pathway scores
+#'
+#' GSVA estimates a kernel density over each sample's genes, so it needs
+#' expression on its measured scale. A `_zscore` table has been standardised
+#' per gene, which removes that distribution and is not reversible, so scores
+#' computed on it are not comparable to the log2 datasets. HKUPDO and LICOB
+#' store their mRNA only as z-scores and are therefore not pathway datasets.
+#'
+#' @param con A read-only DROMAS connection.
+#' @param project Project name.
+#' @return Character vector of wide, non-z-scored mRNA table names.
+#' @keywords internal
+#' @noRd
+.dromas_pathway_expression_tables <- function(con, project) {
+  tables <- .dromas_feature_type_tables(con, project, "mRNA")
+  tables <- tables[vapply(tables, function(t) {
+    identical(.dromas_table_layout(con, t), "wide")
+  }, logical(1))]
+  tables[!grepl("_zscore$", tables)]
+}
+
 #' Projects that can carry pathway scores
 #'
-#' Pathway scores need an mRNA matrix, so only projects with a wide mRNA
-#' table qualify.
+#' Pathway scores need mRNA on its measured scale, so only projects with a
+#' wide, non-z-scored mRNA table qualify. The z-scored expression datasets
+#' (HKUPDO, LICOB) are excluded.
 #'
 #' @param con A read-only DROMAS connection.
 #' @return Character vector of project names.
@@ -68,18 +90,22 @@ dromas_pathway_parse <- function(table) {
 dromas_projects_with_pathway <- function(con) {
   projects <- dromas_project_info(con)$project_name
   projects[vapply(projects, function(p) {
-    tables <- .dromas_feature_type_tables(con, p, "mRNA")
-    if (!length(tables)) return(FALSE)
-    identical(.dromas_table_layout(con, tables[[1]]), "wide")
+    length(.dromas_pathway_expression_tables(con, p)) > 0L
   }, logical(1))]
 }
 
 .dromas_pathway_mrna_table <- function(con, project) {
-  tables <- .dromas_feature_type_tables(con, project, "mRNA")
-  tables <- tables[vapply(tables, function(t) {
-    identical(.dromas_table_layout(con, t), "wide")
-  }, logical(1))]
+  tables <- .dromas_pathway_expression_tables(con, project)
   if (!length(tables)) {
+    wide <- .dromas_feature_type_tables(con, project, "mRNA")
+    wide <- wide[vapply(wide, function(t) {
+      identical(.dromas_table_layout(con, t), "wide")
+    }, logical(1))]
+    if (length(wide)) {
+      stop("Project ", project, " stores its mRNA as z-scores (", wide[[1]],
+           "); pathway scores need log2 expression, so this dataset has no ",
+           "pathway features", call. = FALSE)
+    }
     stop("Project ", project, " has no mRNA expression table; pathway scores ",
          "cannot be computed", call. = FALSE)
   }
@@ -196,13 +222,14 @@ dromas_gsva_scores <- function(con, project, collection,
     elapsed <- proc.time()[["elapsed"]] - started
   }
   storage.mode(scores) <- "double"
-  scale <- if (grepl("_zscore$", mrna)) "zscore" else "log2tpm"
+  # `.dromas_pathway_mrna_table()` only returns a measured-scale table, so the
+  # expression here is always log2; a z-scored dataset is refused above.
   out <- list(
     scores = scores,
     meta = list(
       project = project, collection = collection,
       collection_source = resolved$source,
-      expression_table = mrna, expression_scale = scale,
+      expression_table = mrna, expression_scale = "log2tpm",
       method = method, min_size = min_size, max_size = max_size,
       n_sets_used = sum(keep), n_sets_dropped = sum(!keep),
       dropped_sets = names(sets)[!keep],

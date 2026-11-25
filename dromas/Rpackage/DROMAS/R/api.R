@@ -382,6 +382,9 @@ dromas_api_features <- function(con, project, type = "mRNA",
                                 geneset_collection = NULL) {
   sort <- match.arg(sort)
   if (identical(type, "pathway")) {
+    # Refuse a dataset whose mRNA is z-scored: listing sets would promise a
+    # pathway feature the loader refuses to score.
+    .dromas_pathway_mrna_table(con, project)
     collection <- .dromas_geneset_default_if_null(geneset_collection)
     sets <- dromas_geneset_sets(collection, query = query,
                                 limit = limit, offset = 0L)
@@ -711,10 +714,14 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
     }
   }
 
-  # Pathway scores ride on the mRNA matrix: every mRNA pair can also be
-  # analysed as pathway scores over the same matched samples.
-  mrna_pairs <- Filter(function(pair) identical(pair$feature_type, "mRNA"),
-                       pairs)
+  # Pathway scores ride on the mRNA matrix: every mRNA pair of a dataset on the
+  # measured scale can also be analysed as pathway scores over the same matched
+  # samples. Z-scored mRNA datasets (HKUPDO, LICOB) get no pathway twin.
+  pathway_projects <- dromas_projects_with_pathway(con)
+  mrna_pairs <- Filter(function(pair) {
+    identical(pair$feature_type, "mRNA") &&
+      pair$omic_project %in% pathway_projects
+  }, pairs)
   pairs <- c(pairs, lapply(mrna_pairs, function(pair) {
     pair$feature_type <- "pathway"
     pair

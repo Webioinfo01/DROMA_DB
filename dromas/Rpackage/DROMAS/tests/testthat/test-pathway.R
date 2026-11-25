@@ -159,18 +159,50 @@ test_that("pair selection accepts pathway sets without computing scores", {
   )$feature)
 })
 
-test_that("pair sides advertise pathway pairs wherever mRNA exists", {
+test_that("pair sides advertise pathway pairs only for measured-scale mRNA", {
   skip_if_no_db()
-  sides <- dromas_api_pair_sides(con <- dromas_connect(dromas_test_db()),
-                                 feature_type = "mRNA", metric = "auc")
+  con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
-  types <- vapply(sides$compatible_pairs, `[[`, "", "feature_type")
-  expect_true("pathway" %in% types)
-  mrna <- Filter(function(p) p$feature_type == "mRNA", sides$compatible_pairs)
+  sides <- dromas_api_pair_sides(con, feature_type = "mRNA", metric = "auc")
   pathway <- Filter(function(p) p$feature_type == "pathway",
                     sides$compatible_pairs)
-  expect_equal(length(pathway), length(mrna))
-  # identical matched-sample counts: scores ride on the mRNA matrix
+  expect_true(length(pathway) > 0L)
+  # z-scored expression has no pathway twin
+  expect_false(any(vapply(pathway, function(p) {
+    p$omic_project %in% c("HKUPDO", "LICOB")
+  }, logical(1))))
+
+  # every measured-scale mRNA pair has a pathway twin with the same count
+  eligible <- Filter(function(p) {
+    identical(p$feature_type, "mRNA") &&
+      p$omic_project %in% dromas_projects_with_pathway(con)
+  }, sides$compatible_pairs)
+  key <- function(p) paste(p$drug_project, p$metric, p$omic_project, sep = "|")
+  expect_setequal(vapply(pathway, key, ""), vapply(eligible, key, ""))
   expect_equal(sort(vapply(pathway, `[[`, 0L, "n_matched")),
-               sort(vapply(mrna, `[[`, 0L, "n_matched")))
+               sort(vapply(eligible, `[[`, 0L, "n_matched")))
+})
+
+test_that("z-scored mRNA datasets have no pathway feature", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  eligible <- dromas_projects_with_pathway(con)
+  expect_true("CCLE" %in% eligible)
+  expect_false(any(c("HKUPDO", "LICOB") %in% eligible))
+
+  for (project in c("HKUPDO", "LICOB")) {
+    expect_error(.dromas_pathway_mrna_table(con, project), "z-scores")
+    expect_error(dromas_api_features(con, project, type = "pathway"),
+                 "z-scores")
+    expect_error(dromas_api_feature_catalog(con, project,
+                                            feature_type = "pathway"),
+                 "z-scores")
+    expect_error(dromas_api_pair_selection(
+      con, "CCLE", project, feature_type = "pathway", metric = "auc",
+      drug = "Paclitaxel", feature = "HALLMARK_TNFA_SIGNALING_VIA_NFKB"
+    ), "z-scores")
+  }
 })

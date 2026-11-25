@@ -405,7 +405,9 @@ def list_features(
         project: project name, e.g. "CCLE" (see list_projects).
         feature_type: "mRNA", "cnv", "meth", "proteinms", "proteinrppa",
             "mutation_gene", "mutation_site", "fusion", or "pathway" for GSVA
-            gene-set scores (see list_gene_sets).
+            gene-set scores (see list_gene_sets). Pathway scores need mRNA on
+            its measured scale; HKUPDO and LICOB store z-scores and have no
+            pathway feature.
         query: optional case-insensitive substring filter, e.g. "TP53".
         limit: maximum number of ids to return.
         gene_set_collection: collection id used when feature_type="pathway";
@@ -747,7 +749,9 @@ def drug_omic_pair(
         feature: feature id, e.g. "CACNA1H", "BRAF" or "BCR--ABL1".
         metric: "auc" (default) or "log10_ic50"; both are lower = more sensitive.
         feature_type: omics layer; event types (mutation_gene, mutation_site,
-            fusion) switch to the group comparison described above.
+            fusion) switch to the group comparison described above. "pathway"
+            scores gene sets with GSVA; it needs mRNA on its measured scale,
+            so HKUPDO and LICOB (z-scores) are refused.
         tumor_type: "all" or a tumor type filter applied through sample_anno.
         zscore: z-score expression within each dataset (continuous features
             only; ignored for event features).

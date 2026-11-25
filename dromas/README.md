@@ -73,6 +73,8 @@ so nothing is web-only or MCP-only:
 Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
 `{data, meta, plots}` where `plots` are base64 PNGs rendered by the R package.
+Pathway scores need mRNA on its measured scale: HKUPDO and LICOB store
+expression as z-scores, so they have no pathway feature and no pathway pair.
 The same payload carries `plot_data`: the table each figure was drawn from,
 so a downloaded CSV and the picture on screen cannot disagree. The
 cross-dataset scatter grid is the one exception on the wire: its points

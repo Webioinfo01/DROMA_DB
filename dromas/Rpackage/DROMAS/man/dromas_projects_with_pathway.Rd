@@ -13,6 +13,7 @@ dromas_projects_with_pathway(con)
 Character vector of project names.
 }
 \description{
-Pathway scores need an mRNA matrix, so only projects with a wide mRNA
-table qualify.
+Pathway scores need mRNA on its measured scale, so only projects with a
+wide, non-z-scored mRNA table qualify. The z-scored expression datasets
+(HKUPDO, LICOB) are excluded.
 }

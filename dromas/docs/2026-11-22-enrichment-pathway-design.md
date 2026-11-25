@@ -172,8 +172,10 @@ dromas_gsva_scores(con, project, collection,
                    min_size = 5L, max_size = 500L)
 ```
 
-- 输入：该 project 的 mRNA 矩阵（`dromas_load_matrix()` 读取，原尺度；
-  z-score 数据集照常读，`meta$expression_scale` 记录 `log2tpm` / `zscore`）。
+- 输入：该 project 的 mRNA 矩阵（`dromas_load_matrix()` 读取，原尺度）。
+  z-score 数据集（HKUPDO、LICOB）不参与：GSVA 的核密度依赖样本内的表达
+  分布，z-score 已经把它抹掉；`dromas_projects_with_pathway()`、四个分析
+  端点与 MCP 文档一致拒绝。
 - 基因匹配：GMT 符号与矩阵 `feature_id` 统一大写后取交集；匹配后小于
   `min_size` 的集合丢弃，`meta` 记录 `n_sets_used` / `n_sets_dropped`。
 - 输出：`sets × samples` 数值矩阵 + meta（集合 id、版本、sha、尺度、
