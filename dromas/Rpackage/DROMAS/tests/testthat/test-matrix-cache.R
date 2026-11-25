@@ -203,3 +203,18 @@ test_that("the API script reaches package internals only through :::", {
   # a script helper of the same prefix is not a package internal
   expect_identical(bare_internal_calls("x <- .dromas_not_in_the_package(1)"), character(0))
 })
+
+test_that("long feature lists still make a usable cache key", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  features <- paste0("GENE_", sprintf("%05d", seq_len(3000)))
+  samples <- paste0("S", seq_len(20))
+  key <- DROMAS:::.dromas_matrix_cache_key(
+    con, "CCLE_mRNA", features, "feature_id", samples
+  )
+  # R refuses variable names longer than 10,000 bytes; assign() is what the
+  # cache uses, and a 1,500-feature screen once hit that wall.
+  expect_lte(nchar(key), 64L)
+  expect_silent(assign(key, 1, envir = new.env()))
+})

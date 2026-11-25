@@ -127,12 +127,14 @@
 # The identity of a read: the database, the table, and the feature and
 # sample sets. Order does not matter, because dromas_load_matrix() returns
 # the columns in the order it was asked for and the rows in table order.
+# Hash it: a 1,500-feature request would otherwise create a key longer than
+# R's 10,000-byte limit for a variable name.
 .dromas_matrix_cache_key <- function(con, table, features, feature_col, samples) {
   collapse <- function(x) {
     if (is.null(x)) "*" else paste(sort(unique(as.character(x))), collapse = "\r")
   }
-  paste(.dromas_connection_key(con), table, feature_col,
-        collapse(features), collapse(samples), sep = "\n")
+  rlang::hash(paste(.dromas_connection_key(con), table, feature_col,
+                    collapse(features), collapse(samples), sep = "\n"))
 }
 
 .dromas_matrix_cache_get <- function(key, samples) {
