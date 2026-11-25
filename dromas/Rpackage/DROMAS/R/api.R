@@ -1307,6 +1307,17 @@ dromas_api_batch <- function(con, params) {
                              surface = surface)
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
+  significant <- res$significant
+  n_significant_positive <- if (is.null(significant) || !nrow(significant)) {
+    0L
+  } else {
+    sum(significant$effect_size > 0, na.rm = TRUE)
+  }
+  n_significant_negative <- if (is.null(significant) || !nrow(significant)) {
+    0L
+  } else {
+    sum(significant$effect_size < 0, na.rm = TRUE)
+  }
 
   list(
     status = "ok",
@@ -1322,6 +1333,8 @@ dromas_api_batch <- function(con, params) {
     metric_info = res$metric_info,
     n_features = nrow(res$data),
     n_significant = nrow(res$significant),
+    n_significant_positive = n_significant_positive,
+    n_significant_negative = n_significant_negative,
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = utils::head(res$data, top_n),
     plots = list(volcano = dromas_to_base64(
@@ -1387,6 +1400,20 @@ dromas_api_batch_advanced <- function(con, params) {
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   shown <- utils::head(res$data, top_n)
+  significant <- getSignificantFeatures(
+    res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
+  )
+  n_significant <- if (is.null(significant)) 0L else nrow(significant)
+  n_significant_positive <- if (is.null(significant) || !nrow(significant)) {
+    0L
+  } else {
+    sum(significant$effect_size > 0, na.rm = TRUE)
+  }
+  n_significant_negative <- if (is.null(significant) || !nrow(significant)) {
+    0L
+  } else {
+    sum(significant$effect_size < 0, na.rm = TRUE)
+  }
   studies <- if (nrow(res$studies)) {
     res$studies[res$studies$feature_id %in% shown$feature_id, , drop = FALSE]
   } else {
@@ -1401,9 +1428,9 @@ dromas_api_batch_advanced <- function(con, params) {
     metric_info = res$metric_info,
     n_features = nrow(res$data),
     n_combinations = nrow(res$summary),
-    n_significant = nrow(getSignificantFeatures(
-      res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
-    )),
+    n_significant = n_significant,
+    n_significant_positive = n_significant_positive,
+    n_significant_negative = n_significant_negative,
     summary = res$summary,
     skipped = res$skipped,
     feature_match = .dromas_feature_match_json(res$feature_match),

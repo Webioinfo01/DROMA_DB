@@ -825,10 +825,12 @@ function wireGeneSetDialog() {
 
 function enrichSource(payload) {
   return {
-    kind: "screen",
+    kind: payload.mode === "advanced" ? "advanced" : "screen",
     direction: payload.direction,
     drug_project: payload.drug_project,
     omics_project: payload.omics_project,
+    drug_projects: payload.drug_projects,
+    omic_projects: payload.omic_projects,
     drug: payload.drug,
     feature: payload.feature,
     feature_type: payload.feature_type,
@@ -847,7 +849,17 @@ function enrichBlock(payload, data) {
   const block = document.createElement("section");
   block.className = "enrich-block";
   const gseaReady = data.n_features >= 10;
-  const oraReady = data.n_significant >= 3;
+  const hasSplit = typeof data.n_significant_positive === "number"
+    && typeof data.n_significant_negative === "number";
+  const nPositive = hasSplit ? data.n_significant_positive : 0;
+  const nNegative = hasSplit ? data.n_significant_negative : 0;
+  const oraReady = hasSplit
+    ? nPositive >= 3 || nNegative >= 3
+    : data.n_significant >= 3;
+  const upReady = !hasSplit || nPositive >= 3;
+  const downReady = !hasSplit || nNegative >= 3;
+  const splitNote = hasSplit
+    ? ` (${fmt(nPositive)} up · ${fmt(nNegative)} down)` : "";
   block.innerHTML = `
     <h3>What do these hits tell us?</h3>
     <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.</p>
@@ -866,7 +878,14 @@ function enrichBlock(payload, data) {
       </div>
       <div class="enrich-card">
         <h4>ORA</h4>
-        <p>Uses the ${fmt(data.n_significant)} features that passed this screen's thresholds.</p>
+        <p>Uses the ${fmt(data.n_significant)} features that passed this screen's thresholds${splitNote}.</p>
+        <fieldset class="enrich-direction"${hasSplit ? "" : " hidden"}>
+          <legend>Genes</legend>
+          <label><input type="radio" name="ora-direction" value="both" checked> Both</label>
+          <label><input type="radio" name="ora-direction" value="positive"${upReady ? "" : " disabled"}> Up</label>
+          <label><input type="radio" name="ora-direction" value="negative"${downReady ? "" : " disabled"}> Down</label>
+        </fieldset>
+        ${hasSplit ? `<p class="enrich-direction-note">Up = higher feature values go with higher response (resistance); down = sensitivity.</p>` : ""}
         <button class="button secondary" type="button" data-enrich-method="ora"
           ${oraReady ? "" : "disabled"}>Run ORA</button>
       </div>
@@ -883,28 +902,47 @@ function enrichBlock(payload, data) {
   block.querySelector("#enrich-add").addEventListener("click", () => openGeneSetDialog("enrich"));
   const result = block.querySelector(".enrich-result");
   const status = block.querySelector("#enrich-status");
+  const directionInputs = [...block.querySelectorAll('input[name="ora-direction"]')];
+  const chosenDirection = () =>
+    directionInputs.find(input => input.checked)?.value || "both";
   block.querySelectorAll("[data-enrich-method]").forEach(button => {
     button.addEventListener("click", async () => {
       const method = button.dataset.enrichMethod;
-      status.textContent = method === "gsea" ? "Running GSEA…" : "Running ORA…";
+      const oraDirection = chosenDirection();
+      const directionLabel = method === "ora" && oraDirection !== "both"
+        ? ` (${oraDirection === "positive" ? "up" : "down"})` : "";
+      status.textContent = method === "gsea"
+        ? "Running GSEA…" : `Running ORA${directionLabel}…`;
       result.replaceChildren();
       try {
-        const res = await post("/api/enrich", {
+        const body = {
           collection: select.value,
           method,
           source: enrichSource(payload)
-        });
+        };
+        if (method === "ora") body.ora_direction = oraDirection;
+        const res = await post("/api/enrich", body);
         const table = method === "gsea" ? res.data.gsea : res.data.ora;
         const caption = method === "gsea" ? "GSEA enrichment" : "Over-representation";
+        const ups = (table || []).filter(row => row.direction === "positive").length;
+        const downs = (table || []).filter(row => row.direction === "negative").length;
+        const split = method === "ora" && oraDirection !== "both"
+          ? ` (${oraDirection === "positive" ? "up" : "down"})`
+          : ups || downs ? ` (${fmt(ups)} up · ${fmt(downs)} down)` : "";
         status.textContent = table?.length
-          ? `${fmt(table.length)} gene sets tested.`
+          ? `${fmt(table.length)} gene sets tested${split}.`
           : "No gene set passed the size filter.";
-        const figure = res.plots?.[method];
-        if (figure) {
-          const img = document.createElement("img");
-          img.src = `data:image/png;base64,${figure}`;
-          img.alt = caption;
-          result.append(img);
+        if (res.plots?.[method]) {
+          result.insertAdjacentHTML("beforeend", figures(
+            { [method]: res.plots[method] },
+            { [method]: caption },
+            {
+              name: `DROMAS_${method}`,
+              file: format => post("/api/enrich", { ...body, format })
+                .then(response => response.plots),
+              data: res.plot_data
+            }
+          ));
         }
         if (table?.length) {
           const columns = method === "gsea"
@@ -914,11 +952,15 @@ function enrichBlock(payload, data) {
             : [{ key: "set", label: "Gene set" }, { key: "n_overlap", label: "Hits" },
                { key: "set_size", label: "Size" }, { key: "p_value", label: "p-value" },
                { key: "p_adjust", label: "FDR" }, { key: "genes", label: "Genes", wide: true }];
+          if (method === "ora" && table.some(row => row.direction)) {
+            columns.unshift({
+              key: "direction", label: "Direction",
+              format: value => value === "positive" ? "Up" : "Down"
+            });
+          }
           result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
-            method === "gsea"
-              ? { header: "Pair", label: "Inspect →",
-                  onClick: row => openPathwayInPair(select.value, row.set, payload) }
-              : null));
+            { header: "Pair", label: "Inspect →",
+              onClick: row => openPathwayInPair(select.value, row.set, payload) }));
         }
       } catch (error) {
         status.textContent = error.message;
@@ -3156,6 +3198,8 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         { key: "omics_project", label: "Omics dataset" },
         { key: "reason", label: "Reason" }
       ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped"));
+      const enrich = enrichBlock(payload, data);
+      if (enrich) result.append(enrich);
     }
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&

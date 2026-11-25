@@ -1218,5 +1218,30 @@ td.action { white-space: nowrap; text-align: right; }
 }
 .enrich-card h4 { margin: 0; font-size: 0.95rem; }
 .enrich-card p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.enrich-direction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.enrich-direction legend {
+  float: left;
+  margin-right: 2px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.enrich-direction label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.85rem;
+}
+.enrich-direction label:has(input:disabled) { opacity: 0.45; }
+.enrich-direction input { accent-color: var(--accent); }
+.enrich-direction-note { font-size: 0.78rem; }
 .enrich-result { display: grid; gap: 10px; }
 .enrich-result img { max-width: 100%; border-radius: var(--radius); }

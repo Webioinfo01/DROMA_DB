@@ -95,6 +95,67 @@ test_that("POST /api/enrich supports the list source", {
   )), "fewer than 10")
 })
 
+test_that("POST /api/enrich splits ORA by direction and exports SVG", {
+  skip_if_not_installed("clusterProfiler")
+  local_api_geneset_dirs()
+  rows <- function(ids, effect) lapply(ids, function(id) {
+    list(feature_id = id, effect_size = effect, p_value = 1e-4)
+  })
+  ids <- list(top = c("TP53", "BRCA1", "EGFR", "KRAS", "MYC"),
+              bottom = c("CDH1", "VIM", "CDH2", "FN1", "ZEB1"))
+  source <- list(
+    kind = "list",
+    ranking = c(rows(ids$top, 0.8), rows(ids$bottom, -0.8)),
+    universe = as.list(c(ids$top, ids$bottom))
+  )
+  res <- dromas_api_enrich(NULL, list(
+    collection = "test.v1.0", method = "ora", ora_direction = "both",
+    format = "svg", source = source
+  ))
+  expect_equal(res$format, "svg")
+  expect_setequal(unique(res$data$ora$direction),
+                  c("positive", "negative"))
+  expect_equal(nrow(res$plot_data$ora), 2L)
+  svg <- rawToChar(base64enc::base64decode(res$plots$ora))
+  expect_true(grepl("<svg", svg, fixed = TRUE))
+  up <- dromas_api_enrich(NULL, list(
+    collection = "test.v1.0", method = "ora", ora_direction = "positive",
+    source = source
+  ))
+  expect_true(all(up$data$ora$direction == "positive"))
+  expect_error(dromas_api_enrich(NULL, list(
+    collection = "test.v1.0", method = "ora", ora_direction = "up",
+    source = source
+  )), "ora_direction")
+})
+
+test_that("POST /api/enrich enriches a pooled advanced screen", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("clusterProfiler")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  collection <- dromas_geneset_collections()$id[[1]]
+  res <- dromas_api_enrich(con, list(
+    collection = collection, method = "ora", ora_direction = "both",
+    source = list(
+      kind = "advanced", direction = "features",
+      drug_projects = c("CCLE", "GDSC2"),
+      omic_projects = c("CCLE", "GDSC"),
+      drug = "Paclitaxel", metric = "auc", feature_type = "mRNA",
+      p_threshold = 0.05, effect_threshold = 0.2, min_samples = 3,
+      max_features = 200
+    )
+  ))
+  expect_equal(res$status, "ok")
+  expect_equal(res$source_kind, "advanced")
+  expect_gt(res$meta$ora$n_genes, 0L)
+  expect_equal(res$meta$ora$n_genes,
+               res$meta$ora$n_genes_positive + res$meta$ora$n_genes_negative)
+  expect_true(all(unique(res$data$ora$direction) %in%
+                    c("positive", "negative")))
+})
+
 test_that("POST /api/enrich with a screen source matches the screen", {
   skip_if_no_db()
   skip_if_no_genesets()
@@ -122,10 +183,32 @@ test_that("POST /api/enrich with a screen source matches the screen", {
                         geneset_collection = collection)
   expect_equal(res$status, "ok")
   expect_equal(res$meta$ora$n_genes, nrow(screen$significant))
+  expect_equal(res$meta$ora$n_genes_positive,
+               sum(screen$significant$effect_size > 0))
+  expect_equal(res$meta$ora$n_genes_negative,
+               sum(screen$significant$effect_size < 0))
   expect_equal(res$meta$ora$n_universe, nrow(screen$data))
+  expect_true(all(unique(res$data$ora$direction) %in%
+                    c("positive", "negative")))
+  expect_true(!is.null(res$plot_data$ora))
+  up <- dromas_api_enrich(con, modifyList(params,
+                                          list(ora_direction = "positive")))
+  expect_true(all(up$data$ora$direction == "positive"))
   # repeat call is served from the ranking cache with identical numbers
   # (clusterProfiler does not promise a stable order inside `genes`)
   again <- dromas_api_enrich(con, params)
-  key <- c("set", "n_overlap", "p_value", "p_adjust")
+  key <- c("set", "n_overlap", "p_value", "p_adjust", "direction")
   expect_equal(again$data$ora[key], res$data$ora[key])
+})
+
+test_that("the enrichment cache key stays short for long feature lists", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  features <- paste0("GENE_", sprintf("%05d", seq_len(3000)))
+  key <- DROMAS:::.dromas_enrich_cache_key(
+    con, list(kind = "screen", features = features, drug = "Paclitaxel")
+  )
+  expect_lte(nchar(key), 64L)
+  expect_silent(assign(key, 1, envir = new.env()))
 })

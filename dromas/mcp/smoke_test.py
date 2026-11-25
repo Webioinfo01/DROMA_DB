@@ -140,6 +140,28 @@ async def main() -> None:
         assert enrich_data["method"] == "ora"
         assert enrich_data["source_kind"] == "list"
 
+        # A pasted ranking splits ORA by effect sign; "positive" keeps only
+        # the up half and stamps the direction on every row.
+        split_genes = members["genes"][:20]
+        if len(split_genes) >= 6:
+            half = max(3, len(split_genes) // 2)
+            ranking = [
+                {"feature_id": gene,
+                 "effect_size": 0.5 if index < half else -0.5,
+                 "p_value": 1e-4}
+                for index, gene in enumerate(split_genes)
+            ]
+            split = _json_block(await client.call_tool("enrich", {
+                "collection": default,
+                "method": "ora",
+                "ora_direction": "positive",
+                "ranking": ranking,
+            }))
+            assert split["meta"]["ora"]["direction"] == "positive"
+            assert split["meta"]["ora"]["n_genes_positive"] == half
+            assert all(row["direction"] == "positive"
+                       for row in split["ora"])
+
         overview = await client.call_tool(
             "library_overview", {"view": "moa"},
         )

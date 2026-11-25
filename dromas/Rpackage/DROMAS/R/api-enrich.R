@@ -10,11 +10,13 @@
 
 .dromas_enrich_cache_key <- function(con, source) {
   fields <- sort(names(source))
-  paste(c(.dromas_connection_key(con),
-          paste(vapply(fields, function(f) paste(source[[f]], collapse = ","),
-                       character(1)),
-                fields, sep = "=", collapse = "|")),
-        collapse = "::")
+  # Hash it: an explicit feature list can make the raw key longer than R's
+  # 10,000-byte limit for a variable name.
+  rlang::hash(paste(c(.dromas_connection_key(con),
+                      paste(vapply(fields, function(f) {
+                        paste(source[[f]], collapse = ",")
+                      }, character(1)), fields, sep = "=", collapse = "|")),
+                    collapse = "::"))
 }
 
 .dromas_enrich_cache_put <- function(key, value) {
@@ -82,12 +84,10 @@
     ranking <- res$data
   }
 
-  significant <- getSignificantFeatures(
-    ranking, p_threshold = p_threshold, effect_threshold = effect_threshold
-  )
+  # The ranking is the single source of truth for the hit set; ORA derives
+  # and splits it inside the engine. Keeping a second, pre-filtered gene list
+  # here would let the two drift apart when the thresholds change.
   out <- list(ranking = ranking,
-              genes = if (is.null(significant)) character(0) else
-                significant$feature_id,
               p_threshold = p_threshold,
               effect_threshold = effect_threshold)
   .dromas_enrich_cache_put(key, out)
@@ -156,14 +156,19 @@ dromas_api_geneset_delete <- function(collection) {
 #'
 #' @param con A read-only DROMAS connection.
 #' @param params Decoded JSON body: `collection`, `method` (`"gsea"`,
-#'   `"ora"` or `"both"`), and `source`:
+#'   `"ora"` or `"both"`), `ora_direction` (`"both"`, `"positive"` or
+#'   `"negative"`; default `"both"`), `format` (`"png"`, `"svg"` or
+#'   `"pdf"`), `plot_data` (default `TRUE`) and `source`:
 #'   - `{"kind": "screen", ...}`: the screen parameters (see the design doc);
 #'     the ranking is regenerated with the engine and ORA hits follow the
 #'     screen thresholds.
+#'   - `{"kind": "advanced", ...}`: a pooled advanced screen; the same fields
+#'     as `/api/batch_advanced` plus the thresholds.
 #'   - `{"kind": "list", ranking = [...], genes = [...], universe = [...]}`:
 #'     a pasted ranking or gene list.
-#' @return A list with `status`, `data` (`gsea` and/or `ora` tables), `meta`
-#'   and `plots` (base64 PNGs).
+#' @return A list with `status`, `data` (`gsea` and/or `ora` tables), `meta`,
+#'   `plots` (base64 images in the requested format) and `plot_data` (the
+#'   rows behind each figure).
 #' @export
 dromas_api_enrich <- function(con, params) {
   collection <- .dromas_param_chr(params, "collection", NULL)
@@ -172,6 +177,13 @@ dromas_api_enrich <- function(con, params) {
   if (!method %in% c("gsea", "ora", "both")) {
     stop("'method' must be one of gsea, ora, both", call. = FALSE)
   }
+  ora_direction <- .dromas_param_chr(params, "ora_direction", "both")
+  if (!ora_direction %in% c("both", "positive", "negative")) {
+    stop("'ora_direction' must be one of both, positive, negative",
+         call. = FALSE)
+  }
+  format <- .dromas_param_format(params)
+  include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   source <- .dromas_param(params, "source", NULL)
   if (is.null(source) || !is.list(source)) {
     stop("'source' is required", call. = FALSE)
@@ -181,52 +193,85 @@ dromas_api_enrich <- function(con, params) {
   ranking <- NULL
   genes <- NULL
   universe <- NULL
+  use_q <- FALSE
   p_threshold <- .dromas_param_num(source, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(source, "effect_threshold", 0)
 
-  if (identical(kind, "screen")) {
+  if (kind %in% c("screen", "advanced")) {
     screen <- .dromas_screen_ranking(con, source)
     ranking <- screen$ranking
-    genes <- screen$genes
     # A screen always has a tested-feature background; the collection fallback
     # is for pasted lists only.
-    universe <- if (is.null(universe)) ranking$feature_id else universe
+    universe <- ranking$feature_id
     p_threshold <- screen$p_threshold
     effect_threshold <- screen$effect_threshold
   } else {
     ranking_raw <- .dromas_param(source, "ranking", NULL)
     if (!is.null(ranking_raw)) {
-      ranking <- if (is.data.frame(ranking_raw)) ranking_raw else
-        do.call(rbind, lapply(ranking_raw, function(row) {
+      if (is.data.frame(ranking_raw)) {
+        ranking <- ranking_raw
+      } else {
+        q <- vapply(ranking_raw, function(row) {
+          value <- row$q_value
+          if (is.null(value) || !length(value)) NA_real_ else as.numeric(value)
+        }, numeric(1))
+        ranking <- do.call(rbind, lapply(ranking_raw, function(row) {
           data.frame(feature_id = as.character(row$feature_id),
                      effect_size = as.numeric(row$effect_size),
                      p_value = as.numeric(row$p_value),
                      stringsAsFactors = FALSE)
         }))
+        if (any(!is.na(q))) ranking$q_value <- q
+      }
     }
     genes <- as.character(unlist(.dromas_param(source, "genes", NULL)))
     universe <- as.character(unlist(.dromas_param(source, "universe", NULL)))
+    use_q <- .dromas_param_lgl(source, "use_q", FALSE)
     if (!length(genes)) genes <- NULL
     if (!length(universe)) universe <- NULL
   }
 
   res <- dromas_enrich(ranking = ranking, genes = genes, universe = universe,
                        collection = collection, method = method,
+                       ora_direction = ora_direction,
                        p_threshold = p_threshold,
-                       effect_threshold = effect_threshold)
+                       effect_threshold = effect_threshold,
+                       use_q = use_q)
+
+  gsea_plot <- if (!is.null(res$gsea) && nrow(res$gsea$data)) {
+    plotEnrichGsea(res$gsea)
+  } else {
+    NULL
+  }
+  ora_plot <- if (!is.null(res$ora) && nrow(res$ora$data)) {
+    plotEnrichOra(res$ora)
+  } else {
+    NULL
+  }
+  ora_multi <- !is.null(res$ora) && "direction" %in% names(res$ora$data) &&
+    length(unique(res$ora$data$direction)) > 1L
+  ora_width <- if (isTRUE(ora_multi)) 9.5 else 7
+  ora_height <- if (isTRUE(ora_multi)) 5.5 else 5
 
   plots <- list()
-  if (!is.null(res$gsea) && nrow(res$gsea$data)) {
-    plots$gsea <- dromas_to_base64(plotEnrichGsea(res$gsea))
+  plot_data <- list()
+  if (!is.null(gsea_plot)) {
+    plots$gsea <- dromas_to_base64(gsea_plot, format = format,
+                                   width = 7, height = 5)
+    if (include_data) plot_data$gsea <- dromas_plot_data(gsea_plot)
   }
-  if (!is.null(res$ora) && nrow(res$ora$data)) {
-    plots$ora <- dromas_to_base64(plotEnrichOra(res$ora))
+  if (!is.null(ora_plot)) {
+    plots$ora <- dromas_to_base64(ora_plot, format = format,
+                                  width = ora_width, height = ora_height)
+    if (include_data) plot_data$ora <- dromas_plot_data(ora_plot)
   }
+
   list(
     status = "ok",
     collection = collection,
     method = method,
     source_kind = kind,
+    format = format,
     data = list(
       gsea = if (is.null(res$gsea)) NULL else res$gsea$data,
       ora = if (is.null(res$ora)) NULL else res$ora$data
@@ -238,6 +283,7 @@ dromas_api_enrich <- function(con, params) {
       gsea = if (is.null(res$gsea)) NULL else res$gsea$meta,
       ora = if (is.null(res$ora)) NULL else res$ora$meta
     ),
-    plots = plots
+    plots = plots,
+    plot_data = if (include_data) plot_data else NULL
   )
 }

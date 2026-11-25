@@ -9,11 +9,13 @@ plotEnrichOra(x, max_sets = 20L)
 \arguments{
 \item{x}{Result of \code{\link[=dromas_enrich_ora]{dromas_enrich_ora()}}.}
 
-\item{max_sets}{Rows to draw.}
+\item{max_sets}{Rows to draw per direction.}
 }
 \value{
 ggplot.
 }
 \description{
-Dot plot of ORA results
+When the table carries both effect directions the plot facets them; each
+direction is corrected on its own, so the FDR column is comparable only
+inside a facet.
 }

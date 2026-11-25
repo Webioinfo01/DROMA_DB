@@ -10,7 +10,8 @@ dromas_enrich_ora(
   universe = NULL,
   p_adjust = "BH",
   min_size = 5L,
-  max_size = 500L
+  max_size = 500L,
+  direction = NULL
 )
 }
 \arguments{
@@ -24,6 +25,9 @@ dromas_enrich_ora(
 
 \item{min_size, max_size}{Gene-set size window after intersecting with the
 universe.}
+
+\item{direction}{Optional label (\code{"positive"} or \code{"negative"}) written to
+the table and the meta; the test itself is unchanged.}
 }
 \value{
 list with \code{data} (one row per set) and \code{meta}.

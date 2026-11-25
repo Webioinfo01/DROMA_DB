@@ -1,7 +1,7 @@
 # 富集增强：ORA 方向筛选与图导出
 
 日期：2026-11-25
-状态：待评审（设计稿）
+状态：已实现（2026-11-25）
 范围：在 `2026-11-22-enrichment-pathway-design.md` 的富集层上增加 ORA
 方向维度，并让富集图与全站图卡统一（主题、色标、下载）。引擎、API、web、
 MCP 四个面按 AGENTS 四步链路同步；统计口径只在 R 包实现一次。
@@ -314,3 +314,20 @@ ora_direction: str = "both"   # "both" | "positive" | "negative"
 | `docs/2026-11-22-enrichment-pathway-design.md` | 日期补记 |
 | `tests/testthat/test-enrich.R`、`test-enrich-api.R` | 新增用例 |
 | `mcp/smoke_test.py` | 方向参数 smoke |
+
+## 14. 实现补记（2026-11-25）
+
+- ORA 双方向的 facet 标签取 `Up` / `Down`，方向解释放进图 caption；
+  长集合名在轴上截断，表格与 CSV 保留原始 id。
+- `meta.ora$n_genes` = 本次请求实际参与 ORA 的命中数：`both` 为
+  up + down，单方向为该方向命中数；另给 `n_genes_positive` /
+  `n_genes_negative`。
+- clusterProfiler 在 `pvalueCutoff = 1` 时会保留零重叠集合，现统一剔除
+  （`n_overlap > 0`），否则方向拆分后的表会被对面的零行污染。
+- 高级批量结果也接入富集块：`source.kind = "advanced"` 走
+  `batchScreenAdvanced()`，与单库同一套方向与图。
+- `matrix-cache.R` 与富集排名缓存的 key 改为 `rlang::hash()`。原先把
+  特征列表直接拼进 key，1,500 个特征时超过 R 变量名 10,000 字节上限，
+  API 返回 `variable names are limited to 10000 bytes`（本次实测复现并修复）。
+- `use_q` 只对 list 来源显式暴露；screen 来源保持筛选页的 p 值口径，
+  保证 ORA 命中数与批量结果的 `n_significant` 一致。

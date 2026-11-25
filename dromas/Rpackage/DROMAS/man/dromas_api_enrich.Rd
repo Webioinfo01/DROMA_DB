@@ -10,18 +10,23 @@ dromas_api_enrich(con, params)
 \item{con}{A read-only DROMAS connection.}
 
 \item{params}{Decoded JSON body: \code{collection}, \code{method} (\code{"gsea"},
-\code{"ora"} or \code{"both"}), and \code{source}:
+\code{"ora"} or \code{"both"}), \code{ora_direction} (\code{"both"}, \code{"positive"} or
+\code{"negative"}; default \code{"both"}), \code{format} (\code{"png"}, \code{"svg"} or
+\code{"pdf"}), \code{plot_data} (default \code{TRUE}) and \code{source}:
 \itemize{
 \item \verb{\{"kind": "screen", ...\}}: the screen parameters (see the design doc);
 the ranking is regenerated with the engine and ORA hits follow the
 screen thresholds.
+\item \verb{\{"kind": "advanced", ...\}}: a pooled advanced screen; the same fields
+as \verb{/api/batch_advanced} plus the thresholds.
 \item \verb{\{"kind": "list", ranking = [...], genes = [...], universe = [...]\}}:
 a pasted ranking or gene list.
 }}
 }
 \value{
-A list with \code{status}, \code{data} (\code{gsea} and/or \code{ora} tables), \code{meta}
-and \code{plots} (base64 PNGs).
+A list with \code{status}, \code{data} (\code{gsea} and/or \code{ora} tables), \code{meta},
+\code{plots} (base64 images in the requested format) and \code{plot_data} (the
+rows behind each figure).
 }
 \description{
 POST /api/enrich handler

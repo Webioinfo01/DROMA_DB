@@ -176,6 +176,10 @@ test_that("dromas_api_batch() caps rows and returns a volcano plot", {
   expect_lte(res$n_features, 150L)
   expect_lte(nrow(res$data), 20L)
   expect_gt(res$n_significant, 0L)
+  expect_gte(res$n_significant_positive, 0L)
+  expect_gte(res$n_significant_negative, 0L)
+  expect_lte(res$n_significant_positive + res$n_significant_negative,
+             res$n_significant)
   expect_gt(nchar(res$plots$volcano), 1000)
 })
 

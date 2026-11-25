@@ -90,6 +90,104 @@ test_that("dromas_enrich refuses GSEA without a ranking", {
   expect_error(dromas_enrich(collection = "x"), "give a screen ranking")
 })
 
+test_that("ORA splits hits by effect sign", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  ranking <- local_ranking(genes)
+
+  up <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                      ora_direction = "positive",
+                      p_threshold = 0.05, effect_threshold = 0.2)
+  expect_true(all(up$ora$data$direction == "positive"))
+  expect_equal(up$ora$meta$n_genes, 20L)
+  expect_equal(up$ora$meta$n_genes_positive, 20L)
+  expect_equal(up$ora$meta$n_genes_negative, 20L)
+  expect_equal(up$ora$meta$p_adjust_scope, "within_direction")
+  expect_equal(up$ora$data$n_overlap[up$ora$data$set == "SET_TOP"], 20L)
+  expect_false("SET_BOTTOM" %in% up$ora$data$set)
+
+  down <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                        ora_direction = "negative",
+                        p_threshold = 0.05, effect_threshold = 0.2)
+  expect_true(all(down$ora$data$direction == "negative"))
+  expect_equal(down$ora$data$n_overlap[down$ora$data$set == "SET_BOTTOM"], 20L)
+  expect_false("SET_TOP" %in% down$ora$data$set)
+})
+
+test_that("ORA both directions keeps one BH family per direction", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  ranking <- local_ranking(genes)
+  both <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                        ora_direction = "both",
+                        p_threshold = 0.05, effect_threshold = 0.2)
+  expect_setequal(unique(both$ora$data$direction),
+                  c("positive", "negative"))
+  expect_equal(both$ora$meta$n_genes, 40L)
+  key <- c("set", "n_overlap", "p_value", "p_adjust")
+  up <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                      ora_direction = "positive",
+                      p_threshold = 0.05, effect_threshold = 0.2)
+  up_both <- both$ora$data[both$ora$data$direction == "positive", ]
+  expect_equal(up_both[order(up_both$set), key],
+               up$ora$data[order(up$ora$data$set), key])
+})
+
+test_that("ORA leaves zero-effect hits out of both directions", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  ranking <- local_ranking(genes)
+  ranking$effect_size[ranking$feature_id == "A1"] <- 0
+  up <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                      ora_direction = "positive",
+                      p_threshold = 0.05, effect_threshold = 0.2)
+  expect_equal(up$ora$meta$n_genes_positive, 19L)
+  expect_equal(up$ora$meta$n_genes_negative, 20L)
+  expect_equal(up$ora$data$n_overlap[up$ora$data$set == "SET_TOP"], 19L)
+  # An explicit gene list has no sign to split on.
+  expect_error(dromas_enrich(genes = genes$top[1:3],
+                             collection = "test.v1.0", method = "ora",
+                             ora_direction = "positive"),
+               "only when a ranking is available")
+})
+
+test_that("ORA hits follow the screen's p-value rule unless use_q is set", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  ranking <- local_ranking(genes)
+  # Small p, large q: a hit under the screen's p threshold, not under BH.
+  ranking$p_value[ranking$feature_id == "A1"] <- 0.04
+  ranking$q_value[ranking$feature_id == "A1"] <- 0.9
+  by_p <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                        p_threshold = 0.05, effect_threshold = 0.2)
+  expect_equal(by_p$ora$data$n_overlap[by_p$ora$data$set == "SET_TOP"], 20L)
+  by_q <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                        p_threshold = 0.05, effect_threshold = 0.2,
+                        use_q = TRUE)
+  expect_equal(by_q$ora$data$n_overlap[by_q$ora$data$set == "SET_TOP"], 19L)
+})
+
+test_that("ORA skips a direction with fewer than three hits", {
+  skip_if_not_installed("clusterProfiler")
+  local_enrich_collection()
+  ranking <- data.frame(
+    feature_id = c("A1", "A2", "B1", "B2", "B3", paste0("N", 1:5)),
+    effect_size = c(0.9, 0.8, -0.9, -0.8, -0.7, 0, 0, 0, 0, 0),
+    p_value = c(rep(1e-5, 5), rep(0.5, 5)),
+    stringsAsFactors = FALSE
+  )
+  both <- dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                        p_threshold = 0.05, effect_threshold = 0.2)
+  expect_equal(both$ora$meta$directions_skipped, list("positive"))
+  expect_true(all(both$ora$data$direction == "negative"))
+  expect_error(
+    dromas_enrich(ranking, collection = "test.v1.0", method = "ora",
+                  ora_direction = "positive",
+                  p_threshold = 0.05, effect_threshold = 0.2),
+    "fewer than 3"
+  )
+})
+
 test_that("enrichment plots return ggplot objects", {
   skip_if_not_installed("clusterProfiler")
   genes <- local_enrich_collection()
@@ -99,4 +197,20 @@ test_that("enrichment plots return ggplot objects", {
   expect_s3_class(plotEnrichOra(ora), "ggplot")
   empty <- list(data = gsea$data[0, ])
   expect_s3_class(plotEnrichGsea(empty), "ggplot")
+})
+
+test_that("ORA plots both directions as facets", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  both <- dromas_enrich(local_ranking(genes), collection = "test.v1.0",
+                        method = "ora", p_threshold = 0.05,
+                        effect_threshold = 0.2)
+  p <- plotEnrichOra(both$ora)
+  expect_s3_class(p, "ggplot")
+  expect_s3_class(p$facet, "FacetWrap")
+  # one direction stays a single panel
+  one <- dromas_enrich(local_ranking(genes), collection = "test.v1.0",
+                       method = "ora", ora_direction = "positive",
+                       p_threshold = 0.05, effect_threshold = 0.2)
+  expect_s3_class(plotEnrichOra(one$ora)$facet, "FacetNull")
 })

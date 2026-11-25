@@ -59,10 +59,13 @@ dromas_gsea_rank <- function(ranking) {
 #' @param p_adjust BH by default.
 #' @param min_size,max_size Gene-set size window after intersecting with the
 #'   universe.
+#' @param direction Optional label (`"positive"` or `"negative"`) written to
+#'   the table and the meta; the test itself is unchanged.
 #' @return list with `data` (one row per set) and `meta`.
 #' @export
 dromas_enrich_ora <- function(genes, collection, universe = NULL,
-                              p_adjust = "BH", min_size = 5L, max_size = 500L) {
+                              p_adjust = "BH", min_size = 5L, max_size = 500L,
+                              direction = NULL) {
   .dromas_require_clusterprofiler()
   genes <- unique(toupper(trimws(as.character(genes))))
   genes <- genes[nzchar(genes)]
@@ -112,13 +115,20 @@ dromas_enrich_ora <- function(genes, collection, universe = NULL,
       stringsAsFactors = FALSE
     )
   }
+  if (!is.null(direction)) {
+    data$direction <- rep(direction, nrow(data))
+  }
+  # clusterProfiler keeps zero-overlap sets when the p-value cutoff is 1;
+  # they cannot be enriched and only clutter the table and the figure.
+  data <- data[data$n_overlap > 0, , drop = FALSE]
   list(
     data = data,
     meta = list(
       method = "ora", collection = collection,
       n_genes = length(genes), universe_source = universe_source,
       n_universe = length(universe), p_adjust = p_adjust,
-      min_size = min_size, max_size = max_size
+      min_size = min_size, max_size = max_size,
+      direction = direction
     )
   )
 }
@@ -180,41 +190,72 @@ dromas_enrich_gsea <- function(ranking, collection, p_adjust = "BH",
 #' Enrich a screen result or a gene list against a gene-set collection
 #'
 #' One entry point for ORA and GSEA. `method = "both"` runs the two tests on
-#' the same collection.
+#' the same collection. ORA can be split by the sign of the screen's effect:
+#' `ora_direction = "positive"` keeps features whose high values go with high
+#' response (the resistant end), `"negative"` the sensitive end, `"both"`
+#' (default) reports each direction separately.
 #'
 #' @param ranking Full ranking data.frame (`feature_id`, `effect_size`,
 #'   `p_value`) from a screen; required for GSEA and for screen-sourced ORA.
-#' @param genes Gene symbols for list-sourced ORA.
+#' @param genes Gene symbols for list-sourced ORA. Explicit genes win over the
+#'   ranking; `ora_direction` only applies when the hits come from a ranking.
 #' @param universe Background genes; `NULL` means the collection's own genes
 #'   for list-sourced ORA, and the ranked features for screen-sourced ORA.
 #' @param collection Gene-set collection id.
 #' @param method `"ora"`, `"gsea"` or `"both"`.
+#' @param ora_direction Split ORA hits by the sign of `effect_size`:
+#'   `"both"` (default; one BH family per direction), `"positive"` or
+#'   `"negative"`.
 #' @param p_threshold,effect_threshold Screen thresholds that define ORA hits
 #'   when `genes` is not given.
+#' @param use_q Use the BH-adjusted `q_value` instead of `p_value` when
+#'   deriving hits from a ranking (default `FALSE`, matching the screen).
 #' @return list with `ora` and/or `gsea` (each `list(data, meta)`).
 #' @export
 dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
                           collection, method = c("both", "ora", "gsea"),
-                          p_threshold = 0.05, effect_threshold = 0) {
+                          ora_direction = c("both", "positive", "negative"),
+                          p_threshold = 0.05, effect_threshold = 0,
+                          use_q = FALSE) {
   method <- match.arg(method)
+  ora_direction <- match.arg(ora_direction)
   if (identical(method, "gsea") && is.null(ranking)) {
     stop("GSEA needs the full ranking of a screen", call. = FALSE)
   }
   if (is.null(ranking) && is.null(genes)) {
     stop("give a screen ranking or a gene list", call. = FALSE)
   }
+  if (!is.null(genes) && !identical(ora_direction, "both")) {
+    stop("ora_direction applies only when a ranking is available",
+         call. = FALSE)
+  }
+  if (isTRUE(use_q) && is.data.frame(ranking) && !"q_value" %in% names(ranking)) {
+    stop("use_q = TRUE needs a ranking with a q_value column", call. = FALSE)
+  }
   out <- list()
   if (method %in% c("both", "ora")) {
     if (is.null(genes)) {
-      sig <- ranking$is_significant
-      if (is.null(sig)) {
-        sig <- ranking$q_value <= p_threshold &
-          abs(ranking$effect_size) >= effect_threshold
+      if (!is.data.frame(ranking)) {
+        stop("ORA needs a ranking data.frame with feature_id, effect_size ",
+             "and p_value", call. = FALSE)
       }
-      genes <- ranking$feature_id[which(sig)]
+      # The ranking has already been screened: its sample floor is the
+      # screen's min_samples, and every row met it, so do not apply it twice.
+      hits <- getSignificantFeatures(
+        ranking, p_threshold = p_threshold,
+        effect_threshold = effect_threshold, use_q = use_q,
+        n_samples_min = NULL
+      )
+      if (is.null(hits) || !nrow(hits)) {
+        stop("no feature passed the screen thresholds", call. = FALSE)
+      }
       universe <- if (is.null(universe)) ranking$feature_id else universe
+      out$ora <- .dromas_enrich_ora_directions(
+        hits, collection, universe, ora_direction
+      )
+    } else {
+      out$ora <- dromas_enrich_ora(genes, collection, universe = universe)
     }
-    out$ora <- dromas_enrich_ora(genes, collection, universe = universe)
   }
   if (method %in% c("both", "gsea")) {
     out$gsea <- dromas_enrich_gsea(ranking, collection)
@@ -222,7 +263,132 @@ dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
   out
 }
 
-# Render an enrichment table as base64 PNG ---------------------------------
+# Run ORA on one or both effect directions and merge the tables. FDR stays a
+# within-direction family: the two directions are read, and corrected,
+# separately.
+.dromas_enrich_ora_directions <- function(hits, collection, universe,
+                                          ora_direction = "both") {
+  directions <- if (identical(ora_direction, "both")) {
+    c("positive", "negative")
+  } else {
+    ora_direction
+  }
+  run_one <- function(direction) {
+    keep <- if (identical(direction, "positive")) {
+      hits$effect_size > 0
+    } else {
+      hits$effect_size < 0
+    }
+    genes <- hits$feature_id[!is.na(keep) & keep]
+    if (length(genes) < 3L) return(NULL)
+    tryCatch(
+      dromas_enrich_ora(genes, collection, universe = universe,
+                        direction = direction),
+      error = function(e) {
+        if (grepl("fewer than 3 genes", conditionMessage(e), fixed = TRUE)) {
+          NULL
+        } else {
+          stop(e)
+        }
+      }
+    )
+  }
+  results <- lapply(directions, run_one)
+  names(results) <- directions
+  skipped <- directions[vapply(results, is.null, logical(1))]
+  results <- results[!vapply(results, is.null, logical(1))]
+  if (!length(results)) {
+    if (identical(ora_direction, "both")) {
+      stop("fewer than 3 hit genes fall inside the universe in either ",
+           "direction", call. = FALSE)
+    }
+    stop("fewer than 3 hit genes fall inside the universe (", ora_direction,
+         ")", call. = FALSE)
+  }
+  data <- do.call(rbind, lapply(results, `[[`, "data"))
+  rownames(data) <- NULL
+  meta <- results[[1]]$meta
+  meta$direction <- ora_direction
+  meta$n_genes_positive <- sum(hits$effect_size > 0, na.rm = TRUE)
+  meta$n_genes_negative <- sum(hits$effect_size < 0, na.rm = TRUE)
+  meta$n_genes <- if (identical(ora_direction, "positive")) {
+    meta$n_genes_positive
+  } else if (identical(ora_direction, "negative")) {
+    meta$n_genes_negative
+  } else {
+    meta$n_genes_positive + meta$n_genes_negative
+  }
+  meta$p_adjust_scope <- "within_direction"
+  meta$directions_skipped <- as.list(skipped)
+  list(data = data, meta = meta)
+}
+
+# Figures ------------------------------------------------------------------
+
+# Set ids are long and underscore-joined; the axis needs a readable label,
+# the tables keep the raw id.
+.dromas_enrich_short_set <- function(x, width = 42L) {
+  x <- gsub("_", " ", x, fixed = TRUE)
+  too_long <- nchar(x) > width
+  x[too_long] <- paste0(substr(x[too_long], 1L, width - 1L), "\u2026")
+  x
+}
+
+# The rows a figure draws: top `max_sets` per direction by FDR, with the
+# sequential significance scale and a display label. NULL when nothing is
+# left to draw.
+.dromas_enrich_plot_frame <- function(x, max_sets) {
+  df <- x$data
+  if (is.null(df) || !nrow(df)) return(NULL)
+  df$significance <- -log10(pmax(as.numeric(df$p_adjust), 1e-300))
+  df <- df[is.finite(df$significance), , drop = FALSE]
+  if (!nrow(df)) return(NULL)
+
+  multi <- "direction" %in% names(df) &&
+    length(unique(df$direction[!is.na(df$direction)])) > 1L
+  if (multi) {
+    parts <- lapply(split(df, df$direction), function(part) {
+      utils::head(part[order(part$p_adjust), , drop = FALSE], max_sets)
+    })
+    df <- do.call(rbind, parts)
+    df$direction_label <- factor(
+      ifelse(df$direction == "positive", "Up", "Down"),
+      levels = c("Up", "Down")
+    )
+    df$label <- .dromas_enrich_short_set(df$set)
+    # The unit separator keeps the direction prefix out of the visible label.
+    df$row <- paste(df$direction_label, df$label, sep = "\u001f")
+    ord <- order(df$direction_label, df$p_adjust)
+    df$row <- factor(df$row, levels = rev(unique(df$row[ord])))
+  } else {
+    df <- utils::head(df[order(df$p_adjust), , drop = FALSE], max_sets)
+    label <- .dromas_enrich_short_set(df$set)
+    df$row <- factor(label, levels = rev(unique(label)))
+  }
+  df
+}
+
+.dromas_enrich_row_labels <- function(v) {
+  vapply(strsplit(v, "\u001f", fixed = TRUE), function(part) part[[2]],
+         character(1))
+}
+
+.dromas_enrich_subtitle <- function(x, shown) {
+  meta <- x$meta
+  if (is.null(meta)) meta <- list()
+  tested <- if (!is.null(x$data)) nrow(x$data) else 0L
+  bits <- c(if (!is.null(meta$collection)) meta$collection,
+            paste0(tested, " gene sets tested"))
+  if (identical(meta$direction, "both")) {
+    bits <- c(bits, paste0(shown, " shown"))
+  }
+  paste(bits, collapse = " \u00b7 ")
+}
+
+.dromas_enrich_empty <- function() {
+  ggplot2::ggplot() + ggplot2::theme_void() +
+    ggplot2::labs(title = "No gene set passed the size filter")
+}
 
 #' Lollipop of GSEA normalized enrichment scores
 #'
@@ -231,52 +397,73 @@ dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
 #' @return ggplot.
 #' @export
 plotEnrichGsea <- function(x, max_sets = 20L) {
-  df <- x$data
-  if (!nrow(df)) {
-    return(ggplot2::ggplot() + ggplot2::theme_void() +
-             ggplot2::labs(title = "No gene set passed the size filter"))
+  df <- .dromas_enrich_plot_frame(x, max_sets)
+  if (is.null(df) || !any(is.finite(df$nes))) {
+    return(.dromas_enrich_empty())
   }
-  df <- df[order(df$p_adjust), , drop = FALSE][seq_len(min(max_sets, nrow(df))), ]
-  df$set <- factor(df$set, levels = rev(unique(df$set)))
-  ggplot2::ggplot(df, ggplot2::aes(x = nes, y = set)) +
-    ggplot2::geom_vline(xintercept = 0, colour = "grey75") +
-    ggplot2::geom_segment(ggplot2::aes(x = 0, xend = nes, yend = set),
-                          colour = "grey55") +
+  df <- df[is.finite(df$nes), , drop = FALSE]
+  pal <- .dromas_surface("light")
+  ggplot2::ggplot(df, ggplot2::aes(x = nes, y = row)) +
+    ggplot2::geom_vline(xintercept = 0, colour = pal$grid) +
+    ggplot2::geom_segment(ggplot2::aes(x = 0, xend = nes, yend = row),
+                          colour = "grey65") +
     ggplot2::geom_point(ggplot2::aes(size = set_size,
-                                     colour = p_adjust)) +
-    ggplot2::scale_colour_gradient(low = "#B2182B", high = "#2166AC",
-                                   name = "FDR") +
+                                     colour = significance)) +
+    ggplot2::scale_colour_gradient(low = "grey78", high = pal$accent,
+                                   name = expression(-log[10] ~ FDR)) +
     ggplot2::scale_size_area(max_size = 5, name = "Set size") +
-    ggplot2::labs(x = "Normalized enrichment score (NES)",
-                  y = NULL,
-                  title = "GSEA",
-                  subtitle = paste0(nrow(x$data), " gene sets tested")) +
-    ggplot2::theme_minimal(base_size = 11) +
-    ggplot2::theme(panel.grid.minor = ggplot2::element_blank())
+    ggplot2::labs(
+      x = "Normalized enrichment score (NES)",
+      y = NULL,
+      title = "GSEA",
+      subtitle = .dromas_enrich_subtitle(x, nrow(df)),
+      caption = paste("Positive NES = enriched at the resistant end",
+                      "(higher response).")
+    ) +
+    .dromas_theme()
 }
 
 #' Dot plot of ORA results
 #'
+#' When the table carries both effect directions the plot facets them; each
+#' direction is corrected on its own, so the FDR column is comparable only
+#' inside a facet.
+#'
 #' @param x Result of [dromas_enrich_ora()].
-#' @param max_sets Rows to draw.
+#' @param max_sets Rows to draw per direction.
 #' @return ggplot.
 #' @export
 plotEnrichOra <- function(x, max_sets = 20L) {
-  df <- x$data
-  if (!nrow(df)) {
-    return(ggplot2::ggplot() + ggplot2::theme_void() +
-             ggplot2::labs(title = "No gene set passed the size filter"))
-  }
-  df <- df[order(df$p_adjust), , drop = FALSE][seq_len(min(max_sets, nrow(df))), ]
+  df <- .dromas_enrich_plot_frame(x, max_sets)
+  if (is.null(df)) return(.dromas_enrich_empty())
   df$ratio <- df$n_overlap / pmax(df$set_size, 1L)
-  df$set <- factor(df$set, levels = rev(unique(df$set)))
-  ggplot2::ggplot(df, ggplot2::aes(x = ratio, y = set)) +
-    ggplot2::geom_point(ggplot2::aes(size = n_overlap, colour = p_adjust)) +
-    ggplot2::scale_colour_gradient(low = "#B2182B", high = "#2166AC",
-                                   name = "FDR") +
+  df <- df[is.finite(df$ratio), , drop = FALSE]
+  if (!nrow(df)) return(.dromas_enrich_empty())
+  pal <- .dromas_surface("light")
+  multi <- "direction_label" %in% names(df) &&
+    length(unique(df$direction_label)) > 1L
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = ratio, y = row)) +
+    ggplot2::geom_point(ggplot2::aes(size = n_overlap,
+                                     colour = significance)) +
+    ggplot2::scale_colour_gradient(low = "grey78", high = pal$accent,
+                                   name = expression(-log[10] ~ FDR)) +
     ggplot2::scale_size_area(max_size = 5, name = "Genes") +
-    ggplot2::labs(x = "Gene ratio", y = NULL, title = "ORA",
-                  subtitle = paste0(nrow(x$data), " gene sets tested")) +
-    ggplot2::theme_minimal(base_size = 11) +
-    ggplot2::theme(panel.grid.minor = ggplot2::element_blank())
+    ggplot2::labs(
+      x = "Gene ratio",
+      y = NULL,
+      title = "ORA",
+      subtitle = .dromas_enrich_subtitle(x, nrow(df)),
+      caption = paste(
+        "Up = higher feature goes with higher response (resistance);",
+        "down = sensitivity.\nFDR is Benjamini-Hochberg within each direction."
+      )
+    ) +
+    .dromas_theme()
+  if (multi) {
+    p <- p +
+      ggplot2::facet_wrap(~direction_label, nrow = 1, scales = "free_y",
+                          drop = TRUE) +
+      ggplot2::scale_y_discrete(labels = .dromas_enrich_row_labels)
+  }
+  p
 }

@@ -101,6 +101,16 @@ test_that("advanced batch pools every dataset pair into one row per feature", {
                      sum(counted$data$p_value <= 0.05 &
                            abs(counted$data$effect_size) >= effect),
                      label = paste("shown rows, effect_threshold =", effect))
+    expect_identical(counted$n_significant_positive,
+                     sum(counted$data$p_value <= 0.05 &
+                           abs(counted$data$effect_size) >= effect &
+                           counted$data$effect_size > 0),
+                     label = paste("positive rows, effect_threshold =", effect))
+    expect_identical(counted$n_significant_negative,
+                     sum(counted$data$p_value <= 0.05 &
+                           abs(counted$data$effect_size) >= effect &
+                           counted$data$effect_size < 0),
+                     label = paste("negative rows, effect_threshold =", effect))
   }
 })
 

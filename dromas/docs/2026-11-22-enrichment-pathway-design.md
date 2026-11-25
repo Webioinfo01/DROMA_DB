@@ -419,3 +419,23 @@ Feature       [ Search gene sets (EMT, apoptosis…) ]
 
 本地预览（`parseGmtPreview`）复刻 `dromas_parse_gmt()` 的规则与行号，
 最终校验仍在服务端。
+
+## 14. 2026-11-25 补记：ORA 方向筛选与图导出
+
+详细设计见 `2026-11-25-enrichment-ora-direction-design.md`，本节只记与本文
+原则的衔接。
+
+- **方向是效应符号，不是差异表达。** `positive` = 特征值越高响应越高
+  （AUC / log10 IC50 高 = 耐药端），`negative` = 敏感端。GSEA 不设方向，
+  NES 符号即结果。
+- **背景 universe 不缩。** 分方向只缩小命中集；每个方向各自 BH，
+  `meta.ora.p_adjust_scope = "within_direction"`，图与表都注明。
+- **命中口径统一。** screen 来源改为只传 ranking，由引擎用
+  `getSignificantFeatures()` 推导命中（p 值默认，`use_q` 可选），不再有
+  screen 用 p、list 用 q 的两套规则。
+- **图与全站一致。** `plotEnrichGsea()` / `plotEnrichOra()` 改用
+  `.dromas_theme()` 与 `-log10(FDR)` sequential 色标；ORA 双方向按
+  direction facet。`/api/enrich` 支持 `format`（png/svg/pdf）与
+  `plot_data`，web 用 `figures()` 出 PNG / SVG / PDF / CSV 按钮。
+- **MCP** `enrich(ora_direction=)` 与 API 同值；粘贴 `genes` 无符号，
+  只接受 `both`。

@@ -15,7 +15,7 @@ requests and formats responses; all statistics and figures are produced by the
 | `list_gene_sets(collection, query, limit)` | collections with set counts, or the sets inside one collection |
 | `gene_set_genes(collection, set)` | member genes of one set |
 | `save_gene_set(name, genes, description)` | save typed genes as a reusable collection |
-| `enrich(collection, method, source, ranking, genes, universe)` | ORA / GSEA on a screen or a pasted ranking, plus dot plots |
+| `enrich(collection, method, ora_direction, source, ranking, genes, universe)` | ORA (both / up / down) / GSEA on a screen or a pasted ranking, plus dot plots |
 | `list_clinical_options()` | drugs and tumor types available in the CTRDB clinical layer |
 | `database_coverage()` | database-wide counts: deduplicated samples, drugs, response samples, datasets |
 | `drug_catalog(query, project, metric, limit, offset, sort)` | drug name search with per-dataset counts |

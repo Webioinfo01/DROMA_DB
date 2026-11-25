@@ -494,6 +494,7 @@ def save_gene_set(
 def enrich(
     collection: str,
     method: str = "both",
+    ora_direction: str = "both",
     source: dict[str, Any] | None = None,
     ranking: list[dict[str, Any]] | None = None,
     genes: list[str] | None = None,
@@ -520,9 +521,18 @@ def enrich(
     GSEA ranks by sign(effect) * -log10(p); ORA uses the features that passed
     the screen thresholds with the screened features as background.
 
+    ORA can be split by the sign of the effect: `positive` keeps features
+    whose high values go with high response (the resistant end, shown as "Up"
+    in the web page), `negative` the sensitive end. Each direction gets its
+    own BH family; the background universe is the same for both. The split
+    needs a ranking (screen or pasted ranking); a pasted `genes` list has no
+    sign, so it only accepts the default `both`.
+
     Args:
         collection: gene-set collection id (list_gene_sets).
         method: "gsea", "ora" or "both".
+        ora_direction: "both" (default), "positive" or "negative"; ignored
+            when method is "gsea".
         source: screen parameters (see above); alternative to ranking/genes.
         ranking: full ranking rows for a pasted list.
         genes: hit genes for a pasted ORA list.
@@ -533,6 +543,7 @@ def enrich(
     payload: dict[str, Any] = {
         "collection": collection,
         "method": method,
+        "ora_direction": ora_direction,
         "source": source or {},
     }
     if source is None:

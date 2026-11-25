@@ -10,15 +10,18 @@ dromas_enrich(
   universe = NULL,
   collection,
   method = c("both", "ora", "gsea"),
+  ora_direction = c("both", "positive", "negative"),
   p_threshold = 0.05,
-  effect_threshold = 0
+  effect_threshold = 0,
+  use_q = FALSE
 )
 }
 \arguments{
 \item{ranking}{Full ranking data.frame (\code{feature_id}, \code{effect_size},
 \code{p_value}) from a screen; required for GSEA and for screen-sourced ORA.}
 
-\item{genes}{Gene symbols for list-sourced ORA.}
+\item{genes}{Gene symbols for list-sourced ORA. Explicit genes win over the
+ranking; \code{ora_direction} only applies when the hits come from a ranking.}
 
 \item{universe}{Background genes; \code{NULL} means the collection's own genes
 for list-sourced ORA, and the ranked features for screen-sourced ORA.}
@@ -27,13 +30,23 @@ for list-sourced ORA, and the ranked features for screen-sourced ORA.}
 
 \item{method}{\code{"ora"}, \code{"gsea"} or \code{"both"}.}
 
+\item{ora_direction}{Split ORA hits by the sign of \code{effect_size}:
+\code{"both"} (default; one BH family per direction), \code{"positive"} or
+\code{"negative"}.}
+
 \item{p_threshold, effect_threshold}{Screen thresholds that define ORA hits
 when \code{genes} is not given.}
+
+\item{use_q}{Use the BH-adjusted \code{q_value} instead of \code{p_value} when
+deriving hits from a ranking (default \code{FALSE}, matching the screen).}
 }
 \value{
 list with \code{ora} and/or \code{gsea} (each \code{list(data, meta)}).
 }
 \description{
 One entry point for ORA and GSEA. \code{method = "both"} runs the two tests on
-the same collection.
+the same collection. ORA can be split by the sign of the screen's effect:
+\code{ora_direction = "positive"} keeps features whose high values go with high
+response (the resistant end), \code{"negative"} the sensitive end, \code{"both"}
+(default) reports each direction separately.
 }
