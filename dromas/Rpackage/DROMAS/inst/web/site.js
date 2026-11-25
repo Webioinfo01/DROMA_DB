@@ -4562,6 +4562,13 @@ function renderDrugFeature(data, query) {
     n_measured: d.n_measured
   }));
   let html = `<h3>${esc(drug)} across ${fmt(data.n_datasets)} datasets</h3>`;
+  // The numbers above depend on the metric and the filters, so say which
+  // ones the answer is about.
+  html += `<p class="note">${esc([
+    metricLabel(query.metric),
+    query.data_type === "all" ? "all model types" : modelLabel(query.data_type),
+    query.tumor_type === "all" ? "all tumor types" : tumorLabel(query.tumor_type)
+  ].join(" · "))}</p>`;
   html += tableBlock(summary, [
     { key: "project", label: "Dataset" },
     { key: "dataset_type", label: "Model type" },
