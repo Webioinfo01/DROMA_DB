@@ -1781,11 +1781,21 @@ const closeCrossFeature = wireSuggestions(crossFeature, (query, signal) =>
   browse: { label: "Browse all features", run: query => browseCrossFeatures(query) }
 });
 
+// The matched samples of a pair depend on the tumor filter: a filter that
+// leaves fewer samples than the threshold makes the combination unusable, so
+// the count has to use the filtered number and not the whole-dataset one.
+function matchedSamples(pair) {
+  const tumor = crossTumor.value;
+  if (!tumor || tumor === "all") return pair.n_matched ?? 0;
+  const counts = pair.tumor_counts || {};
+  return counts[tumor] ?? 0;
+}
+
 function countCompatibleCrossPairs() {
   const threshold = minSamples(el("cross-min-samples"));
   return crossState.available.filter(pair =>
     crossState.drug.has(pair.drug_project) && crossState.omic.has(pair.omic_project) &&
-    pair.n_matched >= threshold).length;
+    matchedSamples(pair) >= threshold).length;
 }
 
 function refreshCrossSelection() {

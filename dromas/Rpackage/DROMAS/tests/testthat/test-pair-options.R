@@ -26,6 +26,32 @@ test_that("pair dataset options use matched samples and the stored metric", {
   expect_true("lung cancer" %in% unlist(gdsc[[1]]$tumor_types))
 })
 
+test_that("the pair inventory counts the matched samples of every tumor type", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  pairs <- dromas_api_pair_sides(con, metric = "auc")$compatible_pairs
+  ccle <- Filter(function(row) {
+    row$drug_project == "CCLE" && row$omic_project == "CCLE" &&
+      row$feature_type == "mRNA" && row$metric == "auc"
+  }, pairs)
+  expect_length(ccle, 1L)
+  counts <- ccle[[1]]$tumor_counts
+  expect_type(counts, "list")
+  expect_gt(length(counts), 0)
+  # The counts name the tumor types the pair offers, and every one of them
+  # has the three matched samples the tumour filter requires.
+  expect_setequal(names(counts), unlist(ccle[[1]]$tumor_types))
+  expect_true(all(unlist(counts) >= 3L))
+  # A count is the number of matched samples the tumour type keeps, so a
+  # caller can count a filtered combination without screening it again.
+  matched <- dromas_match_samples(con, "CCLE_mRNA", "CCLE_drug_auc")
+  tumor <- names(counts)[[1]]
+  kept <- .dromas_filter_pair_samples(con, "CCLE", matched, tumor)
+  expect_identical(as.integer(counts[[tumor]]), nrow(kept))
+})
+
 test_that("pair input checks use the selected matrices and complete pairs", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

@@ -152,6 +152,14 @@ decide which datasets can take part, the chips narrow that set, and the anchor
 is then searched inside the selection. Changing the metric or feature type
 keeps the selected datasets that survive instead of resetting the selection.
 
+Advanced and Cross keep the anchor the reader wrote, as the single screen
+does: when the selected datasets do not measure it, the field says so and
+offers a value they do measure instead of swapping it silently. The
+combination count follows the tumor filter — a combination whose matched
+samples fall below the minimum-sample threshold is not counted as runnable,
+and the pair inventory carries the matched samples per tumor type so the count
+does not need a screen to know it.
+
 Single dataset asks for the two datasets first, then the anchor. The drug or
 feature search is scoped to those datasets, so every suggestion can actually be
 screened. When the typed anchor is not measured there, the field keeps the

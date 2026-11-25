@@ -774,9 +774,11 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
         tumor_mask <- function(samples) {
           harmonized <- drug_harmonized[match(samples, drug_cols)]
           harmonized[is.na(harmonized)] <- samples[is.na(harmonized)]
-          vapply(tumor_ids, function(ids) {
-            sum(harmonized %in% ids) >= 3L
-          }, logical(1))
+          counts <- vapply(tumor_ids, function(ids) {
+            sum(harmonized %in% ids)
+          }, integer(1))
+          list(counts = stats::setNames(counts, tumors),
+               enough = counts >= 3L)
         }
         # Event-table resolution depends on the drug table's sample names, so
         # it is hoisted out of the event loop: one lookup per event type and
@@ -788,7 +790,6 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
               error = function(e) NULL
             )
           }), event_types)
-        drug_mask <- tumor_mask(drug_cols)
         for (j in seq_len(nrow(omic_sources))) {
           omic <- omic_sources[j, ]
           matched <- .dromas_match_sample_columns(
@@ -799,7 +800,11 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
           pairs[[length(pairs) + 1L]] <- list(
             drug_project = project, metric = drug$metric,
             omic_project = omic$project, feature_type = omic$type,
-            n_matched = nrow(matched), tumor_types = as.list(tumors[has_samples])
+            n_matched = nrow(matched),
+            tumor_types = as.list(tumors[has_samples$enough]),
+            # Matched samples per tumor type: a caller that filters by tumor
+            # type can count a combination without screening it again.
+            tumor_counts = as.list(has_samples$counts[has_samples$enough])
           )
         }
         # event pairings: direct sample-name overlap, family tables preferred
@@ -808,14 +813,20 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
             event <- event_sources[j, ]
             table <- event_tables[[event$type]]
             if (is.null(table) || table != event$table) next
-            overlap <- length(intersect(
+            compared_samples <- intersect(
               drug_cols, dromas_event_samples(con, table)
-            ))
+            )
+            overlap <- length(compared_samples)
             if (overlap < 3L) next
+            # The compared samples are the overlap, so the per-tumor counts
+            # count those and not every drug-side sample.
+            compared <- tumor_mask(compared_samples)
             pairs[[length(pairs) + 1L]] <- list(
               drug_project = project, metric = drug$metric,
               omic_project = event$project, feature_type = event$type,
-              n_matched = overlap, tumor_types = as.list(tumors[drug_mask]),
+              n_matched = overlap,
+              tumor_types = as.list(tumors[compared$enough]),
+              tumor_counts = as.list(compared$counts[compared$enough]),
               event = TRUE
             )
           }
