@@ -359,10 +359,10 @@
 
 #' Spearman statistics of every loaded row against the anchor
 #'
-#' One `cor()` call per combination computes the whole row axis at once,
-#' the vectorised route batchFindSignificantFeatures() takes. The p-value
-#' reproduces cor.test()'s own branch (exact for tie-free ranks, t
-#' approximation otherwise) via [.dromas_spearman_p()]. A row is dropped
+#' One pass per block of rows computes the whole row axis (see
+#' [spearman-rows.R]), which is the vectorised route batchFindSignificantFeatures()
+#' takes. The p-value reproduces cor.test()'s own branch (exact for tie-free
+#' ranks, t approximation otherwise) via [.dromas_spearman_p()]. A row is dropped
 #' from a combination when it has fewer than `min_samples` complete pairs,
 #' is constant there (no correlation), or when the anchor itself is constant
 #' across the kept samples.
@@ -370,17 +370,61 @@
 #' @param setup A setup from [.dromas_cross_setup()].
 #' @param combos The combinations to test; defaults to every combination of
 #'   the setup that could be matched.
+#' @param progress Optional `function(done, total)`, called after every block
+#'   with the screen cells finished so far and the total. Cells (rows x
+#'   matched columns) are known before anything runs and track the elapsed
+#'   time far better than a count of combinations, whose sizes differ by
+#'   about fortyfold.
+#' @param cancel Optional `function()` returning `TRUE` to stop. Checked
+#'   before every block; the statistics finished so far are returned with
+#'   the attributes below instead of an error.
+#' @param block_rows Rows of the screen matrix per pass. The default keeps a
+#'   pass near 0.1 s on the heaviest combination (40,897 x 750), which is the
+#'   longest anyone else waits when this runs inside the API process
+#'   (see R/tasks.R). Blocks do not change the result.
 #' @return A data.frame with one row per testable (combination, screen row):
 #'   `study`, `drug_project`, `omics_project`, `dataset_type`, `feature_id`,
-#'   `effect`, `p`, `n`.
+#'   `effect`, `p`, `n`. When `cancel()` stopped it, the frame also carries
+#'   `cancelled` (`TRUE`), `finished` (the keys of the combinations that were
+#'   computed completely) and `pending` (the keys that were not).
 #' @noRd
-.dromas_cross_stats <- function(setup, combos = NULL) {
+.dromas_cross_stats <- function(setup, combos = NULL, progress = NULL,
+                                cancel = NULL, block_rows = 4000L) {
   if (is.null(combos)) combos <- setup$combos
-  rows <- Filter(Negate(is.null), lapply(
-    combos, function(combo) .dromas_cross_combo_stats(setup, combo)
-  ))
-  if (length(rows)) {
-    do.call(rbind, rows)
+  stopifnot(length(block_rows) == 1L, block_rows >= 1L)
+  testable <- Filter(function(combo) is.null(combo$problem), combos)
+  # work is known up front: every testable row against its matched columns
+  work <- vapply(testable, function(combo) {
+    screen <- setup$screen_sources[[combo$screen_project]]$values
+    as.numeric(nrow(screen)) * length(combo[["a"]])
+  }, numeric(1))
+  total <- sum(work)
+  done <- 0
+  parts <- list()
+  finished <- character(0)
+  stopped <- FALSE
+  for (i in seq_along(testable)) {
+    if (!is.null(cancel) && isTRUE(cancel())) { stopped <- TRUE; break }
+    combo <- testable[[i]]
+    part <- .dromas_cross_combo_stats(
+      setup, combo, block_rows = block_rows,
+      progress = if (is.null(progress)) NULL else function(done_in_combo) {
+        progress(done + done_in_combo, total)
+      },
+      cancel = cancel
+    )
+    if (!is.null(part)) parts[[length(parts) + 1L]] <- part
+    if (isTRUE(attr(part, "cancelled")) ||
+        (is.null(part) && !is.null(cancel) && isTRUE(cancel()))) {
+      # stopped inside this combination: keep the rows it finished
+      stopped <- TRUE
+      break
+    }
+    done <- done + work[[i]]
+    finished <- c(finished, combo$key)
+  }
+  out <- if (length(parts)) {
+    do.call(rbind, parts)
   } else {
     data.frame(
       study = character(0), drug_project = character(0),
@@ -389,6 +433,12 @@
       n = integer(0), stringsAsFactors = FALSE
     )
   }
+  if (!isTRUE(stopped)) return(out)
+  keys <- vapply(testable, function(combo) combo$key, character(1))
+  attr(out, "cancelled") <- TRUE
+  attr(out, "finished") <- finished
+  attr(out, "pending") <- setdiff(keys, finished)
+  out
 }
 
 #' Spearman statistics of every row in one combination
@@ -396,37 +446,71 @@
 #' Returns `NULL` when the combination has a `problem`, or when nothing in
 #' it can be tested (a constant anchor, or no row with enough complete
 #' pairs or a varying vector).
+#'
+#' @param block_rows The screen rows are taken in blocks of this many; each
+#'   block is one row of `.dromas_spearman_rows()`'s work and one chance to
+#'   report progress or to stop.
+#' @param progress Optional `function(done_cells)` called after each block.
+#' @param cancel Optional `function()`; when it returns `TRUE` before a
+#'   block, the rows finished so far are returned with the attribute
+#'   `cancelled`.
+#' @inheritParams .dromas_cross_stats
 #' @noRd
-.dromas_cross_combo_stats <- function(setup, combo) {
+.dromas_cross_combo_stats <- function(setup, combo, block_rows = 4000L,
+                                      progress = NULL, cancel = NULL) {
   if (!is.null(combo$problem)) return(NULL)
   pairs <- .dromas_combo_pairs(setup, combo)
   # the anchor must vary; the pair workflow skips a constant one
   if (length(unique(pairs$anchor_values)) < 2L) return(NULL)
   ok <- pairs$n >= setup$min_samples & pairs$n > 2
   if (!any(ok)) return(NULL)
-  sub <- pairs$sub[ok, , drop = FALSE]
-  n <- pairs$n[ok]
-  # rho and the per-row tie flag in one pass (see spearman-rows.R)
-  stats_ <- .dromas_spearman_rows(sub, pairs$anchor_values)
-  rho <- stats_$rho
-  # rho is NA for a constant row; the pair workflow rejects a constant
-  # vector, so drop the NA rows here too
-  ok <- is.finite(rho)
-  if (!any(ok)) return(NULL)
-  feature_id <- rownames(sub)[ok]
-  n <- n[ok]
-  rho <- rho[ok]
-  data.frame(
-    study = combo$key,
-    drug_project = combo$drug_project,
-    omics_project = combo$omic_project,
-    dataset_type = combo$dataset_type,
-    feature_id = feature_id,
-    effect = rho,
-    p = .dromas_spearman_p(rho, n, stats_$tied[ok]),
-    n = as.integer(n),
-    stringsAsFactors = FALSE
-  )
+  # Blocks cover every row of the matrix, so that the progress reported
+  # here adds up to the total .dromas_cross_stats() announced (rows x
+  # matched columns). The pair count is a per-row number, so a row is
+  # testable whichever block it is taken in; rows it rules out are over
+  # with their block.
+  sub <- pairs$sub
+  n <- pairs$n
+  rows <- seq_len(nrow(sub))
+  blocks <- split(rows, ceiling(rows / block_rows))
+  parts <- vector("list", length(blocks))
+  done <- 0
+  for (b in seq_along(blocks)) {
+    if (!is.null(cancel) && isTRUE(cancel())) {
+      out <- do.call(rbind, Filter(Negate(is.null), parts[seq_len(b - 1L)]))
+      attr(out, "cancelled") <- TRUE
+      return(out)
+    }
+    take <- blocks[[b]][ok[blocks[[b]]]]
+    if (length(take)) {
+      block <- sub[take, , drop = FALSE]
+      # rho and the per-row tie flag in one pass (see spearman-rows.R)
+      stats_ <- .dromas_spearman_rows(block, pairs$anchor_values)
+      rho <- stats_$rho
+      # rho is NA for a constant row; the pair workflow rejects a constant
+      # vector, so drop the NA rows here too
+      keep <- is.finite(rho)
+      if (any(keep)) {
+        parts[[b]] <- data.frame(
+          study = combo$key,
+          drug_project = combo$drug_project,
+          omics_project = combo$omic_project,
+          dataset_type = combo$dataset_type,
+          feature_id = rownames(block)[keep],
+          effect = rho[keep],
+          p = .dromas_spearman_p(rho[keep], n[take][keep], stats_$tied[keep]),
+          n = as.integer(n[take][keep]),
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+    # the same unit as the total: matched columns, before the anchor's
+    # missing samples are dropped
+    done <- done + length(blocks[[b]]) * length(combo[["a"]])
+    if (!is.null(progress)) progress(done)
+  }
+  out <- do.call(rbind, Filter(Negate(is.null), parts))
+  if (is.null(out)) NULL else out
 }
 
 #' The single-row statistics of one combination, as a one-row list
