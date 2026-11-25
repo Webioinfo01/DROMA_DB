@@ -123,6 +123,99 @@ function post(path, payload, signal) {
   });
 }
 
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Submit a task. One screen runs at a time on the server, so a submit that
+// arrives while another screen runs is refused with 409 and the id of the
+// one holding the process; this waits for that one and asks again, which is
+// what the synchronous endpoints did by blocking. A screen of the same
+// request returns the running task's id instead, so a reload joins the work.
+async function submitTask(body, onProgress, signal) {
+  const deadline = Date.now() + 120000;
+  let lastMessage = "";
+  for (;;) {
+    // a stop asked for while waiting for a slot: nothing has run, so there is
+    // nothing to hand back
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const res = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const reply = await res.json().catch(() => ({}));
+    if (res.ok) return reply.task_id;
+    if (res.status !== 409) {
+      throw new Error(reply.message || `The server returned HTTP ${res.status}.`);
+    }
+    lastMessage = reply.message || lastMessage;
+    if (Date.now() > deadline) throw new Error(lastMessage || "The server is busy.");
+    if (onProgress) onProgress({ stage: "waiting", progress: 0, status: "waiting" });
+    await delay(400);
+  }
+}
+
+// A screen run as a task: submit, poll, then hand back the response the
+// synchronous endpoint would have returned. A stop on this side stops the
+// work on the server at its next slice, so the process is free for everyone
+// else at once instead of after the whole screen.
+async function runTask(kind, payload, signal, onProgress) {
+  const id = await submitTask({ kind, params: payload }, onProgress, signal);
+  const path = `/api/tasks/${encodeURIComponent(id)}`;
+  const stopOnServer = () => {
+    fetch(`${path}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
+  };
+  signal.addEventListener("abort", stopOnServer, { once: true });
+  try {
+    for (;;) {
+      // The poll is not tied to the signal: after a stop it goes on until
+      // the server hands back what was computed.
+      const state = await api(path);
+      if (onProgress) onProgress(state);
+      if (state.status === "done" || state.status === "cancelled") {
+        let body;
+        try {
+          body = await api(`${path}/result`);
+        } catch (error) {
+          // "cancelled" is reported once the pooling has run, so a missing
+          // result means the screen was stopped before it computed anything
+          if (state.status !== "cancelled") throw error;
+          return { task_id: id, stopped: true, empty: true };
+        }
+        body.task_id = id;
+        body.stopped = state.status === "cancelled";
+        return body;
+      }
+      if (state.status === "error") throw new Error(state.message || "The screen failed.");
+      if (state.status === "missing") throw new Error("The screen is no longer on the server.");
+      // 400 ms while it runs; a stopped screen is pooled in a slice or two
+      await delay(state.status === "cancelling" ? 150 : 400);
+    }
+  } finally {
+    signal.removeEventListener("abort", stopOnServer);
+  }
+}
+
+// What a task is doing, in words, with a bar: three stages that mean
+// different things, so the text says which one it is.
+function setTaskStatus(id, state) {
+  const node = el(id);
+  const pct = Math.round((state.progress || 0) * 100);
+  const stopping = state.status === "cancelling" || state.status === "cancelled";
+  const label = state.stage === "waiting"
+    ? "Waiting for another screen to finish…"
+    : state.stage === "loading"
+      ? `Reading data: ${fmt(state.done)} of ${fmt(state.total)} tables`
+      : stopping
+        ? "Stopped: pooling the combinations already computed…"
+        : state.stage === "finishing"
+          ? "Pooling results…"
+          : `Screening datasets… ${pct}%`;
+  node.classList.remove("error");
+  node.innerHTML = `<progress max="100" value="${pct}" aria-hidden="true"></progress><span>${esc(label)}</span>`;
+}
+
 function fmt(value, digits = 3) {
   if (value == null) return "–";
   if (typeof value !== "number") return String(value);
@@ -1828,7 +1921,13 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
     geneset_collection: crossType.value === "pathway"
       ? currentCollection("cross") : undefined
   };
-  const data = await post("/api/cross", payload, signal);
+  const data = await runTask("cross", payload, signal,
+    state => { if (state.stage === "waiting") setTaskStatus("cross-status", state); });
+  // A cross screen is one slice, so a stopped one has nothing computed to
+  // keep; its "Stop comparing" only frees the page for the next request.
+  if (data.stopped) {
+    return { status: "Comparison stopped before it ran.", content: "" };
+  }
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
   const pooled = meta?.n_datasets > 1
     ? ` <span>Pooled ρ ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))})</span>`
@@ -1866,7 +1965,8 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
       ], "Skipped combinations", 10, "DROMAS_cross_skipped"));
     }
   };
-}, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()), true);
+}, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()),
+  true, { stopLabel: "Stop comparing" });
 
 // The minimum-sample threshold changes which combinations are analysed, so a
 // result computed under another threshold must not stay on screen, and the
@@ -1974,38 +2074,69 @@ el("clin-drug").addEventListener("input", closeClinicalGene);
 el("clin-drug").addEventListener("change", closeClinicalGene);
 el("clin-tumor").addEventListener("change", closeClinicalGene);
 
-function wireAnalysis(id, progress, analyze, ready = () => true, revealResults = false) {
+function wireAnalysis(id, progress, analyze, ready = () => true,
+                      revealResults = false, options = {}) {
   const button = el(`${id}-run`);
   const result = el(`${id}-result`);
+  const stopLabel = options.stopLabel || "";
+  const runLabel = button.innerHTML;
   let request;
-  const refresh = () => { button.disabled = Boolean(request) || !ready(); };
+  let stopping = false;   // the stop was asked for; the partial result is on its way
+  const refresh = () => {
+    if (stopLabel) {
+      // one button: it starts the screen, and stops it while it runs. Once
+      // the stop is asked for it waits for the partial result.
+      button.disabled = Boolean(request) ? stopping : !ready();
+      button.innerHTML = request ? (stopping ? "Stopping…" : stopLabel) : runLabel;
+    } else {
+      button.disabled = Boolean(request) || !ready();
+    }
+  };
   el(`${id}-form`).addEventListener("submit", async event => {
     event.preventDefault();
+    if (request) {
+      if (stopping || !stopLabel) return;
+      // The work on the server stops at its next slice; the combinations
+      // computed so far still come back and are shown.
+      stopping = true;
+      setStatus(`${id}-status`, "Stopping…");
+      request.abort();
+      refresh();
+      return;
+    }
     if (button.disabled) return;
     const controller = new AbortController();
     request = controller;
+    stopping = false;
     refresh();
     result.replaceChildren();
     setStatus(`${id}-status`, progress);
     try {
       const { status, content, mount } = await analyze(controller.signal);
-      if (controller.signal.aborted) return;
+      // A stop is not an abandonment: the screen handed back what it
+      // computed, and that is rendered like any result.
+      if (controller.signal.aborted && !stopping) return;
       result.innerHTML = `<h3 tabindex="-1">Results</h3>${content}`;
       mount?.(result);
       setStatus(`${id}-status`, status);
       if (revealResults) {
         const plot = result.querySelector("img");
         if (plot) await plot.decode().catch(() => {});
-        if (!controller.signal.aborted && !result.closest("[hidden]")) {
+        if (!result.closest("[hidden]")) {
           result.querySelector("h3").focus({ preventScroll: true });
           result.scrollIntoView({ block: "start" });
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted) setStatus(`${id}-status`, error.message, true);
+      if (error.name === "AbortError") {
+        if (stopping) setStatus(`${id}-status`, "Stopped.");
+      } else if (!controller.signal.aborted || stopping) {
+        setStatus(`${id}-status`, error.message, true);
+      }
     } finally {
       if (request === controller) {
         request = null;
+        stopping = false;
         refresh();
       }
     }
@@ -2015,6 +2146,7 @@ function wireAnalysis(id, progress, analyze, ready = () => true, revealResults =
     reset() {
       request?.abort();
       request = null;
+      stopping = false;
       result.replaceChildren();
       setStatus(`${id}-status`, "");
       refresh();
@@ -2938,7 +3070,7 @@ for (const side of batchAdv.sides) {
   });
 }
 
-const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", async signal => {
+const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", async signal => {
   const features = batchAdvFeatures();
   const anchor = (features ? batchAdv.drug : batchAdv.feature).value.trim();
   const maxRaw = el("batch-adv-max").value.trim();
@@ -2963,13 +3095,20 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
   } else if (maxRaw) {
     payload.max_features = Number(maxRaw);
   }
-  const data = await post("/api/batch_advanced", payload, signal);
+  const data = await runTask("advanced", payload, signal,
+    state => setTaskStatus("batch-adv-status", state));
+  if (data.empty) {
+    return { status: "Stopped before any dataset combination was computed.", content: "" };
+  }
   const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest pooled p-values.` : "";
   const unit = features ? "features" : "drugs";
   const skipped = data.skipped || [];
+  const stopped = data.stopped
+    ? ` Stopped after ${fmt(data.n_combinations)} of ${fmt(data.n_combinations + data.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
+    : "";
   return {
-    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds when pooled across ${fmt(data.n_combinations)} dataset combinations.${displayNote}`,
+    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds when pooled across ${fmt(data.n_combinations)} dataset combinations.${displayNote}${stopped}`,
     content: (data.data.length
       ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown · one pooled row per ${features ? "feature" : "drug"}</span></p>`
       : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`),
@@ -2980,10 +3119,16 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
         { figure: {
           name: "DROMAS_batch_advanced",
           data: data.plot_data,
-          dataRequest: () => post("/api/batch_advanced",
-            { ...payload, plot_data: true }).then(body => body.plot_data),
-          file: format => post("/api/batch_advanced", { ...payload, format })
-            .then(body => body.plots)
+          dataRequest: () => data.task_id
+            ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?plot_data=1`)
+              .then(body => body.plot_data)
+            : post("/api/batch_advanced",
+              { ...payload, plot_data: true }).then(body => body.plot_data),
+          file: format => data.task_id
+            ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=${format}`)
+              .then(body => body.plots)
+            : post("/api/batch_advanced", { ...payload, format })
+              .then(body => body.plots)
         } });
       if (data.data.length) {
         const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
@@ -3014,7 +3159,8 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Screening datasets…", asyn
     }
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&
-  (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()));
+  (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()),
+  false, { stopLabel: "Stop screening" });
 
 watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
 

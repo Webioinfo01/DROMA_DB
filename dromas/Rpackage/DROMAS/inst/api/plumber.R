@@ -324,6 +324,82 @@ pr <- plumber::pr_post(pr, "/api/batch_advanced", function(req, res) {
   })
 })
 
+# ---- tasks: a long screen cut into slices ---------------------------------
+#
+# A screen can run as a task: the process answers the submit at once, runs
+# the work one slice at a time on the event loop (later, from httpuv), and
+# other requests are served between slices. The synchronous endpoints above
+# are unchanged; these are for the page, which wants progress and a stop.
+# The backend is DROMAS:::R/tasks.R.
+
+pr <- plumber::pr_post(pr, "/api/tasks", function(req, res) {
+  .handle(res, {
+    body <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
+    kind <- body$kind
+    if (is.null(kind) || length(kind) != 1L) {
+      stop("'kind' is required (advanced or cross)", call. = FALSE)
+    }
+    busy <- tryCatch(
+      DROMAS:::.dromas_task_submit(kind, body$params, con,
+                                   schedule = later::later),
+      dromas_task_busy = identity
+    )
+    if (inherits(busy, "dromas_task_busy")) {
+      res$status <- 409L
+      list(status = "busy", task_id = busy$task_id,
+           message = conditionMessage(busy))
+    } else {
+      list(status = "queued", task_id = busy)
+    }
+  })
+})
+
+pr <- plumber::pr_get(pr, "/api/tasks/<id>", function(id, res) {
+  status <- DROMAS:::.dromas_task_status(id)
+  if (identical(status$status, "missing")) res$status <- 404L
+  status
+})
+
+pr <- plumber::pr_post(pr, "/api/tasks/<id>/cancel", function(id, res) {
+  status <- DROMAS:::.dromas_task_status(id)
+  if (identical(status$status, "missing")) {
+    res$status <- 404L
+    return(list(status = "missing"))
+  }
+  DROMAS:::.dromas_task_cancel(id)
+  list(status = DROMAS:::.dromas_task_status(id)$status)
+})
+
+pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
+                                                             plot_data = NULL,
+                                                             format = NULL) {
+  status <- DROMAS:::.dromas_task_status(id)
+  if (identical(status$status, "missing")) {
+    res$status <- 404L
+    return(list(status = "missing"))
+  }
+  result <- DROMAS:::.dromas_task_result(
+    id,
+    plot_data = !is.null(plot_data) && tolower(plot_data) %in% c("1", "true", "yes"),
+    format = format
+  )
+  if (is.null(result)) {
+    res$status <- 409L
+    # the status says why there is nothing to hand back yet
+    message <- if (identical(status$status, "cancelling")) {
+      "The screen is being stopped; what it computed is pooled next"
+    } else if (identical(status$status, "cancelled")) {
+      "The screen was stopped before anything was computed"
+    } else if (identical(status$status, "error")) {
+      "The screen failed"
+    } else {
+      "The screen has not finished"
+    }
+    return(list(status = status$status, message = message))
+  }
+  result
+})
+
 pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
   .handle(res, {
     ctrdb_con <- .require_ctrdb()

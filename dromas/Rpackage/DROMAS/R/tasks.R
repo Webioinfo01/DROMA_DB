@@ -4,10 +4,26 @@
 # advanced screen is about 20 s; while it ran, every other request to the
 # process waited that long, /api/health included. The work is therefore cut
 # into slices, and between two slices the process goes back to the event
-# loop (httpuv, through later) and answers whatever is waiting. A slice is
-# one batch of a table read or one block of rows of a combination: about
-# 0.06 s of statistics, or one batch of a read, which bounds how long
-# anyone else waits.
+# loop (httpuv, through later) and answers whatever is waiting.
+#
+# What another request waits for is the longest slice, so the cuts sit where
+# the work is naturally chunky:
+#
+#   loading     one whole table per slice. A cold read of the widest table
+#               is the longest slice (3.7-6 s here, more when the machine
+#               is busy). Cutting inside a table would need the read to
+#               resume mid-way, which was left out on purpose.
+#   computing   one block of 4,000 rows of one combination per slice. While
+#               a full screen ran, another request waited 0.30 s at the
+#               median and 0.48 s at the 90th percentile. Preparing one
+#               combination (its whole sub-matrix) is a single slice of
+#               about half a second on an idle machine.
+#   finishing   pooling, summarising and drawing the volcano: one slice of
+#               2.5-5 s that cannot be cut, because it needs every
+#               combination at once.
+#
+# Those numbers are from the default 17 x 12 screen over real HTTP while
+# another session loaded the same laptop, so they are the pessimistic side.
 #
 # Nothing here runs in parallel. The same work takes the same CPU; it is
 # only interleaved with the other requests, and it can be stopped between
@@ -36,13 +52,15 @@
   invisible(NULL)
 }
 
+# A task being stopped still holds the process until its next slice has
+# pooled what it computed.
 #' The ids of tasks that are queued or running
 #' @keywords internal
 #' @noRd
 .dromas_tasks_active <- function() {
   ids <- character(0)
   for (id in ls(.dromas_tasks, all.names = TRUE)) {
-    if (get(id, envir = .dromas_tasks)$status %in% c("queued", "running")) {
+    if (get(id, envir = .dromas_tasks)$status %in% c("queued", "running", "cancelling")) {
       ids <- c(ids, id)
     }
   }
@@ -110,7 +128,7 @@
     if (identical(running$kind, kind) && identical(running$params, params)) {
       return(running$id)
     }
-    stop(structure(list(message = sprintf("A %s task is already running (%s)", running$kind, running$id),
+    stop(structure(list(message = sprintf("Another %s screen is already running (%s)", running$kind, running$id),
                         call = NULL, task_id = running$id),
                    class = c("dromas_task_busy", "error", "condition")))
   }
@@ -126,6 +144,7 @@
   task$total <- 1
   task$unit <- ""
   task$result <- NULL
+  task$volcano <- NULL
   task$message <- NULL
   task$cursor <- NULL
   task$con <- con
@@ -146,7 +165,12 @@
 #' @keywords internal
 #' @noRd
 .dromas_task_run <- function(task) {
-  if (task$status %in% c("cancelled", "done", "error")) return(invisible(NULL))
+  if (task$status %in% c("cancelled", "done", "error", "cancelling")) {
+    if (task$cancelled && !identical(task$status, "cancelled")) {
+      .dromas_task_finish_cancel(task)
+    }
+    return(invisible(NULL))
+  }
   if (task$cancelled) { .dromas_task_finish_cancel(task); return(invisible(NULL)) }
   task$status <- "running"
   started <- proc.time()[["elapsed"]]
@@ -166,6 +190,7 @@
       }
     }
     task$result <- task$cursor$finish()
+    task$volcano <- task$cursor$volcano
     if (isTRUE(task$result$cancelled)) task$status <- "cancelled" else task$status <- "done"
     task$finished <- Sys.time()
     .dromas_tasks_trim()
@@ -185,6 +210,7 @@
       task$result <- NULL
     } else {
       task$result <- task$cursor$finish(cancelled = TRUE)
+      task$volcano <- task$cursor$volcano
     }
   }, error = function(e) { task$message <- conditionMessage(e) })
   task$status <- "cancelled"
@@ -199,6 +225,7 @@
 .dromas_task_step <- function(task_or_id) {
   task <- .dromas_task_get(task_or_id)
   if (is.null(task) || task$status %in% c("done", "error", "cancelled")) return(FALSE)
+  if (task$cancelled) { .dromas_task_finish_cancel(task); return(FALSE) }
   task$status <- "running"
   tryCatch({
     if (is.null(task$cursor)) task$cursor <- .dromas_task_new_cursor(task$kind, task$params, task$con)
@@ -207,6 +234,7 @@
     if (!is.null(task$on_progress)) task$on_progress(.dromas_task_status(task))
     if (!more) {
       task$result <- task$cursor$finish()
+      task$volcano <- task$cursor$volcano
       task$status <- if (isTRUE(task$result$cancelled)) "cancelled" else "done"
       task$finished <- Sys.time()
       .dromas_tasks_trim()
@@ -252,24 +280,29 @@
 
 #' Stop a task
 #'
-#' Takes effect before its next slice. A task that already finished is left
-#' as it is.
+#' Marks the task and returns at once: the pooling of what it computed is
+#' done by its next slice, on the event loop, not inside this call. A task
+#' that already finished is left as it is.
 #' @return `TRUE` when there was a task to stop.
 #' @keywords internal
 #' @noRd
 .dromas_task_cancel <- function(task_or_id) {
   task <- .dromas_task_get(task_or_id)
   if (is.null(task)) return(FALSE)
-  if (task$status %in% c("done", "error")) return(FALSE)
+  if (task$status %in% c("done", "error", "cancelled", "cancelling")) return(FALSE)
   task$cancelled <- TRUE
-  .dromas_task_finish_cancel(task)
+  task$status <- "cancelling"
   TRUE
 }
 
 #' Where a task stands
-#' @return A list with `status` (`queued`, `running`, `done`, `cancelled`,
-#'   `error` or `missing`), `stage`, `done`, `total`, `unit`, and `message`
-#'   for a failed one.
+#'
+#' `cancelling` means the stop was asked for and the work computed so far is
+#' not pooled yet: the result follows at the task's next slice, so a caller
+#' that sees it waits for `cancelled`.
+#' @return A list with `status` (`queued`, `running`, `cancelling`, `done`,
+#'   `cancelled`, `error` or `missing`), `stage`, `done`, `total`, `unit`,
+#'   and `message` for a failed one.
 #' @keywords internal
 #' @noRd
 .dromas_task_status <- function(task_or_id) {
@@ -278,20 +311,37 @@
     return(list(status = "missing", stage = NULL, done = 0, total = 1, unit = "",
                 progress = 0, message = NULL))
   }
-  list(status = task$status, stage = task$stage, done = task$done,
+  list(status = task$status,
+       stage = task$stage, done = task$done,
        total = task$total, unit = task$unit,
        progress = if (task$total > 0) min(task$done / task$total, 1) else 1,
        message = task$message)
 }
 
 #' The response of a finished task, as the synchronous endpoint gives it
+#'
+#' `plot_data` adds the table behind the volcano, and `format` renders the
+#' volcano again in that format, both from the figure the task kept, so a
+#' download never runs the screen again.
 #' @return The response, or `NULL` while it is not finished.
 #' @keywords internal
 #' @noRd
-.dromas_task_result <- function(task_or_id) {
+.dromas_task_result <- function(task_or_id, plot_data = FALSE, format = NULL) {
   task <- .dromas_task_get(task_or_id)
   if (is.null(task) || !task$status %in% c("done", "cancelled")) return(NULL)
-  task$result
+  out <- task$result
+  # the figure travels beside the response, not in it
+  attr(out, "volcano") <- NULL
+  if (isTRUE(plot_data)) {
+    out$plot_data <- if (is.null(task$volcano)) NULL else
+      list(volcano = dromas_plot_data(task$volcano))
+  }
+  if (!is.null(format)) {
+    out$plots <- if (is.null(task$volcano)) NULL else
+      list(volcano = dromas_to_base64(task$volcano, format = format,
+                                      width = 8, height = 5.5))
+  }
+  out
 }
 
 # Keep only the last few finished tasks.
@@ -349,6 +399,7 @@
   self$cells_done <- 0
   self$stopped <- FALSE
   self$finished_with <- NULL
+  self$volcano <- NULL
 
   self$plan_now <- function() {
     self$plan <- .dromas_advanced_plan(con, params)
@@ -464,6 +515,9 @@
       feature_skipped = self$plan$feature_skipped
     )
     self$finished_with <- .dromas_api_batch_advanced_format(res, params)
+    # the figure is kept so that a download (CSV, SVG, PDF) is served from
+    # this task instead of running the screen again
+    self$volcano <- attr(self$finished_with, "volcano")
     self$finished_with
   }
 

@@ -63,6 +63,7 @@ so nothing is web-only or MCP-only:
 | F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab | `batchScreenAdvanced()` + `dromas_meta_concon_many()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | F: screen an explicit feature list (search, paste, checked names) | Feature limit → Choose… dialog | `batchScreen(features=)` / `batchFindSignificantFeatures(features=)` | `POST /api/batch`, `/api/batch_advanced` (`features=`) | `batch_screen(features=)` |
 | Check a pasted feature list against the datasets | Choose… dialog marks unknown names | `dromas_api_feature_match()` | `POST /api/feature_match` | — (the batch tools return `feature_match` with unmatched names) |
+| Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
 | Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
@@ -317,6 +318,20 @@ Coverage on the current database: `auc` in 17 projects, `log10_ic50` in 9
 | F | `batchFindSignificantFeatures()`, `batchScreen()` | `POST /api/batch` | `batch_screen` |
 | F | `batchScreenAdvanced()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
 | G | `analyzeClinicalDrugResponse()`, `batchFindClinicalSigResponse()` | `POST /api/clinical` | `clinical_validate` |
+
+A task is one long screen run by the API process in slices: it answers the
+submit at once, yields to the event loop between slices, and is served on
+`/api/tasks`. The synchronous endpoints are unchanged and remain the
+contract for R, MCP and scripts. Another request waits for the longest
+slice, not for the screen: a block of statistics is about 0.3 s even on a
+loaded machine. The exceptions are the pieces that cannot be cut — a cold
+read of the widest table, and the final pooling with its figure — which are
+a few seconds each, and which the progress line names while they run. Stop
+keeps the dataset combinations that were computed and says how many were
+not, so a partial screen cannot be mistaken for a whole one; the response's
+`cancelled` and `n_pending` carry it. Web only, on purpose: an MCP client
+makes one call and wants one answer, and a task would only add polling to
+it.
 
 Every analysis endpoint returns data plus base64 PNG figures:
 

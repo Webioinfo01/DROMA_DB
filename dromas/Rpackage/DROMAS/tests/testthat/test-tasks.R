@@ -70,8 +70,13 @@ test_that("cancelling stops the task at the next slice", {
   # run two slices, then cancel
   DROMAS:::.dromas_task_step(id); DROMAS:::.dromas_task_step(id)
   before <- DROMAS:::.dromas_task_status(id)
-  DROMAS:::.dromas_task_cancel(id)
-  expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelled")
+  expect_true(DROMAS:::.dromas_task_cancel(id))
+  # the stop is an order: it is carried out by the next slice, not by the
+  # call, so the caller is not held while the pooling runs
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelling")
+  expect_null(DROMAS:::.dromas_task_result(id))
+  # a second order changes nothing
+  expect_false(DROMAS:::.dromas_task_cancel(id))
   for (i in 1:50) DROMAS:::.dromas_task_step(id)
   after <- DROMAS:::.dromas_task_status(id)
   expect_identical(after$status, "cancelled")
@@ -116,6 +121,7 @@ test_that("only advanced and cross run as tasks; one at a time", {
   next_id <- DROMAS:::.dromas_task_submit("advanced", advanced("CCLE"), con)
   expect_false(identical(next_id, id))
   expect_true(DROMAS:::.dromas_task_cancel(next_id))
+  DROMAS:::.dromas_task_drain(next_id)
   expect_identical(DROMAS:::.dromas_tasks_active(), character(0))
 })
 
@@ -152,4 +158,69 @@ test_that("finished tasks do not pile up", {
     DROMAS:::.dromas_task_run_to_end(id)
   }
   expect_lte(length(DROMAS:::.dromas_tasks_all()), DROMAS:::.dromas_tasks_keep())
+})
+
+test_that("a finished task serves the downloads without running the screen again", {
+  clear_tasks()
+  params <- c(advanced(), list(plot_data = FALSE))
+  id <- DROMAS:::.dromas_task_submit("advanced", params, con)
+  DROMAS:::.dromas_task_run_to_end(id)
+  thin <- DROMAS:::.dromas_task_result(id)
+  expect_null(thin$plot_data)
+  # the figure the task kept answers both download variants
+  with_data <- DROMAS:::.dromas_task_result(id, plot_data = TRUE)
+  expect_identical(with_data$data, thin$data)
+  expect_true(is.list(with_data$plot_data$volcano))
+  expect_gt(nrow(with_data$plot_data$volcano), 1000L)
+  svg <- DROMAS:::.dromas_task_result(id, format = "svg")
+  expect_identical(svg$data, thin$data)
+  # base64 of an SVG document, not of a PNG
+  decoded <- rawToChar(base64enc::base64decode(svg$plots$volcano))
+  expect_match(decoded, "<svg", fixed = TRUE)
+  expect_false(identical(svg$plots$volcano, thin$plots$volcano))
+  # the response itself does not carry the figure
+  expect_null(attr(thin, "volcano"))
+})
+
+test_that("a cancelled screen also serves what it computed", {
+  clear_tasks()
+  id <- DROMAS:::.dromas_task_submit("advanced", advanced(), con)
+  for (i in 1:60) {
+    DROMAS:::.dromas_task_step(id)
+    s <- DROMAS:::.dromas_task_status(id)
+    if (identical(s$stage, "computing") && s$progress > 0) break
+    if (!s$status %in% c("queued", "running")) break
+  }
+  expect_true(DROMAS:::.dromas_task_cancel(id))
+  # the pooling is the next slice's work, not the cancel's
+  DROMAS:::.dromas_task_drain(id)
+  res <- DROMAS:::.dromas_task_result(id, plot_data = TRUE)
+  expect_true(res$cancelled)
+  expect_true(is.list(res$plot_data$volcano))
+})
+
+test_that("a stop is an order, not a finished state: the result follows later", {
+  clear_tasks()
+  id <- DROMAS:::.dromas_task_submit("advanced", advanced(), con)
+  for (i in 1:3) DROMAS:::.dromas_task_step(id)
+  DROMAS:::.dromas_task_cancel(id)
+  # the order is in, but nothing has been pooled yet
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelling")
+  expect_null(DROMAS:::.dromas_task_result(id))
+  # the next slice does the pooling
+  expect_false(DROMAS:::.dromas_task_step(id))
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelled")
+  res <- DROMAS:::.dromas_task_result(id)
+  expect_true(res$cancelled)
+  # asking again changes nothing
+  expect_false(DROMAS:::.dromas_task_cancel(id))
+})
+
+test_that("a queued task that is stopped before it ran has no result, and says so", {
+  clear_tasks()
+  id <- DROMAS:::.dromas_task_submit("advanced", advanced(), con)
+  expect_true(DROMAS:::.dromas_task_cancel(id))
+  expect_false(DROMAS:::.dromas_task_step(id))
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "cancelled")
+  expect_null(DROMAS:::.dromas_task_result(id))
 })

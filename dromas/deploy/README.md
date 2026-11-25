@@ -98,6 +98,7 @@ commands, for a setup outside this checkout:
 DROMAS_DB=$PWD/Input/droma.sqlite \
 DROMAS_CTRDB=$PWD/Input/ctrdb.sqlite \
 DROMAS_MSIGDB_DIR=$PWD/Input/others/gene/msigdb \
+# DROMAS_MATRIX_CACHE_MB=800   # matrices the process keeps (0 turns it off)
 DROMAS_PORT=8000 \
 Rscript dromas/Rpackage/DROMAS/inst/api/plumber.R
 
@@ -106,6 +107,18 @@ cd dromas/mcp
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
 ```
+
+The API process keeps the matrices it has read (`DROMAS_MATRIX_CACHE_MB`,
+default 800 MB) so that a second screen of the same datasets does not read
+them again; under a cgroup memory limit it caps itself at 60 % of it, and
+`docker-compose.yml` gives the API 2 GB for that reason. It also keeps the
+results of its last few screens (their downloads are served from them), and
+runs a long screen as a task in slices, so the process answers other
+requests while one runs. What another request waits for is the longest
+slice: a few hundred milliseconds during the statistics, and a few seconds
+for a cold read of the widest table or for the final pooling with its
+figure. The cache decides how often the cold read happens; a screen over
+the same datasets is warm the second time.
 
 The API script loads the checkout it lives in, so a copy of the repository
 needs no install step. Run `dromas/scripts/install-r-package.sh` only when

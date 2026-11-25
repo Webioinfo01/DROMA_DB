@@ -1350,7 +1350,11 @@ dromas_api_batch_advanced <- function(con, params) {
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   res <- batchScreenAdvanced(con, params)
-  .dromas_api_batch_advanced_format(res, params, p_threshold, effect_threshold)
+  out <- .dromas_api_batch_advanced_format(res, params, p_threshold, effect_threshold)
+  # the figure is for a caller that keeps the response (R/tasks.R); the
+  # endpoint's answer is the JSON body only
+  attr(out, "volcano") <- NULL
+  out
 }
 
 #' The API response for the result of an advanced screen
@@ -1364,19 +1368,22 @@ dromas_api_batch_advanced <- function(con, params) {
 #' @return The response of [dromas_api_batch_advanced()].
 #' @noRd
 .dromas_api_batch_advanced_format <- function(res, params, p_threshold = NULL,
-                                               effect_threshold = NULL) {
+                                               effect_threshold = NULL,
+                                               volcano = NULL) {
   if (is.null(p_threshold)) p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   if (is.null(effect_threshold)) effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   top_n <- .dromas_param_int(params, "top_n", 100L)
-  volcano <- if (nrow(res$data)) {
-    plotMetaVolcano(res$data, p_threshold = p_threshold,
-                    effect_threshold = effect_threshold,
-                    title = if (identical(res$direction, "drugs")) {
-                      "Pooled across datasets: drugs"
-                    } else {
-                      "Pooled across datasets: features"
-                    })
-  } else NULL
+  if (is.null(volcano)) {
+    volcano <- if (nrow(res$data)) {
+      plotMetaVolcano(res$data, p_threshold = p_threshold,
+                      effect_threshold = effect_threshold,
+                      title = if (identical(res$direction, "drugs")) {
+                        "Pooled across datasets: drugs"
+                      } else {
+                        "Pooled across datasets: features"
+                      })
+    } else NULL
+  }
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   shown <- utils::head(res$data, top_n)
@@ -1414,6 +1421,9 @@ dromas_api_batch_advanced <- function(con, params) {
     out$cancelled <- TRUE
     out$n_pending <- res$n_pending
   }
+  # the figure itself, for a caller that keeps the response and serves
+  # downloads from it (R/tasks.R). It never travels in the JSON.
+  attr(out, "volcano") <- volcano
   out
 }
 
