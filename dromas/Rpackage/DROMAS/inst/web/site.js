@@ -77,26 +77,6 @@ function sortFeatureTypes(types) {
   return [...types].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-// Switching the metric changes which datasets can be screened, so the label
-// carries that consequence and the dataset list never changes silently.
-// Advanced panels gate both sides; single panels fix the response dataset
-// with a dropdown and only the omics count moves.
-function advancedMetricLabel(pairs, currentType, metric) {
-  const scoped = pairs.filter(pair => pair.metric === metric);
-  const types = [...new Set(scoped.map(pair => pair.feature_type))];
-  const type = types.includes(currentType) ? currentType : types[0];
-  const rows = scoped.filter(pair => pair.feature_type === type);
-  const drugs = new Set(rows.map(pair => pair.drug_project)).size;
-  const omics = new Set(rows.map(pair => pair.omic_project)).size;
-  return `${metricLabel(metric)} (${fmt(drugs)} drug · ${fmt(omics)} omics)`;
-}
-
-function singleMetricLabel(pairs, metric) {
-  const omics = new Set(pairs
-    .filter(pair => pair.metric === metric)
-    .map(pair => pair.omic_project)).size;
-  return `${metricLabel(metric)} (${fmt(omics)} omics)`;
-}
 function tumorLabel(value) {
   return value === "all" ? "All tumor types" : value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -1054,8 +1034,7 @@ function syncBatchFields() {
   if (!dp) return;
   const pairs = compatiblePairs.filter(pair => pair.drug_project === dp);
   const metric = syncSelect(el("batch-metric"), pairChoices(pairs, "metric"),
-    el("batch-metric").value, "auc",
-    value => singleMetricLabel(pairs, value));
+    el("batch-metric").value, "auc", metricLabel);
   const withMetric = pairs.filter(pair => pair.metric === metric);
   // The dataset with the most matched samples comes first: it is the matrix
   // the old resolver picked by overlap, so the default stays familiar.
@@ -1328,7 +1307,7 @@ function syncPairFields(featureTypeChanged = false) {
   const matchesDrug = pairs.filter(pair => pair.drug_project === projectSelect.value);
   const metricPairs = matchesDrug.filter(matchesPin);
   fillSelect(metricSelect, pairChoices(metricPairs, "metric"),
-    metricSelect.value, value => singleMetricLabel(metricPairs, value));
+    metricSelect.value, metricLabel);
   const matchesMetric = matchesDrug.filter(pair => pair.metric === metricSelect.value);
   fillSelect(typeSelect, sortFeatureTypes(pairChoices(matchesMetric.filter(matchesPin), "feature_type")),
     typeSelect.value || "mRNA", featureLabel);
@@ -1619,10 +1598,8 @@ function syncCrossFields() {
   const withMetric = pairs.filter(pair => pair.metric === metric);
   const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));
   const type = types.includes(previousType) ? previousType : (types[0] ?? "mRNA");
-  // feature type first: the metric labels count the datasets of that type
   fillSelect(crossType, types, type, featureLabel);
-  fillSelect(crossMetric, pairChoices(pairs, "metric"), metric,
-    value => advancedMetricLabel(pairs, crossType.value, value));
+  fillSelect(crossMetric, pairChoices(pairs, "metric"), metric, metricLabel);
   if (previousType && previousType !== crossType.value) crossFeature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === crossType.value);
   const tumors = new Set(eligible.flatMap(pair => pair.tumor_types));
@@ -2899,10 +2876,8 @@ function syncBatchAdvFields() {
   const withMetric = pairs.filter(pair => pair.metric === metric);
   const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));
   const type = types.includes(previousType) ? previousType : (types[0] ?? "mRNA");
-  // feature type first: the metric labels count the datasets of that type
   fillSelect(batchAdv.ftype, types, type, featureLabel);
-  fillSelect(batchAdv.metric, pairChoices(pairs, "metric"), metric,
-    value => advancedMetricLabel(pairs, batchAdv.ftype.value, value));
+  fillSelect(batchAdv.metric, pairChoices(pairs, "metric"), metric, metricLabel);
   if (previousType && previousType !== batchAdv.ftype.value) batchAdv.feature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === batchAdv.ftype.value);
   syncBatchAdvChips(eligible);
