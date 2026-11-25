@@ -188,6 +188,15 @@ dromas_gsva_scores(con, project, collection,
   （`1` 强制串行）。实测（mac 10 核，CCLE × HALLMARK）：串行 120.6 s、
   4 worker 38.0 s、8 worker 22.3 s，8 worker 与串行分数最大差 0；8 以上
   未测。只读集合内基因不可行：分数最大差 0.35，核密度要用全基因背景。
+- **NA 口径（`use = "na.rm"`）**：GSVA 默认 `everything`，集合里只要有一个
+  缺失表达值，该集合在所有样本上的分数都是 NA——cmp_sanger 与 cmp_pdo 的
+  KEGG 各有 10 个集合因此整行空。改为 `na.rm` 后按基因逐个剔除，通路保留
+  分数：两张表 NA 分数从 4,400 / 2,550 降到 0，其余格子逐位不变；没有缺失
+  的数据集（CCLE）两种口径完全相同。`dromas_gsva_scores()` 与预计算脚本
+  `Input/scripts/make_pathway_sqlite.R` 使用同一个值，改一处必须改两处。
+- **含缺失值时不并行**：`na.rm` 下按块 fork 会退化。实测 `cmp_pdo × GO MF`
+  串行 32 s、4 worker 20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s
+  （串行约 56 s）。构建脚本对含缺失的数据集强制串行。
 
 ### 6.2 接入现有分析
 

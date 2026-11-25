@@ -24,6 +24,13 @@
   if (is.na(size) || size < 0L) 0L else size
 }
 
+# How GSVA treats a missing expression value. "na.rm" drops the gene from
+# the pathway in that sample and the pathway keeps a score. GSVA's own
+# default, "everything", makes the whole pathway NA in every sample as soon
+# as one of its genes is missing. Input/scripts/make_pathway_sqlite.R writes
+# the precomputed tables with this same value.
+.dromas_gsva_na_use <- "na.rm"
+
 #' Is this the pathway feature type?
 #' @noRd
 .dromas_is_pathway_type <- function(feature_type) {
@@ -138,10 +145,17 @@ dromas_projects_with_pathway <- function(con) {
 #' kept sets cannot help and are not started. `DROMAS_GSVA_WORKERS` overrides
 #' the automatic choice (`min(8, cores, sets)`); `1` forces serial. Forking is
 #' unavailable on Windows, which also falls back to serial.
+#' A matrix with missing values is never forked: GSVA's per-chunk rank and
+#' walk code degrades badly on one. cmp_pdo x GO MF finished in 32 s serial
+#' and did not finish in 20 min with 4 workers; cmp_sanger x GO MF took 351 s
+#' with 4 workers against ~56 s serial. Without missing values forking is the
+#' point of the option, so it is kept there.
+#'
 #' @param n_sets Number of gene sets that will be scored.
+#' @param any_na Whether the expression matrix has missing values.
 #' @return A `BiocParallelParam`.
 #' @noRd
-.dromas_gsva_bpparam <- function(n_sets) {
+.dromas_gsva_bpparam <- function(n_sets, any_na = FALSE) {
   workers <- suppressWarnings(as.integer(Sys.getenv("DROMAS_GSVA_WORKERS", "")))
   if (is.na(workers)) {
     cores <- suppressWarnings(parallel::detectCores(logical = TRUE))
@@ -149,7 +163,7 @@ dromas_projects_with_pathway <- function(con) {
     workers <- min(8L, cores)
   }
   workers <- max(1L, min(workers, n_sets))
-  if (workers <= 1L || .Platform$OS.type == "windows") {
+  if (workers <= 1L || isTRUE(any_na) || .Platform$OS.type == "windows") {
     BiocParallel::SerialParam(progressbar = FALSE)
   } else {
     BiocParallel::MulticoreParam(workers = workers, progressbar = FALSE)
@@ -172,6 +186,12 @@ dromas_projects_with_pathway <- function(con) {
 #' @param use_cache Reuse a cached matrix when available.
 #' @return list with `scores` (sets x samples matrix) and `meta`.
 #' @export
+#' @details A missing expression value drops that gene from the pathway in
+#'   that sample (`use = "na.rm"`), so the pathway keeps a score. The default
+#'   of GSVA, `"everything"`, scores the whole pathway `NA` in every sample as
+#'   soon as one of its genes is missing, which emptied 10 of the 186 KEGG
+#'   pathways in cmp_sanger and cmp_pdo. Where nothing is missing the two
+#'   settings give the same scores.
 dromas_gsva_scores <- function(con, project, collection,
                                method = c("gsva", "ssgsea", "plage", "zscore"),
                                min_size = 5L, max_size = 500L,
@@ -185,7 +205,7 @@ dromas_gsva_scores <- function(con, project, collection,
   mrna <- .dromas_pathway_mrna_table(con, project)
   key <- paste(.dromas_connection_key(con), project, collection,
                .dromas_geneset_cache_key(resolved$file), method, min_size,
-               max_size, sep = "::")
+               max_size, .dromas_gsva_na_use, sep = "::")
   if (use_cache) {
     hit <- .dromas_pathway_cache_get(key)
     if (!is.null(hit)) return(hit)
@@ -208,7 +228,8 @@ dromas_gsva_scores <- function(con, project, collection,
     param <- switch(
       method,
       gsva = GSVA::gsvaParam(expr, matched[keep], kcdf = "Gaussian",
-                             minSize = min_size, maxSize = max_size),
+                             minSize = min_size, maxSize = max_size,
+                             use = .dromas_gsva_na_use),
       plage = GSVA::plageParam(expr, matched[keep],
                                minSize = min_size, maxSize = max_size),
       ssgsea = GSVA::ssgseaParam(expr, matched[keep],
@@ -217,7 +238,7 @@ dromas_gsva_scores <- function(con, project, collection,
                                  minSize = min_size, maxSize = max_size)
     )
     started <- proc.time()[["elapsed"]]
-    backend <- .dromas_gsva_bpparam(sum(keep))
+    backend <- .dromas_gsva_bpparam(sum(keep), any_na = anyNA(expr))
     scores <- GSVA::gsva(param, verbose = FALSE, BPPARAM = backend)
     elapsed <- proc.time()[["elapsed"]] - started
   }
@@ -231,6 +252,7 @@ dromas_gsva_scores <- function(con, project, collection,
       collection_source = resolved$source,
       expression_table = mrna, expression_scale = "log2tpm",
       method = method, min_size = min_size, max_size = max_size,
+      na_use = if (identical(method, "gsva")) .dromas_gsva_na_use else NULL,
       n_sets_used = sum(keep), n_sets_dropped = sum(!keep),
       dropped_sets = names(sets)[!keep],
       workers = BiocParallel::bpworkers(backend),

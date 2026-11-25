@@ -37,3 +37,11 @@ collection and caches the result in process memory. Gene symbols are
 matched case-insensitively; sets with fewer than \code{min_size} matched genes
 are dropped and reported in \code{meta}.
 }
+\details{
+A missing expression value drops that gene from the pathway in
+that sample (\code{use = "na.rm"}), so the pathway keeps a score. The default
+of GSVA, \code{"everything"}, scores the whole pathway \code{NA} in every sample as
+soon as one of its genes is missing, which emptied 10 of the 186 KEGG
+pathways in cmp_sanger and cmp_pdo. Where nothing is missing the two
+settings give the same scores.
+}

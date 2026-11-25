@@ -37,6 +37,10 @@ test_that("GSVA backend honours the worker override and the set count", {
 
   # a single set cannot use more than one worker
   expect_equal(BiocParallel::bpworkers(.dromas_gsva_bpparam(1)), 1L)
+
+  # a matrix with missing values is never forked: GSVA degrades badly on one
+  Sys.setenv(DROMAS_GSVA_WORKERS = "4")
+  expect_s4_class(.dromas_gsva_bpparam(50, any_na = TRUE), "SerialParam")
 })
 
 test_that("GSVA scores have the matrix shape the loaders promise", {
@@ -60,6 +64,23 @@ test_that("GSVA scores have the matrix shape the loaders promise", {
   # the cache returns the same scores
   again <- dromas_gsva_scores(con, "CCLE", collection)
   expect_equal(again$scores, scores$scores)
+})
+
+test_that("a dataset with missing genes still scores every pathway", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  skip_if_not_installed("GSVA")
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+  # cmp_sanger has 22 genes with no value at all; GSVA's default use would
+  # score every pathway holding one of them NA in every sample.
+  if (!"cmp_sanger" %in% dromas_projects_with_pathway(con)) {
+    testthat::skip("cmp_sanger is not in this database")
+  }
+  scores <- dromas_gsva_scores(con, "cmp_sanger", "h.all.v2026.1.Hs")
+  expect_equal(scores$meta$na_use, "na.rm")
+  expect_equal(sum(is.na(scores$scores)), 0L)
+  expect_gt(nrow(scores$scores), 40L)
 })
 
 test_that("dromas_load_matrix dispatches pathway tables", {
