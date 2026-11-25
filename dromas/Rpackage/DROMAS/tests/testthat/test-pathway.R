@@ -15,6 +15,30 @@ test_that("pathway table names round-trip", {
   expect_null(dromas_pathway_parse("CCLE_mRNA"))
 })
 
+test_that("GSVA backend honours the worker override and the set count", {
+  skip_if_not_installed("BiocParallel")
+  old <- Sys.getenv("DROMAS_GSVA_WORKERS", unset = NA_character_)
+  on.exit({
+    if (is.na(old)) Sys.unsetenv("DROMAS_GSVA_WORKERS") else
+      Sys.setenv(DROMAS_GSVA_WORKERS = old)
+  }, add = TRUE)
+
+  Sys.setenv(DROMAS_GSVA_WORKERS = "1")
+  expect_s4_class(.dromas_gsva_bpparam(50), "SerialParam")
+
+  Sys.setenv(DROMAS_GSVA_WORKERS = "3")
+  backend <- .dromas_gsva_bpparam(50)
+  if (.Platform$OS.type == "windows") {
+    expect_s4_class(backend, "SerialParam")
+  } else {
+    expect_s4_class(backend, "MulticoreParam")
+    expect_equal(BiocParallel::bpworkers(backend), 3L)
+  }
+
+  # a single set cannot use more than one worker
+  expect_equal(BiocParallel::bpworkers(.dromas_gsva_bpparam(1)), 1L)
+})
+
 test_that("GSVA scores have the matrix shape the loaders promise", {
   skip_if_no_db()
   skip_if_no_genesets()

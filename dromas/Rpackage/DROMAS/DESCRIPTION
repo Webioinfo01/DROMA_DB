@@ -25,7 +25,8 @@ Imports:
     base64enc,
     svglite,
     rlang,
-    utils
+    utils,
+    parallel
 Suggests:
     testthat (>= 3.0.0),
     plumber,
@@ -34,5 +35,6 @@ Suggests:
     jsonlite,
     png,
     clusterProfiler,
-    GSVA
+    GSVA,
+    BiocParallel
 Config/testthat/edition: 3

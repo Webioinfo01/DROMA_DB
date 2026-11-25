@@ -181,6 +181,11 @@ dromas_gsva_scores(con, project, collection,
 - 缓存：进程内 LRU，key = db + project + collection id + sha + method +
   kcdf + min/max；容量 `DROMAS_GSVA_CACHE_SIZE`（默认 6）。只缓存矩阵，
   不落盘。
+- 并行：`GSVA::gsva()` 默认串行；集合之间互不依赖，按集合并行，
+  worker 数取 `min(8, 核数, 保留集合数)`，`DROMAS_GSVA_WORKERS` 可覆盖
+  （`1` 强制串行）。实测（mac 10 核，CCLE × HALLMARK）：串行 120.6 s、
+  4 worker 38.0 s、8 worker 22.3 s，8 worker 与串行分数最大差 0；8 以上
+  未测。只读集合内基因不可行：分数最大差 0.35，核密度要用全基因背景。
 
 ### 6.2 接入现有分析
 
@@ -345,6 +350,7 @@ Feature       [ Search gene sets (EMT, apoptosis…) ]
 | `DROMAS_MSIGDB_DIR` | `Input/others/gene/msigdb` → `system.file` | 内置集合目录 |
 | `DROMAS_GENESETS_DIR` | `<MSIGDB_DIR>/custom` | 用户集合目录 |
 | `DROMAS_GSVA_CACHE_SIZE` | `6` | GSVA 矩阵缓存条数 |
+| `DROMAS_GSVA_WORKERS` | `min(8, 核数, 集合数)` | GSVA 并行 worker 数；`1` 串行 |
 
 - Dockerfile：构建时把 `Input/others/gene/msigdb` 复制进镜像（或挂 volume），
   用户集合目录挂 volume。

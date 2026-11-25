@@ -105,6 +105,31 @@ dromas_projects_with_pathway <- function(con) {
   invisible(NULL)
 }
 
+#' GSVA execution backend
+#'
+#' `GSVA::gsva()` is serial by default. Gene sets are scored independently, so
+#' the one run a screen pays for parallelises across them; more workers than
+#' kept sets cannot help and are not started. `DROMAS_GSVA_WORKERS` overrides
+#' the automatic choice (`min(8, cores, sets)`); `1` forces serial. Forking is
+#' unavailable on Windows, which also falls back to serial.
+#' @param n_sets Number of gene sets that will be scored.
+#' @return A `BiocParallelParam`.
+#' @noRd
+.dromas_gsva_bpparam <- function(n_sets) {
+  workers <- suppressWarnings(as.integer(Sys.getenv("DROMAS_GSVA_WORKERS", "")))
+  if (is.na(workers)) {
+    cores <- suppressWarnings(parallel::detectCores(logical = TRUE))
+    if (is.na(cores) || cores < 1L) cores <- 1L
+    workers <- min(8L, cores)
+  }
+  workers <- max(1L, min(workers, n_sets))
+  if (workers <= 1L || .Platform$OS.type == "windows") {
+    BiocParallel::SerialParam(progressbar = FALSE)
+  } else {
+    BiocParallel::MulticoreParam(workers = workers, progressbar = FALSE)
+  }
+}
+
 #' GSVA pathway scores for one project
 #'
 #' Computes GSVA scores from the project's mRNA matrix against a gene-set
@@ -166,7 +191,8 @@ dromas_gsva_scores <- function(con, project, collection,
                                  minSize = min_size, maxSize = max_size)
     )
     started <- proc.time()[["elapsed"]]
-    scores <- GSVA::gsva(param, verbose = FALSE)
+    backend <- .dromas_gsva_bpparam(sum(keep))
+    scores <- GSVA::gsva(param, verbose = FALSE, BPPARAM = backend)
     elapsed <- proc.time()[["elapsed"]] - started
   }
   storage.mode(scores) <- "double"
@@ -180,6 +206,7 @@ dromas_gsva_scores <- function(con, project, collection,
       method = method, min_size = min_size, max_size = max_size,
       n_sets_used = sum(keep), n_sets_dropped = sum(!keep),
       dropped_sets = names(sets)[!keep],
+      workers = BiocParallel::bpworkers(backend),
       elapsed_sec = round(elapsed, 3)
     )
   )

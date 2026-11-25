@@ -72,7 +72,9 @@ fails with a permission error:
 ```
 
 `DROMAS_GSVA_CACHE_SIZE` (default 6) caps the in-process GSVA matrix cache;
-it is a performance knob only and holds no semantically meaningful state.
+`DROMAS_GSVA_WORKERS` (default `min(8, cores, sets)`, `1` = serial) sets how
+many workers the one-off GSVA computation uses. Both are performance knobs
+only and hold no semantically meaningful state.
 MSigDB is CC BY 4.0 — keep the attribution in any redistribution. The
 `KEGG_LEGACY` / `KEGG_MEDICUS` subsets carry extra conditions.
 
