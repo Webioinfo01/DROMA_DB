@@ -1835,7 +1835,9 @@ function refreshCrossSelection() {
   if (total) {
     message = matched
       ? `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.`
-      : "The selected datasets do not share enough samples.";
+      : `None of the ${fmt(total)} selected combinations reaches ` +
+        `${fmt(minSamples(el("cross-min-samples")))} matched samples; ` +
+        "the run will report them as skipped.";
   }
   setStatus("cross-status", message);
 }
@@ -2176,7 +2178,8 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
       ], "Skipped combinations", 10, "DROMAS_cross_skipped"));
     }
   };
-}, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() && countCompatibleCrossPairs()),
+}, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() &&
+  crossState.drug.size && crossState.omic.size),
   true, { stopLabel: "Stop comparing" });
 
 // The minimum-sample threshold changes which combinations are analysed, so a
@@ -3242,13 +3245,16 @@ async function firstAvailableAnchor(type, projects, metric) {
 }
 
 // A note is written by whichever call finishes last, so the calls are
-// numbered: a slow one must not overwrite the text of a newer one, and the
-// note is replaced in one go so two calls cannot both leave a button in it.
-let anchorNoteSeq = 0;
+// numbered per note: a slow one must not overwrite the text of a newer one,
+// and the note is replaced in one go so two calls cannot both leave a
+// button in it.
+const anchorNoteSeq = new WeakMap();
 
 async function refreshAnchorNote(input, note, type, projects, metric, refill = false) {
   if (!note) return;
-  const seq = ++anchorNoteSeq;
+  const seq = (anchorNoteSeq.get(note) ?? 0) + 1;
+  anchorNoteSeq.set(note, seq);
+  const stale = () => anchorNoteSeq.get(note) !== seq;
   const value = input.value.trim();
   if (!projects.length) { note.replaceChildren(); return; }
   if (!value) {
@@ -3257,7 +3263,7 @@ async function refreshAnchorNote(input, note, type, projects, metric, refill = f
     // An empty field may take a value the selection measures: this is a
     // default, not a replacement of something the reader wrote.
     const fallback = await firstAvailableAnchor(type, projects, metric);
-    if (seq !== anchorNoteSeq) return;
+    if (stale()) return;
     if (fallback) {
       input.value = fallback;
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3267,7 +3273,7 @@ async function refreshAnchorNote(input, note, type, projects, metric, refill = f
   }
   try {
     const found = await anchorCoverage(value, type, projects, metric);
-    if (seq !== anchorNoteSeq) return;
+    if (stale()) return;
     // the user may have typed while the queries were in flight
     if (input.value.trim() !== value) return;
     if (found === projects.length) {
@@ -3283,7 +3289,7 @@ async function refreshAnchorNote(input, note, type, projects, metric, refill = f
     // result's provenance a guess.
     const nodes = [document.createTextNode("Not measured in the selected datasets. ")];
     const fallback = await firstAvailableAnchor(type, projects, metric);
-    if (seq !== anchorNoteSeq) return;
+    if (stale()) return;
     if (fallback) {
       const button = document.createElement("button");
       button.type = "button";
@@ -3299,7 +3305,7 @@ async function refreshAnchorNote(input, note, type, projects, metric, refill = f
     }
     note.replaceChildren(...nodes);
   } catch (error) {
-    if (seq === anchorNoteSeq) note.replaceChildren();
+    if (!stale()) note.replaceChildren();
   }
 }
 
@@ -4312,13 +4318,17 @@ document.addEventListener("keydown", event => {
   const first = items[0];
   const last = items[items.length - 1];
   const active = document.activeElement;
-  if (!picker.root.contains(active)) {
+  const index = items.indexOf(active);
+  if (index === -1) {
+    // The focus is on a part of the overlay that is not in the tab order
+    // (its heading), or it is outside the overlay: the next tab starts the
+    // ring instead of walking into the form behind.
     event.preventDefault();
     (event.shiftKey ? last : first).focus();
-  } else if (event.shiftKey && active === first) {
+  } else if (event.shiftKey && index === 0) {
     event.preventDefault();
     last.focus();
-  } else if (!event.shiftKey && active === last) {
+  } else if (!event.shiftKey && index === items.length - 1) {
     event.preventDefault();
     first.focus();
   }
