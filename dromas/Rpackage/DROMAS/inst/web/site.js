@@ -3213,26 +3213,65 @@ async function firstAvailableAnchor(type, projects, metric) {
   return hits.flat().sort((a, b) => a.localeCompare(b))[0] ?? null;
 }
 
+// A note is written by whichever call finishes last, so the calls are
+// numbered: a slow one must not overwrite the text of a newer one, and the
+// note is replaced in one go so two calls cannot both leave a button in it.
+let anchorNoteSeq = 0;
+
 async function refreshAnchorNote(input, note, type, projects, metric, refill = false) {
   if (!note) return;
+  const seq = ++anchorNoteSeq;
   const value = input.value.trim();
-  if (!value || !projects.length) { note.textContent = ""; return; }
-  try {
-    let found = await anchorCoverage(value, type, projects, metric);
-    if (!found && refill) {
-      const fallback = await firstAvailableAnchor(type, projects, metric);
-      if (fallback) {
-        input.value = fallback;
-        found = await anchorCoverage(fallback, type, projects, metric);
-      }
+  if (!projects.length) { note.replaceChildren(); return; }
+  if (!value) {
+    note.replaceChildren();
+    if (!refill) return;
+    // An empty field may take a value the selection measures: this is a
+    // default, not a replacement of something the reader wrote.
+    const fallback = await firstAvailableAnchor(type, projects, metric);
+    if (seq !== anchorNoteSeq) return;
+    if (fallback) {
+      input.value = fallback;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
     }
+    return;
+  }
+  try {
+    const found = await anchorCoverage(value, type, projects, metric);
+    if (seq !== anchorNoteSeq) return;
     // the user may have typed while the queries were in flight
-    if (!refill && input.value.trim() !== value) return;
-    note.textContent = found === projects.length
-      ? `In all ${fmt(projects.length)} selected datasets.`
-      : `In ${fmt(found)} of ${fmt(projects.length)} selected datasets.`;
+    if (input.value.trim() !== value) return;
+    if (found === projects.length) {
+      note.textContent = `In all ${fmt(projects.length)} selected datasets.`;
+      return;
+    }
+    if (found > 0) {
+      note.textContent = `In ${fmt(found)} of ${fmt(projects.length)} selected datasets.`;
+      return;
+    }
+    // Not measured in the selection. Keep what the reader wrote and offer a
+    // value the selection does measure: replacing it silently would make the
+    // result's provenance a guess.
+    const nodes = [document.createTextNode("Not measured in the selected datasets. ")];
+    const fallback = await firstAvailableAnchor(type, projects, metric);
+    if (seq !== anchorNoteSeq) return;
+    if (fallback) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "text-button";
+      button.textContent = `Use ${fallback} instead`;
+      button.addEventListener("click", () => {
+        input.value = fallback;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        input.focus();
+      });
+      nodes.push(button);
+    }
+    note.replaceChildren(...nodes);
   } catch (error) {
-    note.textContent = "";
+    if (seq === anchorNoteSeq) note.replaceChildren();
   }
 }
 
