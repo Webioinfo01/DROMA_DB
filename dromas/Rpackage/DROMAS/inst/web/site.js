@@ -4179,6 +4179,7 @@ const picker = {
   prev: el("picker-prev"),
   next: el("picker-next"),
   onSelect: null,
+  opener: null,
   load: null,
   offset: 0,
   limit: 20,
@@ -4192,6 +4193,11 @@ function pickerClose() {
   clearTimeout(picker.timer);
   picker.root.hidden = true;
   picker.onSelect = null;
+  // The catalogue is a plain overlay, so the browser does not give the focus
+  // back by itself: return it to the control that opened the dialog.
+  const opener = picker.opener;
+  picker.opener = null;
+  if (opener && opener.isConnected) opener.focus({ preventScroll: true });
 }
 
 function pickerRow(item, config) {
@@ -4250,6 +4256,7 @@ function openPicker(title, scopeText, config, onSelect, initialQuery = "") {
   picker.onSelect = onSelect;
   picker.offset = 0;
   picker.search.value = initialQuery;
+  picker.opener = document.activeElement;
   picker.root.hidden = false;
   el("picker-title").focus({ preventScroll: true });
   pickerFetch(config);
@@ -4280,6 +4287,25 @@ document.addEventListener("keydown", event => {
   if (!picker.root.hidden && event.key === "Escape") {
     event.preventDefault();
     pickerClose();
+  }
+  // The catalogue overlay is not a <dialog>, so the keyboard would walk into
+  // the form behind it. Keep the tab ring inside the overlay.
+  if (picker.root.hidden || event.key !== "Tab") return;
+  const items = [...picker.root.querySelectorAll("button, input, select, textarea, a[href]")]
+    .filter(node => !node.disabled && node.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!picker.root.contains(active)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  } else if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
   }
 });
 
