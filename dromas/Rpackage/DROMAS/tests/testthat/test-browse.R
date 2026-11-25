@@ -163,6 +163,30 @@ test_that("drug feature returns per-dataset response values and annotations", {
   expect_true(any(nzchar(vapply(cc$values, function(v) v$tumor_type, character(1)))))
 })
 
+test_that("IC50 response values carry their detection-limit flag", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  ic50 <- dromas_api_drug_feature(con, "Paclitaxel", metric = "log10_ic50")
+  first <- ic50$datasets[[1]]
+  expect_true(all(vapply(first$values, function(v) "censor" %in% names(v),
+                         logical(1))))
+  flags <- vapply(first$values, function(v) v$censor %in% c("none", "interp",
+                                                            "right", "left",
+                                                            "extrapolated_high",
+                                                            "conflict", ""),
+                  logical(1))
+  expect_true(all(flags))
+  # every value has an aligned flag, including the pinned bounds
+  expect_true(any(vapply(first$values,
+                         function(v) v$censor %in% c("right", "left"),
+                         logical(1))))
+
+  auc <- dromas_api_drug_feature(con, "Paclitaxel", metric = "auc")
+  expect_false("censor" %in% names(auc$datasets[[1]]$values[[1]]))
+})
+
 test_that("drug feature accepts a drug name in any casing", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

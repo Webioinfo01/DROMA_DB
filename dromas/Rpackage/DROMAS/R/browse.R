@@ -280,6 +280,20 @@ dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
         age = as.numeric(pick("Age", NA_real_)),
         stringsAsFactors = FALSE
       )
+      if (identical(m, "log10_ic50")) {
+        # IC50 values pinned to a detection limit are not measurements. The
+        # flag travels with the value so the table, the figure and the CSV
+        # can all say which points are bounds instead of drawing them as
+        # ordinary observations.
+        flags <- attr(x, "censor")
+        values$censor <- if (is.null(flags)) {
+          rep("", nrow(values))
+        } else {
+          out <- unname(flags[match(values$sample, names(flags))])
+          out[is.na(out)] <- ""
+          out
+        }
+      }
       if (!identical(tumor_type, "all") && nzchar(tumor_type)) {
         values <- values[tolower(values$tumor_type) == tolower(tumor_type), , drop = FALSE]
       }

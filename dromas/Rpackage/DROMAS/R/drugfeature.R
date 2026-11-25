@@ -5,11 +5,15 @@
 # no cross-dataset z-scoring, so a cross-dataset panel compares shapes and
 # the footnote says so.
 
+# Detection-limit flags: a value pinned to a boundary is not a measurement.
+# `conflict` is a per-pair aggregate with no measurable curve on either side.
+.dromas_bound_flags <- c("left", "right", "conflict")
+
 #' Response distribution of one drug across datasets
 #'
 #' One box per dataset that measures the drug, points for the underlying
-#' samples, n (measured) under each box. Boxes are coloured by dataset type
-#' so a reader can see panel composition without a legend lookup.
+#' samples, measured sample count on the dataset label. Boxes are coloured by
+#' dataset type so a reader can see panel composition without a legend lookup.
 #'
 #' @param feature A result of [dromas_api_drug_feature()] with one metric.
 #' @return A ggplot object.
@@ -25,26 +29,39 @@ plotDrugFeatureDatasets <- function(feature) {
 
   n <- aggregate(value ~ project, df,
                  FUN = function(x) sum(is.finite(x)))
-  n$label <- format(n$value, big.mark = ",")
   counts <- stats::setNames(n$value, n$project)
 
   order <- names(sort(counts, decreasing = TRUE))
   df$project <- factor(df$project, levels = rev(order))
-  n$project <- factor(n$project, levels = rev(order))
+  # The sample count belongs on the dataset label, not inside the panel at
+  # y = 0: log10 IC50 runs negative, so 0 is an arbitrary line there, and a
+  # label drawn at it collides with the boxes.
+  axis_labels <- stats::setNames(
+    paste0(order, " (n = ", format(counts[order], big.mark = ","), ")"),
+    order
+  )
 
-  ggplot2::ggplot(df, ggplot2::aes(.data$project, .data$value,
-                                   fill = .data$dataset_type)) +
+  bound <- df$censor %in% .dromas_bound_flags
+  subtitle <- paste0("Stored ", info$name, " (", info$unit, "), ",
+                     direction_note)
+  if (any(bound)) {
+    subtitle <- paste0(
+      subtitle, "; ",
+      format(sum(bound), big.mark = ","), " of ",
+      format(sum(is.finite(df$value)), big.mark = ","),
+      " values are detection-limit bounds (triangles)"
+    )
+  }
+
+  plot <- ggplot2::ggplot(df, ggplot2::aes(.data$project, .data$value,
+                                           fill = .data$dataset_type)) +
     ggplot2::geom_boxplot(outlier.shape = NA, alpha = 0.55, width = 0.6,
-                          colour = "grey30", linewidth = 0.35,
-                          key_glyph = "rect") +
-    ggplot2::geom_point(size = 0.9, alpha = 0.35, colour = "grey25",
-                        position = ggplot2::position_jitter(width = 0.12,
-                                                            seed = 1L)) +
-    ggplot2::geom_text(data = n,
-                       ggplot2::aes(x = .data$project, y = 0,
-                                    label = .data$label),
-                       inherit.aes = FALSE,
-                       vjust = 2.4, size = 2.9, colour = "grey35") +
+                          colour = "grey30", linewidth = 0.35) +
+    # Jitter moves points along the dataset axis only. Leaving the default
+    # height in place also jitters the value axis, which shifts a measured
+    # AUC away from the value the table reports.
+    .dromas_feature_points(df, bound) +
+    ggplot2::scale_x_discrete(labels = axis_labels) +
     ggplot2::coord_flip() +
     ggplot2::scale_fill_manual(
       # One palette for every figure that colours by dataset type; the old
@@ -56,19 +73,20 @@ plotDrugFeatureDatasets <- function(feature) {
     ggplot2::labs(
       x = NULL, y = info$name,
       title = paste0(feature$drug, " response by dataset"),
-      subtitle = paste0("Stored ", info$name, " (", info$unit, "), ",
-                        direction_note, "; number under each box = measured samples")
+      subtitle = subtitle
     ) +
     .dromas_theme() +
     ggplot2::theme(legend.position = "top",
                    panel.grid.major.y = ggplot2::element_blank())
+  plot
 }
 
 #' Grouped response comparison inside one dataset
 #'
 #' Box + jitter by a categorical annotation (tumor type, gender) or by
 #' quantile bins of a continuous one (age), with the Kruskal-Wallis p-value
-#' in the subtitle. Groups with fewer than `min_group` values collapse out.
+#' in the subtitle. Groups with fewer than `min_group` values collapse out;
+#' more than eight groups flip the axes so the labels stay readable.
 #'
 #' @param feature A result of [dromas_api_drug_feature()] with one metric.
 #' @param project One project name from the feature result.
@@ -112,13 +130,14 @@ plotDrugFeatureGroups <- function(feature, project, group_by,
 
   sizes <- table(df$group)
   keep <- names(sizes)[sizes >= min_group]
-  dropped <- setdiff(names(df$group), keep)
+  dropped <- setdiff(names(sizes), keep)
   df <- df[df$group %in% keep, , drop = FALSE]
   if (nrow(df) < min_group) {
     stop("Every group has fewer than ", min_group, " values", call. = FALSE)
   }
   df$group <- factor(df$group, levels = keep)
 
+  bound <- df$censor %in% .dromas_bound_flags
   p_value <- tryCatch(
     stats::kruskal.test(value ~ group, data = df)$p.value,
     error = function(e) NA_real_
@@ -130,24 +149,60 @@ plotDrugFeatureGroups <- function(feature, project, group_by,
                                                  " small group(s) hidden (n < ",
                                                  min_group, ")")
                      else "")
+  if (any(bound)) {
+    subtitle <- paste0(subtitle, "; ",
+                       format(sum(bound), big.mark = ","),
+                       " detection-limit bound(s) shown as triangles")
+  }
   n_note <- paste0("n = ", format(nrow(df), big.mark = ","))
 
-  ggplot2::ggplot(df, ggplot2::aes(.data$group, .data$value)) +
+  plot <- ggplot2::ggplot(df, ggplot2::aes(.data$group, .data$value)) +
     ggplot2::geom_boxplot(outlier.shape = NA, alpha = 0.55, width = 0.5,
                           fill = "#235e4b", colour = "grey30",
                           linewidth = 0.35) +
-    ggplot2::geom_point(size = 0.9, alpha = 0.4, colour = "grey25",
-                        position = ggplot2::position_jitter(width = 0.12,
-                                                            seed = 1L)) +
+    .dromas_feature_points(df, bound) +
     ggplot2::labs(x = x_label, y = info$name,
                   title = paste0(feature$drug, " in ", project,
                                  " by ", tolower(x_label)),
-                  subtitle = paste(n_note, subtitle, sep = " · ")) +
-    .dromas_theme() +
-    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 30,
-                                                       hjust = 1,
-                                                       vjust = 1,
-                                                       size = 9))
+                  # Plain ASCII separator: a UTF-8 middle dot is escaped to
+                  # "<U+00B7>" by the PNG device under a C locale.
+                  subtitle = paste(n_note, subtitle, sep = " | ")) +
+    .dromas_theme()
+
+  if (nlevels(df$group) > 8L) {
+    # Sixteen tumour types on a vertical axis cannot be read in a 356 px
+    # column; flipping gives each label a full row.
+    plot <- plot + ggplot2::coord_flip()
+  } else {
+    plot <- plot + ggplot2::theme(
+      axis.text.x = ggplot2::element_text(angle = 30, hjust = 1,
+                                          vjust = 1, size = 9))
+  }
+  plot
+}
+
+#' Sample points for a drug feature panel
+#'
+#' Measured values stay circles; detection-limit bounds are triangles, so a
+#' box drawn from pinned values never passes for a measured distribution.
+#' Jitter applies to the categorical axis only.
+#' @noRd
+.dromas_feature_points <- function(df, bound) {
+  jitter <- ggplot2::position_jitter(width = 0.12, height = 0)
+  if (!any(bound)) {
+    return(ggplot2::geom_point(size = 0.9, alpha = 0.35, colour = "grey25",
+                               position = jitter))
+  }
+  list(
+    ggplot2::geom_point(
+      data = df[!bound, , drop = FALSE], size = 0.9, alpha = 0.35,
+      colour = "grey25", position = jitter
+    ),
+    ggplot2::geom_point(
+      data = df[bound, , drop = FALSE], shape = 17, size = 1.1, alpha = 0.6,
+      colour = "grey15", position = jitter
+    )
+  )
 }
 
 #' Long-form measured values from a drug feature result
@@ -171,6 +226,8 @@ plotDrugFeatureGroups <- function(feature, project, group_by,
                       character(1)),
       age = as.numeric(vapply(values, function(row) row$age %||% NA,
                               numeric(1))),
+      censor = vapply(values, function(row) row$censor %||% "",
+                      character(1)),
       stringsAsFactors = FALSE
     )
   }))
