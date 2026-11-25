@@ -178,6 +178,13 @@ test_that("drug feature plot endpoint shares query params with the table", {
   expect_error(dromas_api_drug_feature_plot(con, "Paclitaxel",
                                             view = "gender"),
                "one project")
+
+  # `project` filters the datasets view too; silently dropping it would draw
+  # the whole library beside a table that was narrowed to one dataset.
+  filtered <- dromas_api_drug_feature_plot(con, "Paclitaxel", metric = "auc",
+                                           project = "CCLE", view = "datasets")
+  expect_equal(filtered$n_datasets, 1L)
+  expect_equal(unique(filtered$plot_data$project), "CCLE")
 })
 
 test_that("projects response carries per-project response model counts", {

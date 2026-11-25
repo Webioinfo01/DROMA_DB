@@ -33,8 +33,9 @@ A list with \code{status}, \code{view}, \code{format}, \code{plot} (base64 image
 \code{plot_data} (the table the figure was drawn from).
 }
 \description{
-\code{view = "datasets"} draws every measuring dataset in one panel. The
-grouped views (\code{tumor_type}, \code{subtype}, \code{gender}, \code{age}) require a single
-\code{project} and share the query parameters with \code{\link[=dromas_api_drug_feature]{dromas_api_drug_feature()}},
+\code{view = "datasets"} draws every measuring dataset in one panel; pass
+\code{project} to draw just that dataset. The grouped views (\code{tumor_type},
+\code{subtype}, \code{gender}, \code{age}) require a single \code{project} and share the
+query parameters with \code{\link[=dromas_api_drug_feature]{dromas_api_drug_feature()}},
 so the figure and the table show identical values.
 }

@@ -2542,7 +2542,7 @@ function minSamples(input) {
 // check, so the user lands on a ready-to-run form, not an empty one. The
 // selects cascade (project → metric → type → omics), so each is set after
 // the sync that fills its options.
-function openSurpriseInPair() {
+async function openSurpriseInPair() {
   if (!surprisePair) return;
   // A roll from the landing page arrives before the pair form has ever been
   // shown: its selects have no options yet, and assigning a value to a select
@@ -2562,6 +2562,15 @@ function openSurpriseInPair() {
   syncPairFields();
   typeSelect.value = feature_type;
   syncPairFields();
+  // The hero draws pathway candidates from the default collection; point the
+  // form at that same collection instead of keeping a stale custom one, or
+  // the drawn set would be validated against the wrong vocabulary.
+  if (feature_type === "pathway") {
+    await syncCollectionVisibility("pair", true);
+    const registry = await loadGeneSets().catch(() => null);
+    const select = el("pair-collection");
+    if (select && registry?.default) select.value = registry.default;
+  }
   omicSelect.value = omic_project;
   syncPairFields();
   pairDrug.value = surpriseDrug;
@@ -3797,7 +3806,7 @@ renderFeatureLimit("batch-adv");
 // the same anchor, the same datasets and the same thresholds, point it at this
 // one feature, and start the run. The pooled number there is the number the
 // row just showed, now split per dataset.
-function openAdvancedHitInCross(payload, hit, features) {
+async function openAdvancedHitInCross(payload, hit, features) {
   // This function configures the whole Cross panel; mark it primed so the
   // queued hash change does not sync the form a second time.
   crossPanelPrimed = true;
@@ -3809,6 +3818,18 @@ function openAdvancedHitInCross(payload, hit, features) {
   syncCrossFields();
   crossType.value = payload.feature_type;
   syncCrossFields();
+  // Pathway screens rank the sets of one collection. Carry it over the same
+  // way openPathwayInPair() does: the select has no options until the
+  // registry loads, and assigning to a select without a matching option is
+  // silently dropped, which would fall back to the default collection and
+  // lose the clicked hit's set.
+  if (payload.feature_type === "pathway") {
+    await syncCollectionVisibility("cross", true);
+    const select = el("cross-collection");
+    if (select && payload.geneset_collection) {
+      select.value = payload.geneset_collection;
+    }
+  }
   // Pass 2: the chips were rebuilt by the sync above; select exactly the
   // datasets the screen used. A dataset the filter above leaves out is not
   // offered as a chip, so it must not stay in the selection either.

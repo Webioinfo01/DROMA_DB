@@ -35,6 +35,21 @@
 # Recompute (or reuse) the ranking of a screen described by `source`.
 .dromas_screen_ranking <- function(con, source) {
   kind <- .dromas_param_chr(source, "kind", "single")
+  feature_type <- .dromas_param_chr(source, "feature_type", "mRNA")
+  direction <- .dromas_param_chr(source, "direction",
+                                 .dromas_param_chr(source, "mode", "features"))
+  # Enrichment maps ranked ids onto a gene-set collection. A pathway screen
+  # ranks set names and a drug screen ranks drug names; neither is a gene, so
+  # the test would compare the wrong vocabulary (and find nothing) instead of
+  # saying so. The web page already hides this action for those screens.
+  if (identical(feature_type, "pathway")) {
+    stop("enrichment needs gene-level features; a pathway screen ranks gene sets",
+         call. = FALSE)
+  }
+  if (!identical(direction, "features")) {
+    stop("enrichment needs features as the ranked unit; a drug screen ranks drugs",
+         call. = FALSE)
+  }
   p_threshold <- .dromas_param_num(source, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(source, "effect_threshold", 0)
   key <- .dromas_enrich_cache_key(con, source)

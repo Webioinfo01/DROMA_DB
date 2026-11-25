@@ -201,6 +201,28 @@ test_that("POST /api/enrich with a screen source matches the screen", {
   expect_equal(again$data$ora[key], res$data$ora[key])
 })
 
+test_that("POST /api/enrich refuses screens whose ranked unit is not a gene", {
+  skip_if_no_db()
+  skip_if_no_genesets()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  collection <- dromas_geneset_collections()$id[[1]]
+  base <- list(kind = "screen", drug_project = "CCLE", omics_project = "CCLE",
+               drug = "Paclitaxel", metric = "auc", min_samples = 3)
+  expect_error(
+    dromas_api_enrich(con, list(
+      collection = collection, method = "ora",
+      source = c(base, list(feature_type = "pathway")))),
+    "gene-level")
+  expect_error(
+    dromas_api_enrich(con, list(
+      collection = collection, method = "ora",
+      source = c(base, list(feature_type = "mRNA", direction = "drugs",
+                            feature = "TP53")))),
+    "ranked unit")
+})
+
 test_that("the enrichment cache key stays short for long feature lists", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

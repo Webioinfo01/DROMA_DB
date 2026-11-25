@@ -658,9 +658,16 @@ def drug_response_profile(
         ],
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    png = _get("/api/drug_feature_plot", {
+    # The figure must answer the same filtered query as the table: a project
+    # or tumor/model filter that only narrowed the summary would leave the
+    # picture showing a different population than the counts beside it.
+    plot_params: dict[str, Any] = {
         "drug": drug, "metric": metric, "view": "datasets",
-    }).get("plot")
+        "tumor_type": tumor_type, "data_type": data_type,
+    }
+    if project is not None:
+        plot_params["project"] = project
+    png = _get("/api/drug_feature_plot", plot_params).get("plot")
     if png:
         blocks.append(_image(png))
     return blocks

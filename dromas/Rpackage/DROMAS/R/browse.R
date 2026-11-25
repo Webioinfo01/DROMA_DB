@@ -567,10 +567,11 @@ dromas_api_inventory_plot <- function(con, view,
 
 #' Response distribution figure for the Drug Feature page
 #'
-#' `view = "datasets"` draws every measuring dataset in one panel. The
-#' grouped views (`tumor_type`, `subtype`, `gender`, `age`) require a single
-#' `project` and share the query parameters with [dromas_api_drug_feature()],
-#' so the figure and the table show identical values.
+#' `view = "datasets"` draws every measuring dataset in one panel; pass
+#' `project` to draw just that dataset. The grouped views (`tumor_type`,
+#' `subtype`, `gender`, `age`) require a single `project` and share the query
+#' parameters with [dromas_api_drug_feature()], so the figure and the table
+#' show identical values.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param drug,metric,project,tumor_type,data_type Same meaning as in
@@ -593,8 +594,7 @@ dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
                             "gender", "age"))
   feature <- dromas_api_drug_feature(
     con, drug, metric = metric,
-    projects = if (is.null(project) || identical(view, "datasets")) NULL
-               else project,
+    projects = project,
     tumor_type = tumor_type, data_type = data_type
   )
   plot <- if (identical(view, "datasets")) {

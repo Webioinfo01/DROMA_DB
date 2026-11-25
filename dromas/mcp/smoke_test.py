@@ -119,6 +119,16 @@ async def main() -> None:
         assert all("n_measured" in d for d in profile_data["datasets"])
         assert _count_images(profile) == 1
 
+        # A project filter narrows the summary and the figure together; the
+        # figure request carries the same filters as the table request.
+        filtered = await client.call_tool(
+            "drug_response_profile", {"drug": "Paclitaxel", "project": "CCLE"},
+        )
+        filtered_data = _json_block(filtered)
+        assert filtered_data["n_datasets"] == 1
+        assert filtered_data["datasets"][0]["project"] == "CCLE"
+        assert _count_images(filtered) == 1
+
         genesets = _json_block(await client.call_tool("list_gene_sets", {}))
         assert genesets["collections"], genesets
         default = genesets["default"]
