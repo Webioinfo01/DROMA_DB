@@ -232,10 +232,12 @@ pr <- plumber::pr_get(pr, "/api/metrics", function(res, project = "CCLE") {
 
 pr <- plumber::pr_get(pr, "/api/feature_catalog",
                       function(res, project, feature_type = "mRNA", q = NULL,
-                                limit = 100, offset = 0, sort = "name") {
+                                limit = 100, offset = 0, sort = "name",
+                                geneset_collection = NULL) {
   .handle(res, dromas_api_feature_catalog(
     con, project, feature_type = feature_type, query = q,
-    limit = as.integer(limit), offset = as.integer(offset), sort = sort
+    limit = as.integer(limit), offset = as.integer(offset), sort = sort,
+    geneset_collection = geneset_collection
   ))
 })
 

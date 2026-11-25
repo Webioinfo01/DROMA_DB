@@ -495,6 +495,13 @@ function collectionOptions(collections) {
     new Option(`${c.label} · ${fmt(c.n_sets)} sets${c.source === "custom" ? " (custom)" : ""}`, c.id));
 }
 
+// Human-readable collection name for scope lines ("CCLE · Pathway score (GSVA) · GO BP").
+// Falls back to the id when the registry has not loaded yet.
+function collectionLabel(id) {
+  const hit = (geneSetRegistry?.collections || []).find(c => c.id === id);
+  return hit ? hit.label : id;
+}
+
 async function syncCollectionOptions(registry = null) {
   const data = registry || await loadGeneSets();
   const collections = data.collections || [];
@@ -516,8 +523,6 @@ async function syncCollectionVisibility(prefix, isPathway) {
   const wrap = el(`${prefix}-collection-wrap`);
   if (!wrap) return;
   wrap.hidden = !isPathway;
-  const browse = el(`${prefix}-browse-features`);
-  if (browse) browse.hidden = isPathway;
   // A pathway picker searches gene sets, not genes. Say so in the field.
   const feature = el(`${prefix}-feature`);
   if (feature) feature.placeholder = isPathway ? "Search gene sets" : "Search features";
@@ -1298,11 +1303,13 @@ function drugPickerScope(projects, metric) {
     : { project: null, scope: `${metricLabel(metric)} · all selected datasets` };
 }
 
-function featurePickerScope(projects, type) {
+function featurePickerScope(projects, type, collection = null) {
   const selected = [...projects];
   const suffix = selected.length > 1 ? " · first selected dataset" : "";
+  const sets = type === "pathway" && collection
+    ? ` · ${collectionLabel(collection)}` : "";
   return { project: selected[0],
-           scope: `${projectLabel(selected[0])} · ${featureLabel(type)}${suffix}` };
+           scope: `${projectLabel(selected[0])} · ${featureLabel(type)}${sets}${suffix}` };
 }
 
 // Picking a value fires both events: input resets stale results, change
@@ -1329,10 +1336,13 @@ function browsePairFeatures(initialQuery = "") {
     setStatus("pair-status", "Choose compatible datasets before browsing features.", true);
     return;
   }
+  const collection = activePair.feature_type === "pathway"
+    ? currentCollection("pair") : null;
+  const sets = collection ? ` · ${collectionLabel(collection)}` : "";
   chooseFeature("Choose a feature",
-    `${projectLabel(activePair.omic_project)} · ${featureLabel(activePair.feature_type)}`,
+    `${projectLabel(activePair.omic_project)} · ${featureLabel(activePair.feature_type)}${sets}`,
     activePair.omic_project, activePair.feature_type, value =>
-      applyPickedValue(pairFeature, closePairFeature, value), initialQuery);
+      applyPickedValue(pairFeature, closePairFeature, value), initialQuery, collection);
 }
 el("pair-browse-drugs").addEventListener("click", () => browsePairDrugs());
 el("pair-browse-features").addEventListener("click", () => browsePairFeatures());
@@ -1351,9 +1361,10 @@ function browseCrossFeatures(initialQuery = "") {
     setStatus("cross-status", "Select an omics dataset and feature type first.", true);
     return;
   }
-  const scope = featurePickerScope(crossState.omic, crossType.value);
+  const collection = crossType.value === "pathway" ? currentCollection("cross") : null;
+  const scope = featurePickerScope(crossState.omic, crossType.value, collection);
   chooseFeature("Choose a feature", scope.scope, scope.project, crossType.value, value =>
-    applyPickedValue(crossFeature, closeCrossFeature, value), initialQuery);
+    applyPickedValue(crossFeature, closeCrossFeature, value), initialQuery, collection);
 }
 el("cross-browse-drugs").addEventListener("click", () => browseCrossDrugs());
 el("cross-browse-features").addEventListener("click", () => browseCrossFeatures());
@@ -1376,9 +1387,11 @@ function browseBatchFeatures(initialQuery = "") {
     setStatus("batch-status", "Choose an omics dataset and feature type first.", true);
     return;
   }
-  chooseFeature("Choose a feature", `${projectLabel(project)} · ${featureLabel(type)}`,
+  const collection = type === "pathway" ? currentCollection("batch") : null;
+  const sets = collection ? ` · ${collectionLabel(collection)}` : "";
+  chooseFeature("Choose a feature", `${projectLabel(project)} · ${featureLabel(type)}${sets}`,
     project, type, value => applyPickedValue(batchFeature, closeBatchFeature, value),
-    initialQuery);
+    initialQuery, collection);
 }
 el("batch-browse-drugs").addEventListener("click", () => browseBatchDrugs());
 el("batch-browse-features").addEventListener("click", () => browseBatchFeatures());
@@ -1397,9 +1410,12 @@ function browseBatchAdvFeatures(initialQuery = "") {
     setStatus("batch-adv-status", "Select an omics dataset and feature type first.", true);
     return;
   }
-  const scope = featurePickerScope(batchAdv.omicSet, batchAdv.ftype.value);
+  const collection = batchAdv.ftype.value === "pathway"
+    ? currentCollection("batch-adv") : null;
+  const scope = featurePickerScope(batchAdv.omicSet, batchAdv.ftype.value, collection);
   chooseFeature("Choose a feature", scope.scope, scope.project, batchAdv.ftype.value,
-    value => applyPickedValue(batchAdv.feature, closeAdvFeature, value), initialQuery);
+    value => applyPickedValue(batchAdv.feature, closeAdvFeature, value),
+    initialQuery, collection);
 }
 el("batch-adv-browse-drugs").addEventListener("click", () => browseBatchAdvDrugs());
 el("batch-adv-browse-features").addEventListener("click", () => browseBatchAdvFeatures());
@@ -3969,12 +3985,18 @@ function chooseDrug(title, scopeText, project, metric, onSelect, initialQuery = 
   openPicker(title, scopeText, config, onSelect, initialQuery);
 }
 
-// Feature catalogue picker, mirroring chooseDrug().
-function chooseFeature(title, scopeText, project, type, onSelect, initialQuery = "") {
+// Feature catalogue picker, mirroring chooseDrug(). Pathway entries live in
+// the selected gene-set collection, so the picker must search that collection
+// rather than fall back to the API's default one.
+function chooseFeature(title, scopeText, project, type, onSelect,
+                       initialQuery = "", collection = null) {
   const config = {
     fetch: (query, offset, limit, signal) => {
       const params = new URLSearchParams({ project, feature_type: type,
                                            q: query, limit, offset });
+      if (type === "pathway" && collection) {
+        params.set("geneset_collection", collection);
+      }
       // Event catalogues are short and skewed: start with what actually
       // occurs, not with the alphabetically first gene symbols.
       if (!query && isEventType(type)) params.set("sort", "prevalence");

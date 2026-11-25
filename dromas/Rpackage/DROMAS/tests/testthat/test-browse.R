@@ -302,6 +302,29 @@ test_that("feature catalog pages mRNA and sparse event features", {
   expect_identical(event_top$features[[1]], "TP53")
 })
 
+test_that("feature catalog lists the requested gene-set collection", {
+  skip_if_no_db()
+  local_enrich_collection()
+  collections <- dromas_geneset_collections()
+  skip_if_not(nrow(collections) == 1L, "expected only the fixture collection")
+  id <- collections$id[[1]]
+
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_feature_catalog(con, "CCLE", "pathway",
+                                    geneset_collection = id)
+  expect_identical(res$status, "ok")
+  expect_identical(res$table, paste0("geneset:", id))
+  expect_setequal(unlist(res$features), c("SET_TOP", "SET_BOTTOM"))
+  expect_identical(res$total, 2L)
+
+  # Search stays inside the chosen collection.
+  one <- dromas_api_feature_catalog(con, "CCLE", "pathway", query = "top",
+                                    geneset_collection = id)
+  expect_identical(unlist(one$features), "SET_TOP")
+})
+
 test_that("table preview resolves a project data type to rows", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
