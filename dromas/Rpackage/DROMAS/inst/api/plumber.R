@@ -551,5 +551,16 @@ if (nzchar(web_dir) && dir.exists(web_dir)) {
 
 if (sys.nframe() == 0L) {
   port <- as.integer(Sys.getenv("DROMAS_PORT", unset = "8000"))
+  # The catalogues are the same answer for every request of this process, and
+  # the slow ones are the gene-set registry (about 5 s cold) and the pair
+  # inventory (about 2 s cold). They are built here, before the port is
+  # listening, so no request waits behind them and the health check is up only
+  # once the process is ready to answer; a catalogue that fails is left cold
+  # and reported rather than stopping the process. Only the server warms
+  # them: sourcing the file builds the router and starts nothing.
+  tryCatch(
+    invisible(DROMAS:::.dromas_catalogue_warm(con, ctrdb)),
+    error = function(e) message("DROMAS API: warm-up failed: ", conditionMessage(e))
+  )
   plumber::pr_run(pr, host = "0.0.0.0", port = port)
 }
