@@ -304,6 +304,18 @@
         <form class="tool-form" id="cross-form" data-pair-mode-panel="cross" hidden>
           <h2 id="cross-title" tabindex="-1">Cross-dataset comparisons</h2>
           <p class="hint">Test one drug and one molecular feature across your selected datasets.</p>
+          <div class="cross-scope">
+            <div class="field-wide"><label for="cross-metric">Drug sensitivity metric</label><select id="cross-metric" required><option value="">Loading&hellip;</option></select></div>
+            <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
+            <div class="collection-field full-field" id="cross-collection-wrap" hidden>
+              <label for="cross-collection">Gene set collection</label>
+              <div class="collection-row">
+                <select id="cross-collection" class="gene-collection" data-collection-context="cross"></select>
+                <button class="text-button collection-manage" data-collection-context="cross" type="button" hidden>Manage</button>
+                <button class="button secondary collection-add" id="cross-collection-add" type="button">+ Add gene sets</button>
+              </div>
+            </div>
+          </div>
           <div class="cross-query">
             <div>
               <label for="cross-drug">Drug</label>
@@ -319,16 +331,6 @@
             </div>
           </div>
           <div class="cross-filters">
-            <div class="field-wide"><label for="cross-metric">Drug sensitivity metric</label><select id="cross-metric" required><option value="">Loading&hellip;</option></select></div>
-            <div><label for="cross-ftype">Feature type</label><select id="cross-ftype" required><option value="">Loading&hellip;</option></select></div>
-            <div class="collection-field full-field" id="cross-collection-wrap" hidden>
-              <label for="cross-collection">Gene set collection</label>
-              <div class="collection-row">
-                <select id="cross-collection" class="gene-collection" data-collection-context="cross"></select>
-                <button class="text-button collection-manage" data-collection-context="cross" type="button" hidden>Manage</button>
-                <button class="button secondary collection-add" id="cross-collection-add" type="button">+ Add gene sets</button>
-              </div>
-            </div>
             <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
             <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
             <div><label for="cross-min-samples">Minimum samples <span class="optional">per dataset</span></label><input id="cross-min-samples" type="number" value="3" min="3" step="1" required></div>
