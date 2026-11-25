@@ -101,8 +101,28 @@ function esc(value) {
 
 function setStatus(id, message, isError = false) {
   const node = el(id);
+  delete node.dataset.busy;
+  delete node.dataset.task;
   node.textContent = message;
   node.classList.toggle("error", isError);
+}
+
+// A spinner beside the words, for work that is too short for a stage bar.
+// Polling repeats the same state, so a repeat of the same message changes
+// nothing: re-creating the node would restart the animation.
+function setBusyStatus(id, message) {
+  const node = el(id);
+  if (node.dataset.busy === message) return;
+  node.dataset.busy = message;
+  delete node.dataset.task;
+  node.classList.remove("error");
+  node.replaceChildren();
+  const spinner = document.createElement("span");
+  spinner.className = "spinner";
+  spinner.setAttribute("aria-hidden", "true");
+  const text = document.createElement("span");
+  text.textContent = message;
+  node.append(spinner, text);
 }
 
 async function api(path, options) {
@@ -201,6 +221,9 @@ async function runTask(kind, payload, signal, onProgress) {
 // different things, so the text says which one it is.
 function setTaskStatus(id, state) {
   const node = el(id);
+  delete node.dataset.busy;
+  // the bar is the better indicator: the delayed spinner must not replace it
+  node.dataset.task = "1";
   const pct = Math.round((state.progress || 0) * 100);
   const stopping = state.status === "cancelling" || state.status === "cancelled";
   const label = state.stage === "waiting"
@@ -1953,7 +1976,7 @@ function crossGridRows(pairs) {
   });
 }
 
-const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signal => {
+const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (signal, report) => {
   const drugQuery = crossDrug.value.trim();
   const featureQuery = crossFeature.value.trim();
   const [drugs, features] = await Promise.all([
@@ -1980,7 +2003,9 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async signa
       ? currentCollection("cross") : undefined
   };
   const data = await runTask("cross", payload, signal,
-    state => { if (state.stage === "waiting") setTaskStatus("cross-status", state); });
+    state => report(state.stage === "waiting"
+      ? "Waiting for another screen to finish…"
+      : "Comparing datasets…"));
   // A cross screen is one slice, so a stopped one has nothing computed to
   // keep; its "Stop comparing" only frees the page for the next request.
   if (data.stopped) {
@@ -2140,6 +2165,31 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
   const runLabel = button.innerHTML;
   let request;
   let stopping = false;   // the stop was asked for; the partial result is on its way
+  const statusId = `${id}-status`;
+  let busyTimer = null;
+  let busyMessage = "";
+  const clearBusy = () => {
+    clearTimeout(busyTimer);
+    busyTimer = null;
+  };
+  // Words at once, spinner only if the work outlives a blink. A task panel
+  // paints its own bar; the pending timer must not overwrite it.
+  const setBusy = message => {
+    busyMessage = message;
+    clearBusy();
+    setStatus(statusId, message);
+    busyTimer = setTimeout(() => {
+      if (request && !el(statusId).dataset.task) {
+        setBusyStatus(statusId, busyMessage);
+      }
+    }, 180);
+  };
+  // A stage change from inside the work (Cross: waiting, then comparing).
+  const report = message => {
+    busyMessage = message;
+    if (request) setBusyStatus(statusId, message);
+    else setStatus(statusId, message);
+  };
   const refresh = () => {
     if (stopLabel) {
       // one button: it starts the screen, and stops it while it runs. Once
@@ -2168,15 +2218,16 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
     stopping = false;
     refresh();
     result.replaceChildren();
-    setStatus(`${id}-status`, progress);
+    setBusy(progress);
     try {
-      const { status, content, mount } = await analyze(controller.signal);
+      const { status, content, mount } = await analyze(controller.signal, report);
       // A stop is not an abandonment: the screen handed back what it
       // computed, and that is rendered like any result.
       if (controller.signal.aborted && !stopping) return;
       result.innerHTML = `<h3 tabindex="-1">Results</h3>${content}`;
       mount?.(result);
-      setStatus(`${id}-status`, status);
+      clearBusy();
+      setStatus(statusId, status);
       if (revealResults) {
         const plot = result.querySelector("img");
         if (plot) await plot.decode().catch(() => {});
@@ -2186,15 +2237,17 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
         }
       }
     } catch (error) {
+      clearBusy();
       if (error.name === "AbortError") {
-        if (stopping) setStatus(`${id}-status`, "Stopped.");
+        if (stopping) setStatus(statusId, "Stopped.");
       } else if (!controller.signal.aborted || stopping) {
-        setStatus(`${id}-status`, error.message, true);
+        setStatus(statusId, error.message, true);
       }
     } finally {
       if (request === controller) {
         request = null;
         stopping = false;
+        clearBusy();
         refresh();
       }
     }
@@ -2205,8 +2258,9 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
       request?.abort();
       request = null;
       stopping = false;
+      clearBusy();
       result.replaceChildren();
-      setStatus(`${id}-status`, "");
+      setStatus(statusId, "");
       refresh();
     }
   };
@@ -2793,8 +2847,9 @@ for (const input of [batchDrug, batchFeature]) {
   input.addEventListener("change", () => refreshBatchAnchor());
 }
 
-const batchAnalysis = wireAnalysis("batch", "Screening…", async signal => {
+const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, report) => {
   const features = batchDirectionValue() === "features";
+  report(features ? "Screening features…" : "Screening drugs…");
   const anchor = await checkBatchAnchor(features, signal);
   if (!anchor) throw new Error(features
     ? "Choose a drug this dataset measured — the field lists what it offers."
