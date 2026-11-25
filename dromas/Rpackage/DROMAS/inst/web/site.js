@@ -181,13 +181,26 @@ async function submitTask(body, onProgress, signal) {
 // work on the server at its next slice, so the process is free for everyone
 // else at once instead of after the whole screen.
 async function runTask(kind, payload, signal, onProgress) {
-  const id = await submitTask({ kind, params: payload }, onProgress, signal);
-  const path = `/api/tasks/${encodeURIComponent(id)}`;
+  let taskId = null;
+  let stopped = false;
   const stopOnServer = () => {
-    fetch(`${path}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
+    stopped = true;
+    if (taskId) {
+      fetch(`/api/tasks/${encodeURIComponent(taskId)}/cancel`, { method: "POST", keepalive: true })
+        .catch(() => {});
+    }
   };
+  // The stop can arrive before the task has an id: the submit waits for a
+  // free slot. The cancel goes out as soon as the id is known, so the work
+  // does not run on after the reader asked for it to stop.
   signal.addEventListener("abort", stopOnServer, { once: true });
   try {
+    taskId = await submitTask({ kind, params: payload }, onProgress, signal);
+    const path = `/api/tasks/${encodeURIComponent(taskId)}`;
+    if (stopped || signal.aborted) {
+      await fetch(`${path}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
+      throw new DOMException("Aborted", "AbortError");
+    }
     for (;;) {
       // The poll is not tied to the signal: after a stop it goes on until
       // the server hands back what was computed.
@@ -201,9 +214,9 @@ async function runTask(kind, payload, signal, onProgress) {
           // "cancelled" is reported once the pooling has run, so a missing
           // result means the screen was stopped before it computed anything
           if (state.status !== "cancelled") throw error;
-          return { task_id: id, stopped: true, empty: true };
+          return { task_id: taskId, stopped: true, empty: true };
         }
-        body.task_id = id;
+        body.task_id = taskId;
         body.stopped = state.status === "cancelled";
         return body;
       }
