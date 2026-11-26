@@ -1130,29 +1130,22 @@ function volcanoUnmatchedNote(names) {
   return note;
 }
 
-// The enrichment block on a screen result. `options.onInput` is called with
-// the test whose input the reader wants to see ("gsea" or "ora") and the ORA
-// direction, so the result table can show the rows that test actually used.
-function enrichBlock(payload, data, options = {}) {
-  if (payload.direction !== "features" ||
-      ["pathway", "mutation_site", "fusion"].includes(data.feature_type)) return null;
-  if (!data.n_features) return null;
-  const event = isEventType(data.feature_type);
+// The enrichment block on a screen result. The cuts beside the figure flag
+// the hits, and the ORA test reads those hits, so the block is built once per
+// screen and refreshed when the cuts move: `refresh(settings, data)` keeps
+// the collection the reader chose, the Both / Up / Down choice and a result
+// that already ran, and only moves the counts and the disabled buttons.
+// `options.onInput` is called with the test whose input the reader wants to
+// see ("gsea" or "ora") and the ORA direction, so the result table can show
+// the rows that test actually used.
+function enrichBlock(initialSettings, initialData, options = {}) {
+  if (initialSettings.direction !== "features" ||
+      ["pathway", "mutation_site", "fusion"].includes(initialData.feature_type)) return null;
+  if (!initialData.n_features) return null;
+  const event = isEventType(initialData.feature_type);
   const effect = event ? "delta" : "ρ";
   const block = document.createElement("section");
   block.className = "enrich-block";
-  const gseaReady = data.n_features >= 10;
-  const hasSplit = typeof data.n_significant_positive === "number"
-    && typeof data.n_significant_negative === "number";
-  const nPositive = hasSplit ? data.n_significant_positive : 0;
-  const nNegative = hasSplit ? data.n_significant_negative : 0;
-  const oraReady = hasSplit
-    ? nPositive >= 3 || nNegative >= 3
-    : data.n_significant >= 3;
-  const upReady = !hasSplit || nPositive >= 3;
-  const downReady = !hasSplit || nNegative >= 3;
-  const splitNote = hasSplit
-    ? ` (${fmt(nPositive)} up · ${fmt(nNegative)} down)` : "";
   block.innerHTML = `
     <h3>Gene set enrichment</h3>
     <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.</p>
@@ -1165,31 +1158,25 @@ function enrichBlock(payload, data, options = {}) {
     <div class="enrich-cards">
       <div class="enrich-card">
         <h4>GSEA</h4>
-        <p>Ranks all ${fmt(data.n_features)} screened features by sign(${effect}) × −log10(p).</p>
+        <p data-enrich-count="gsea"></p>
         <div class="enrich-actions">
-          <button class="button secondary" type="button" data-enrich-input="gsea"
-            ${gseaReady ? "" : "disabled"}>View input</button>
-          <button class="button secondary" type="button" data-enrich-method="gsea"
-            ${gseaReady ? "" : "disabled"}>Run GSEA</button>
+          <button class="button secondary" type="button" data-enrich-input="gsea">View input</button>
+          <button class="button secondary" type="button" data-enrich-method="gsea">Run GSEA</button>
         </div>
       </div>
       <div class="enrich-card">
         <h4>ORA</h4>
-        <p>Uses the ${fmt(data.n_significant)} features that passed this screen's thresholds${splitNote}.</p>
-        <fieldset class="enrich-direction"${hasSplit ? "" : " hidden"}>
+        <p data-enrich-count="ora"></p>
+        <fieldset class="enrich-direction" data-enrich-direction hidden>
           <legend>Genes</legend>
           <label><input type="radio" name="ora-direction" value="both" checked> Both</label>
-          <label><input type="radio" name="ora-direction" value="positive"${upReady ? "" : " disabled"}> Up</label>
-          <label><input type="radio" name="ora-direction" value="negative"${downReady ? "" : " disabled"}> Down</label>
+          <label data-enrich-side="positive"><input type="radio" name="ora-direction" value="positive"> Up</label>
+          <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Down</label>
         </fieldset>
-        ${hasSplit ? `<p class="enrich-direction-note">${event
-          ? "Up = the event group has higher response (resistance); down = lower response (sensitivity)."
-          : "Up = higher feature values go with higher response (resistance); down = sensitivity."}</p>` : ""}
+        <p class="enrich-direction-note" data-enrich-note hidden></p>
         <div class="enrich-actions">
-          <button class="button secondary" type="button" data-enrich-input="ora"
-            ${oraReady ? "" : "disabled"}>View input</button>
-          <button class="button secondary" type="button" data-enrich-method="ora"
-            ${oraReady ? "" : "disabled"}>Run ORA</button>
+          <button class="button secondary" type="button" data-enrich-input="ora">View input</button>
+          <button class="button secondary" type="button" data-enrich-method="ora">Run ORA</button>
         </div>
       </div>
     </div>
@@ -1208,6 +1195,73 @@ function enrichBlock(payload, data, options = {}) {
   const directionInputs = [...block.querySelectorAll('input[name="ora-direction"]')];
   const chosenDirection = () =>
     directionInputs.find(input => input.checked)?.value || "both";
+  // What the tests took in. A result stays on screen when the cuts move, so
+  // the reader can compare it with the figure; the caption then says which
+  // cuts it was run under, because the cards' counts have moved on. A run
+  // that produced no table is not a result: its message stands on its own.
+  let settings = initialSettings;
+  let lastRun = null;
+  let idleMessage = "";
+  const describeRun = () => {
+    const statistic = lastRun.settings.use_q ? "q" : "p";
+    return `run at ${statistic} ≤ ${lastRun.settings.p_threshold}, |effect| ≥ ${lastRun.settings.effect_threshold}`;
+  };
+  const sameCuts = (a, b) => a.use_q === b.use_q &&
+    a.p_threshold === b.p_threshold && a.effect_threshold === b.effect_threshold;
+  // Mark a result on screen as made under other cuts than the figure's.
+  const markStale = () => {
+    if (lastRun) {
+      if (sameCuts(lastRun.settings, settings)) {
+        delete status.dataset.stale;
+        status.textContent = "";
+      } else {
+        status.dataset.stale = "1";
+        status.textContent = describeRun();
+      }
+    } else if (!status.textContent) {
+      status.textContent = idleMessage;
+    }
+  };
+  const refresh = (nextSettings, data) => {
+    settings = nextSettings;
+    const gseaReady = data.n_features >= 10;
+    const hasSplit = typeof data.n_significant_positive === "number"
+      && typeof data.n_significant_negative === "number";
+    const nPositive = hasSplit ? data.n_significant_positive : 0;
+    const nNegative = hasSplit ? data.n_significant_negative : 0;
+    const oraReady = hasSplit
+      ? nPositive >= 3 || nNegative >= 3
+      : data.n_significant >= 3;
+    const upReady = !hasSplit || nPositive >= 3;
+    const downReady = !hasSplit || nNegative >= 3;
+    const nFeatures = data.n_features;
+    block.querySelector('[data-enrich-count="gsea"]').textContent =
+      `Ranks all ${fmt(nFeatures)} screened ${nFeatures === 1 ? "feature" : "features"} by sign(${effect}) × −log10(p).`;
+    const nHits = data.n_significant;
+    block.querySelector('[data-enrich-count="ora"]').textContent =
+      `Uses the ${fmt(nHits)} ${nHits === 1 ? "feature" : "features"} that passed the figure's thresholds` +
+      `${hasSplit ? ` (${fmt(nPositive)} up · ${fmt(nNegative)} down)` : ""}.`;
+    block.querySelector('[data-enrich-count="ora"]').title =
+      `${settings.use_q ? "q" : "p"} ≤ ${settings.p_threshold}, |effect| ≥ ${settings.effect_threshold}`;
+    const directionField = block.querySelector("[data-enrich-direction]");
+    directionField.hidden = !hasSplit;
+    // A side too thin to test keeps its radio, disabled, so the choice the
+    // reader made is not silently moved to another one.
+    block.querySelector('[data-enrich-side="positive"] input').disabled = !upReady;
+    block.querySelector('[data-enrich-side="negative"] input').disabled = !downReady;
+    const note = block.querySelector("[data-enrich-note]");
+    note.hidden = !hasSplit;
+    note.textContent = hasSplit
+      ? (event
+        ? "Up = the event group has higher response (resistance); down = lower response (sensitivity)."
+        : "Up = higher feature values go with higher response (resistance); down = sensitivity.")
+      : "";
+    for (const [method, ready] of [["gsea", gseaReady], ["ora", oraReady]]) {
+      block.querySelector(`[data-enrich-input="${method}"]`).disabled = !ready;
+      block.querySelector(`[data-enrich-method="${method}"]`).disabled = !ready;
+    }
+    markStale();
+  };
   // "View input" sends the reader to the rows the test took in, so the list
   // can be checked instead of taken on trust.
   block.querySelectorAll("[data-enrich-input]").forEach(button => {
@@ -1227,12 +1281,14 @@ function enrichBlock(payload, data, options = {}) {
         ? ` (${oraDirection === "positive" ? "up" : "down"})` : "";
       status.textContent = method === "gsea"
         ? "Running GSEA…" : `Running ORA${directionLabel}…`;
+      delete status.dataset.stale;
       result.replaceChildren();
       try {
+        const run = { settings: { ...settings }, method };
         const body = {
           collection: select.value,
           method,
-          source: enrichSource(payload)
+          source: enrichSource(settings)
         };
         if (method === "ora") body.ora_direction = oraDirection;
         const res = await post("/api/enrich", body);
@@ -1246,6 +1302,10 @@ function enrichBlock(payload, data, options = {}) {
         status.textContent = table?.length
           ? `${fmt(table.length)} gene sets tested${split}.`
           : "No gene set passed the size filter.";
+        // Only a rendered table is a result that can go stale. A run that
+        // found nothing leaves its message, and nothing to compare.
+        if (table?.length) lastRun = run;
+        else { lastRun = null; idleMessage = status.textContent; }
         if (res.plots?.[method]) {
           result.insertAdjacentHTML("beforeend", figures(
             { [method]: res.plots[method] },
@@ -1298,11 +1358,11 @@ function enrichBlock(payload, data, options = {}) {
                 min: 0, max: 1, step: "0.01", placeholder: "e.g. 0.05" }
             ]
           };
-          // The row belongs to the collection this result came from, not to
-          // whatever the select holds when the row is clicked.
+          // The row belongs to the collection and the cuts this result came
+          // from, not to whatever the controls hold when the row is clicked.
           result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
             { header: "Pair", label: "Inspect →",
-              onClick: row => openPathwayInPair(body.collection, row.set, payload) },
+              onClick: row => openPathwayInPair(body.collection, row.set, lastRun.settings) },
             tableOptions));
         }
       } catch (error) {
@@ -1310,7 +1370,8 @@ function enrichBlock(payload, data, options = {}) {
       }
     });
   });
-  return block;
+  refresh(initialSettings, initialData);
+  return { node: block, refresh };
 }
 
 // Fill the Pair form with a pathway score and jump there.
@@ -1347,9 +1408,12 @@ async function openPathwayInPair(collection, set, payload) {
   checkPairSelection();
   location.hash = "pair";
   renderNavigation(true);
+  // A pathway handover names the omics dataset the screen used. When that
+  // dataset is not offered for this metric and feature type, the select
+  // keeps its own value: say so, with the dataset's display name.
   const omic = payload.omics_project ?? payload.omic_project;
   const landed = omic && omicSelect.value !== omic
-    ? ` ${omicLabel(omic)} is not an option for this metric and feature type; the form kept ${omicSelect.value ? projectLabel(omicSelect.value) : "its default"}.`
+    ? ` ${projectLabel(omic)} is not an option for this metric and feature type; the form kept ${projectLabel(omicSelect.value)}.`
     : "";
   setStatus("pair-status", `Pathway scores for ${set} — press Run analysis.${landed}`, false);
 }
@@ -3289,10 +3353,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   const emptyReason = data.reason || `No ${unit} could be tested.`;
   const statusLine = state => {
     if (!state.n_features) return emptyReason;
-    const statistic = state.use_q ? "q" : "p";
-    const preview = state.data.length < state.n_features
-      ? ` Showing the ${fmt(state.data.length)} lowest ${statistic}-values.` : "";
-    return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds.${preview}`;
+    return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds.`;
   };
   return {
     status: statusLine(data),
@@ -3302,16 +3363,23 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     // takes its input from this screen, and the table is where the reader
     // checks which rows that was.
     mount(result) {
+      // The cuts beside the figure only move the hits, so a retune redraws
+      // the figure and the table. The enrichment block is built once and
+      // refreshed instead, so it keeps the collection, the ORA side and a
+      // result that already ran.
+      let state = data;
+      let view = payload;
       let tableView = "all";
       let tableDirection = "both";
       const body = document.createElement("div");
       const tableHost = document.createElement("div");
-      const drawTable = (state, settings) => {
+      let enrich = null;
+      const drawTable = (reveal = false) => {
         tableHost.replaceChildren();
         if (!state.data.length) return;
         tableHost.append(screenResultTable({
           rows: state.data,
-          settings,
+          settings: view,
           view: tableView,
           direction: tableDirection,
           columns: [
@@ -3331,50 +3399,59 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
           searchKeys: ["feature_id"],
           onView: key => {
             tableView = key;
-            drawTable(state, settings);
+            drawTable();
           }
         }));
+        // "View input" is clicked beside the figure, and the table can be a
+        // screen below it: bring the rows it named into view.
+        if (reveal) tableHost.scrollIntoView({ block: "start" });
       };
-      const draw = (state, settings) => {
+      const draw = () => {
         body.replaceChildren();
         const unmatched = volcanoUnmatchedNote(state.labels_unmatched);
         if (unmatched) body.append(unmatched);
         showCrossPlots(body, state.plots,
-          [["volcano", "Volcano", `Volcano plot of effect size and −log₁₀(${settings.use_q ? "q" : "p"})`]],
+          [["volcano", "Volcano", `Volcano plot of effect size and −log₁₀(${view.use_q ? "q" : "p"})`]],
           { figure: {
             name: "DROMAS_batch",
             data: state.plot_data,
-            dataRequest: () => post("/api/batch", { ...settings, plot_data: true })
+            dataRequest: () => post("/api/batch", { ...view, plot_data: true })
               .then(reply => reply.plot_data),
-            file: format => post("/api/batch", { ...settings, format })
+            file: format => post("/api/batch", { ...view, format })
               .then(reply => reply.plots)
           } });
-        const enrich = enrichBlock(settings, state, {
-          onInput: (method, direction) => {
-            tableView = method;
-            tableDirection = direction;
-            drawTable(state, settings);
-          },
-          onDirection: direction => {
-            tableDirection = direction;
-            if (tableView === "ora") drawTable(state, settings);
-          }
-        });
-        if (enrich) body.append(enrich);
+        if (!enrich) {
+          enrich = enrichBlock(view, state, {
+            onInput: (method, direction) => {
+              tableDirection = direction;
+              tableView = method;
+              drawTable(true);
+            },
+            onDirection: direction => {
+              tableDirection = direction;
+              if (tableView === "ora") drawTable();
+            }
+          });
+        } else {
+          enrich.refresh(view, state);
+        }
+        if (enrich) body.append(enrich.node);
         body.append(tableHost);
-        drawTable(state, settings);
+        drawTable();
       };
       if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
         const settings = { ...payload, ...values };
         const next = significanceReply(await post("/api/batch", settings, signal), settings);
         signal.throwIfAborted();
         if (!body.isConnected) return;
+        view = settings;
+        state = { ...state, ...next };
         syncLabelSettings(settings, batchView);
-        draw(next, settings);
-        setStatus("batch-status", statusLine(next));
+        draw();
+        setStatus("batch-status", statusLine(state));
       }, event));
       result.append(body);
-      draw(data, payload);
+      draw();
     }
   };
 }, () => Boolean(el("batch-project").value &&
@@ -3736,7 +3813,6 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   const event = isEventType(data.feature_type);
   const unit = features ? "features" : "drugs";
   const statusLine = state => {
-    const statistic = state.use_q ? "q" : "p";
     // An item that only one combination could test is not ranked against the
     // pooled estimates; it is counted here, so nothing is silently dropped.
     const singles = state.n_single
@@ -3748,8 +3824,6 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         : `No ${unit} could be pooled. See the skipped combinations below.`;
     }
     return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
-      (state.data.length < state.n_features
-        ? ` Showing the ${fmt(state.data.length)} lowest pooled ${statistic}-values.` : "") +
       singles +
       (state.stopped
         ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
@@ -3788,18 +3862,23 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     // takes its input from this screen, and the table is where the reader
     // checks which rows that was.
     mount(result) {
+      // The cuts beside the figure only move the hits, so a retune redraws
+      // the figure and the table. The enrichment block is built once and
+      // refreshed instead, so it keeps the collection, the ORA side and a
+      // result that already ran.
       let state = data;
       let view = payload;
       let tableView = "all";
       let tableDirection = "both";
       const body = document.createElement("div");
       const tableHost = document.createElement("div");
+      let enrich = null;
       const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
       // The pooled estimates are the result. An item that only one dataset
       // could test is not ranked against them, so it is not in the same
       // table; a screen that pooled nothing at all shows those rows instead,
       // or the result would look empty.
-      const drawTable = (settings) => {
+      const drawTable = (reveal = false) => {
         tableHost.replaceChildren();
         const pooled = state.data || [];
         const single = state.single || [];
@@ -3828,7 +3907,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         ];
         tableHost.append(screenResultTable({
           rows,
-          settings,
+          settings: view,
           view: tableView,
           direction: tableDirection,
           columns,
@@ -3844,37 +3923,43 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
           },
           onView: key => {
             tableView = key;
-            drawTable(settings);
+            drawTable();
           }
         }));
+        // "View input" is clicked beside the figure, and the table can be a
+        // screen below it: bring the rows it named into view.
+        if (reveal) tableHost.scrollIntoView({ block: "start" });
       };
       const draw = () => {
-        const settings = view;
         body.replaceChildren();
         const unmatched = volcanoUnmatchedNote(state.labels_unmatched);
         if (unmatched) body.append(unmatched);
         showCrossPlots(body, state.plots,
-          [["volcano", "Volcano", `Volcano plot of pooled effect size and −log₁₀(${settings.use_q ? "q" : "p"})`]],
+          [["volcano", "Volcano", `Volcano plot of pooled effect size and −log₁₀(${view.use_q ? "q" : "p"})`]],
           { figure: {
             name: "DROMAS_batch_advanced",
             data: state.plot_data,
-            dataRequest: () => getResult(settings, { plot_data: true }).then(reply => reply.plot_data),
-            file: format => getResult(settings, { format }).then(reply => reply.plots)
+            dataRequest: () => getResult(view, { plot_data: true }).then(reply => reply.plot_data),
+            file: format => getResult(view, { format }).then(reply => reply.plots)
           } });
-        const enrich = enrichBlock(settings, state, {
-          onInput: (method, direction) => {
-            tableView = method;
-            tableDirection = direction;
-            drawTable(settings);
-          },
-          onDirection: direction => {
-            tableDirection = direction;
-            if (tableView === "ora") drawTable(settings);
-          }
-        });
-        if (enrich) body.append(enrich);
+        if (!enrich) {
+          enrich = enrichBlock(view, state, {
+            onInput: (method, direction) => {
+              tableView = method;
+              tableDirection = direction;
+              drawTable(true);
+            },
+            onDirection: direction => {
+              tableDirection = direction;
+              if (tableView === "ora") drawTable();
+            }
+          });
+        } else {
+          enrich.refresh(view, state);
+        }
+        if (enrich) body.append(enrich.node);
         body.append(tableHost);
-        drawTable(settings);
+        drawTable();
         if (state.summary?.length) body.append(pagedDetails(state.summary, [
           { key: "drug_project", label: "Drug dataset", format: projectCell },
           { key: "omics_project", label: "Omics dataset", format: projectCell },
