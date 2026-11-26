@@ -509,7 +509,7 @@ dromas_api_features <- function(con, project, type = "mRNA",
                 table = paste0("geneset:", collection),
                 n = length(ids), features = as.list(ids)))
   }
-  if (type %in% c("mutation_gene", "mutation_site", "fusion")) {
+  if (type %in% .dromas_event_types) {
     # sparse event list: search the distinct features of the event table
     table <- dromas_event_table(con, project, type)
     # Prevalence is the ordering for an empty list; once the user types, keep
@@ -598,6 +598,8 @@ dromas_api_feature_match <- function(con, params) {
   tables <- stats::setNames(lapply(projects, function(p) {
     if (identical(feature_type, "drug")) {
       dromas_resolve_table(con, p, type = "drug", metric = metric)
+    } else if (feature_type %in% .dromas_event_types) {
+      .dromas_event_table_direct(con, p, feature_type)
     } else if (length(projects) == 1L) {
       dromas_resolve_omics_table(con, p, feature_type,
                                  geneset_collection = geneset_collection)$table
@@ -653,32 +655,33 @@ dromas_api_feature_match <- function(con, params) {
 #' @noRd
 .dromas_find_event_ids <- function(con, table, query, limit,
                                    prevalence = FALSE) {
+  col <- DBI::dbQuoteIdentifier(con, .dromas_event_column(con, table))
   table <- as.character(DBI::dbQuoteIdentifier(con, table))
   query <- if (is.null(query) || !nzchar(query)) NULL else tolower(query)
   if (isTRUE(prevalence)) {
     # An empty event typeahead should list the events that actually occur
     # often, not the alphabetically first gene symbols.
-    sql <- paste0("SELECT features AS feature_id, COUNT(*) AS n FROM ", table)
+    sql <- paste0("SELECT ", col, " AS feature_id, COUNT(DISTINCT samples) AS n FROM ", table)
     params <- list()
     if (!is.null(query)) {
-      sql <- paste0(sql, " WHERE instr(lower(features), ?) > 0")
+      sql <- paste0(sql, " WHERE instr(lower(", col, "), ?) > 0")
       params <- list(query)
     }
-    sql <- paste0(sql, " GROUP BY features ORDER BY n DESC, feature_id LIMIT ?")
+    sql <- paste0(sql, " GROUP BY ", col, " ORDER BY n DESC, feature_id LIMIT ?")
     out <- DBI::dbGetQuery(
       con, sql, params = c(params, list(as.integer(limit)))
     )$feature_id
     return(out[!duplicated(out)])
   }
 
-  sql <- paste0("SELECT features AS feature_id FROM ", table)
+  sql <- paste0("SELECT ", col, " AS feature_id FROM ", table)
   params <- list()
   order <- "feature_id"
   if (!is.null(query)) {
-    sql <- paste0(sql, " WHERE instr(lower(features), ?) > 0")
+    sql <- paste0(sql, " WHERE instr(lower(", col, "), ?) > 0")
     params <- list(query, query, query)
-    order <- paste0("CASE WHEN feature_id = ? THEN 0 ",
-                    "WHEN instr(feature_id, ?) = 1 THEN 1 ",
+    order <- paste0("CASE WHEN lower(feature_id) = ? THEN 0 ",
+                    "WHEN instr(lower(feature_id), ?) = 1 THEN 1 ",
                     "ELSE 2 END, feature_id")
   }
   sql <- paste0(
@@ -688,19 +691,23 @@ dromas_api_feature_match <- function(con, params) {
   params <- c(params, list(as.integer(limit)))
   out <- DBI::dbGetQuery(con, sql, params = params)$feature_id
   out[!duplicated(out)]
-}#' Compatible datasets for drug-omics pair analysis
+}
+
+#' Compatible datasets for drug-omics pair analysis
 #'
 #' @param con A read-only DROMAS connection.
 #' @param feature_type,metric Omics type and drug metric for the two project lists.
 #' @return A list with `drug_projects` and `omic_projects` for the requested
 #'   type and metric, their labels (`drug_project_labels`,
-#'   `omic_project_labels`) and `compatible_pairs` across all types and
-#'   metrics. Each pair has at least three matched sample columns and lists
-#'   tumor types with at least three matches.
+#'   `omic_project_labels`), `compatible_pairs` for Single comparison and
+#'   `event_screen_pairs` for harmonized event matching in Cross and Batch.
+#'   Each entry includes the number of matched samples overall and per tumor
+#'   type. Event screens need at least six matches before group splitting.
 #' @export
 dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   dromas_metric_info(metric)
-  pairs <- .dromas_pair_inventory(con)
+  inventory <- .dromas_pair_inventory(con)
+  pairs <- inventory$pairs
   selected <- Filter(function(pair) {
     pair$metric == metric && pair$feature_type == feature_type
   }, pairs)
@@ -711,7 +718,7 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
          unique(vapply(selected, `[[`, "", "drug_project")))),
        omic_project_labels = as.list(dromas_project_label(
          unique(vapply(selected, `[[`, "", "omic_project")))),
-       compatible_pairs = pairs)
+       compatible_pairs = pairs, event_screen_pairs = inventory$event_screens)
 }
 
 #' Every compatible drug x omics pairing in the database
@@ -744,24 +751,26 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
                  dromas_matrix_table(con, p$project_name, type)
                }, character(1)))
   }))
-  # event tables (mutation_gene / mutation_site / fusion) pair with the drug
-  # projects whose samples they overlap by direct name
   event_sources <- do.call(rbind, lapply(inventory, function(p) {
-    types <- unlist(p$sparse_feature_types)
+    types <- intersect(unlist(p$sparse_feature_types), .dromas_event_types)
     if (!length(types)) return(NULL)
     data.frame(project = p$project_name, type = types,
                table = vapply(types, function(type) {
-                 dromas_event_table(con, p$project_name, type)
+                  .dromas_event_table_direct(con, p$project_name, type)
                }, character(1)))
   }))
 
   pairs <- list()
-  if (!is.null(drug_sources) && !is.null(omic_sources)) {
+  event_screens <- list()
+  if (!is.null(drug_sources)) {
     tables <- unique(c(drug_sources$table, omic_sources$table))
     columns <- stats::setNames(lapply(tables, function(table) {
       .dromas_sample_columns(con, table)
     }), tables)
     aliases <- dromas_sample_aliases(con)
+    event_samples <- stats::setNames(lapply(event_sources$table, function(table) {
+      dromas_event_samples(con, table)
+    }), event_sources$table)
     event_types <- if (is.null(event_sources)) character(0) else
       unique(event_sources$type)
     for (project in unique(drug_sources$project)) {
@@ -803,7 +812,7 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
               error = function(e) NULL
             )
           }), event_types)
-        for (j in seq_len(nrow(omic_sources))) {
+        for (j in seq_len(NROW(omic_sources))) {
           omic <- omic_sources[j, ]
           matched <- .dromas_match_sample_columns(
             columns[[omic$table]], drug_cols, aliases
@@ -820,28 +829,27 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
             tumor_counts = as.list(has_samples$counts[has_samples$enough])
           )
         }
-        # event pairings: direct sample-name overlap, family tables preferred
-        if (!is.null(event_tables)) {
-          for (j in seq_len(nrow(event_sources))) {
-            event <- event_sources[j, ]
-            table <- event_tables[[event$type]]
-            if (is.null(table) || table != event$table) next
-            compared_samples <- intersect(
-              drug_cols, dromas_event_samples(con, table)
-            )
-            overlap <- length(compared_samples)
-            if (overlap < 3L) next
-            # The compared samples are the overlap, so the per-tumor counts
-            # count those and not every drug-side sample.
-            compared <- tumor_mask(compared_samples)
-            pairs[[length(pairs) + 1L]] <- list(
-              drug_project = project, metric = drug$metric,
-              omic_project = event$project, feature_type = event$type,
-              n_matched = overlap,
-              tumor_types = as.list(tumors[compared$enough]),
-              tumor_counts = as.list(compared$counts[compared$enough]),
-              event = TRUE
-            )
+        for (j in seq_len(NROW(event_sources))) {
+          event <- event_sources[j, ]
+          samples <- event_samples[[event$table]]
+          entry <- function(compared_samples, minimum) {
+            counts <- tumor_mask(compared_samples)$counts
+            counts <- counts[counts >= minimum]
+            list(drug_project = project, metric = drug$metric,
+                 omic_project = event$project, feature_type = event$type,
+                 n_matched = length(compared_samples), tumor_types = as.list(names(counts)),
+                 tumor_counts = as.list(counts), event = TRUE)
+          }
+          # Cross and Batch permit any selected event dataset with enough
+          # harmonized matches. Single comparison keeps its family lookup.
+          matched <- .dromas_match_sample_columns(samples, drug_cols, aliases)$b
+          if (length(matched) >= 6L) {
+            event_screens[[length(event_screens) + 1L]] <- entry(matched, 6L)
+          }
+          if (identical(event_tables[[event$type]], event$table)) {
+            compared_samples <- intersect(drug_cols, samples)
+            if (length(compared_samples) < 3L) next
+            pairs[[length(pairs) + 1L]] <- entry(compared_samples, 3L)
           }
         }
       }
@@ -861,8 +869,9 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
     pair
   }))
 
-  .dromas_pair_inventory_cache[[key]] <- pairs
-  pairs
+  out <- list(pairs = pairs, event_screens = event_screens)
+  .dromas_pair_inventory_cache[[key]] <- out
+  out
 }
 
 .dromas_pair_inventory_cache <- new.env(parent = emptyenv())
@@ -883,10 +892,11 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
 .dromas_exact_event_id <- function(con, table, value) {
   if (is.null(value) || !nzchar(trimws(value))) return(NULL)
   value <- trimws(value)
+  col <- DBI::dbQuoteIdentifier(con, .dromas_event_column(con, table))
   id <- DBI::dbGetQuery(con, paste0(
-    "SELECT DISTINCT features FROM ", DBI::dbQuoteIdentifier(con, table),
-    " WHERE features = ? COLLATE NOCASE LIMIT 1"
-  ), params = list(value))$features
+    "SELECT ", col, " AS feature_id FROM ", DBI::dbQuoteIdentifier(con, table),
+    " WHERE ", col, " = ? COLLATE NOCASE ORDER BY (", col, " = ?) DESC, ", col, " LIMIT 1"
+  ), params = list(value, value))$feature_id
   if (length(id)) id[[1]] else NULL
 }
 
@@ -1293,7 +1303,7 @@ dromas_api_pair <- function(con, params) {
 #' @return A list with `data` (one row per pooled combination), `meta`,
 #'   `skipped`, `overlap` (pairs of combinations that shared response
 #'   samples; only independent studies enter `data` and `meta`), `pairs`
-#'   (per-combination scatter points, including the overlapping ones),
+#'   (per-combination scatter points or event groups),
 #'   `plots` (base64 images) and `plot_data` (the table behind the forest
 #'   figure; the grid's CSV is rebuilt from `pairs`).
 #' @export
@@ -1327,7 +1337,7 @@ dromas_api_cross <- function(con, params) {
     res$meta <- as.list(res$meta[1, ])
   }
 
-  if (!nrow(res$data)) {
+  if (!length(res$pairs)) {
     res$plots <- list(grid = NULL, forest = NULL)
     res$plot_data <- list(forest = NULL)
     res$status <- "ok"
@@ -1449,12 +1459,6 @@ dromas_api_batch <- function(con, params) {
     geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
   }
 
-  if (feature_type %in% c("mutation_gene", "mutation_site", "fusion")) {
-    stop("Feature type '", feature_type, "' is stored as a sparse event list. ",
-         "Event features use the pair/event endpoint ",
-         "(analyzeDrugEventPair / POST /api/pair), not the batch screen.",
-         call. = FALSE)
-  }
   key <- .dromas_screen_key(con, params)
   res <- .dromas_screen_cache[[key]]
   if (is.null(res)) {
@@ -1527,15 +1531,17 @@ dromas_api_batch <- function(con, params) {
   } else {
     label_top <- .dromas_param_int(params, "label_top", 5L)
     labels <- .dromas_param_chr_vec(params, "labels")
-    volcano <- plotMetaVolcano(res, p_threshold = p_threshold,
-                               effect_threshold = effect_threshold,
-                               label_top = label_top, labels = labels,
-                               title = if (identical(direction, "drugs")) {
-                                 paste0(res$feature, " across drugs")
-                               } else {
-                                 paste0(res$drug, " across features")
-                               },
-                               surface = surface)
+    volcano <- if (nrow(res$data)) {
+      plotMetaVolcano(res, p_threshold = p_threshold,
+                      effect_threshold = effect_threshold,
+                      label_top = label_top, labels = labels,
+                      title = if (identical(direction, "drugs")) {
+                        paste0(res$feature, " across drugs")
+                      } else {
+                        paste0(res$drug, " across features")
+                      },
+                      surface = surface)
+    }
     # The page asks for the same figure for the CSV table and for every
     # export; keep the bytes the first render produced per format, so the
     # CSV request does not pay for a PNG it throws away.
@@ -1547,8 +1553,8 @@ dromas_api_batch <- function(con, params) {
                                               surface = surface,
                                               rendered = rendered))
   }
-  plot_data <- dromas_plot_data(volcano)
-  if (is.null(rendered[[format]])) {
+  plot_data <- if (!is.null(volcano)) dromas_plot_data(volcano)
+  if (!is.null(volcano) && is.null(rendered[[format]])) {
     .dromas_batch_keep_state$renders <- .dromas_batch_keep_state$renders + 1L
     rendered[[format]] <- dromas_to_base64(
       volcano, format = format, width = 7, height = 5,
@@ -1588,6 +1594,7 @@ dromas_api_batch <- function(con, params) {
     labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = utils::head(res$data, top_n),
+    reason = res$reason,
     plots = list(volcano = rendered[[format]]),
     plot_data = if (include_data) {
       list(volcano = plot_data)
@@ -1604,11 +1611,13 @@ dromas_api_batch <- function(con, params) {
 #'   (default `TRUE`) controls whether the table behind the volcano travels
 #'   with the response.
 #' @return A list with `data` (one pooled row per screened feature, capped at
-#'   `top_n`), `studies` (the per-dataset statistics those rows were pooled
-#'   from, capped the same way), `summary`, `skipped`, `overlap` (dataset
-#'   pairs that shared response samples; only one study per shared sample set
-#'   is pooled, and `studies$used` marks the rows that entered the pool), a
-#'   volcano image of all retained hits and `plot_data` (the table behind it).
+#'   `top_n`), `single` (one row per item that only one dataset could test,
+#'   capped the same way), `studies` (the per-dataset statistics those rows
+#'   were pooled from, capped the same way), `summary`, `skipped`, `overlap`
+#'   (dataset pairs that shared response samples; only one study per shared
+#'   sample set is pooled, and `studies$used` marks the rows that entered the
+#'   pool), a volcano image of all retained hits and `plot_data` (the table
+#'   behind it). `n_features` counts `data`, `n_single` counts `single`.
 #' @export
 dromas_api_batch_advanced <- function(con, params) {
   params <- .dromas_resolve_project_params(params)
@@ -1642,7 +1651,7 @@ dromas_api_batch_advanced <- function(con, params) {
   labels <- .dromas_param_chr_vec(params, "labels")
   if (is.null(volcano)) {
     volcano <- if (nrow(res$data)) {
-      plotMetaVolcano(res$data, p_threshold = p_threshold,
+      plotMetaVolcano(res, p_threshold = p_threshold,
                       effect_threshold = effect_threshold,
                       label_top = label_top, labels = labels,
                       title = if (identical(res$direction, "drugs")) {
@@ -1656,6 +1665,7 @@ dromas_api_batch_advanced <- function(con, params) {
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   plot_data <- if (is.null(volcano)) NULL else dromas_plot_data(volcano)
   shown <- utils::head(res$data, top_n)
+  single <- utils::head(res$single, top_n)
   significant <- getSignificantFeatures(
     res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
   )
@@ -1683,6 +1693,7 @@ dromas_api_batch_advanced <- function(con, params) {
     metric = res$metric,
     metric_info = res$metric_info,
     n_features = nrow(res$data),
+    n_single = nrow(res$single),
     n_combinations = nrow(res$summary),
     n_significant = n_significant,
     n_significant_positive = n_significant_positive,
@@ -1694,6 +1705,7 @@ dromas_api_batch_advanced <- function(con, params) {
     overlap = res$overlap,
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = shown,
+    single = single,
     studies = studies,
     plots = list(volcano = dromas_to_base64(volcano, format = format,
                                             width = 8, height = 5.5)),

@@ -12,6 +12,24 @@
 # samples" (distinct samples of the event table) define yes/no, everyone else
 # is dropped (ref/DROMA_R pairDiscreteFeatures).
 
+.dromas_event_types <- c("mutation_gene", "mutation_site", "fusion")
+
+.dromas_event_column <- function(con, table) {
+  fields <- DBI::dbListFields(con, table)
+  col <- intersect(c("features", "feature_id"), fields)
+  if (!length(col)) stop("Event feature column not found in ", table, call. = FALSE)
+  col[[1]]
+}
+
+# Cross and Advanced take explicitly selected omics sources.
+.dromas_event_table_direct <- function(con, project, feature_type) {
+  tables <- .dromas_feature_type_tables(con, project, feature_type)
+  if (length(tables) && identical(.dromas_table_layout(con, tables[[1]]), "sparse")) {
+    return(tables[[1]])
+  }
+  stop("No event table for ", project, " / ", feature_type, call. = FALSE)
+}
+
 #' Samples of an event table
 #'
 #' @param con A read-only DROMAS connection.
@@ -46,13 +64,59 @@ dromas_event_samples <- function(con, table) {
 #' @return Character vector of sample ids carrying the event.
 #' @export
 dromas_event_feature_samples <- function(con, table, feature) {
+  col <- DBI::dbQuoteIdentifier(con, .dromas_event_column(con, table))
   as.character(DBI::dbGetQuery(
     con,
     paste0("SELECT DISTINCT samples FROM ",
            as.character(DBI::dbQuoteIdentifier(con, table)),
-           " WHERE features = ?"),
+           " WHERE ", col, " = ?"),
     params = list(feature)
   )$samples)
+}
+
+# Only profiled samples are columns. A missing entry in one of those columns
+# means there is no record for that feature. Pattern matrices coalesce duplicate
+# events and store only the coordinates where an event was recorded.
+.dromas_load_event_matrix <- function(con, table, features, samples) {
+  key <- .dromas_matrix_cache_key(con, table, features, "events", samples)
+  if (.dromas_matrix_cache_enabled()) {
+    hit <- .dromas_matrix_cache_get(key, samples)
+    if (!is.null(hit)) return(hit)
+  }
+  col <- DBI::dbQuoteIdentifier(con, .dromas_event_column(con, table))
+  source <- DBI::dbQuoteIdentifier(con, table)
+  quote_values <- function(values) paste(DBI::dbQuoteString(con, values), collapse = ", ")
+  where <- if (is.null(features)) {
+    paste0("samples IN (", quote_values(samples), ")")
+  } else {
+    # An explicit feature can be absent from the projected samples. Keep its
+    # id so Cross can distinguish a zero count from an unknown feature.
+    paste0(col, " COLLATE NOCASE IN (", quote_values(features), ")")
+  }
+  rows <- DBI::dbGetQuery(con, paste0(
+    "SELECT ", col, " AS feature_id, samples FROM ", source, " WHERE ", where
+  ))
+  feature_ids <- unique(rows$feature_id)
+  feature_ids <- feature_ids[!is.na(feature_ids) & nzchar(feature_ids)]
+  if (!is.null(features) && length(features)) {
+    feature_ids <- .dromas_match_ids(feature_ids, features)$matched
+    if (!length(feature_ids)) stop("Feature not found in ", table, ": ",
+                                   paste(utils::head(features, 5L), collapse = ", "), call. = FALSE)
+  }
+  # One row per identifier: the library stores a gene under more than one
+  # spelling (C1ORF220 and C1orf220), and two rows for one feature would be
+  # pooled as two independent studies of the same samples. Duplicate
+  # coordinates collapse to a recorded event, never to a count of two.
+  feature_ids <- feature_ids[!duplicated(tolower(feature_ids))]
+  i <- match(tolower(rows$feature_id), tolower(feature_ids))
+  j <- match(rows$samples, samples)
+  keep <- !is.na(i) & !is.na(j)
+  out <- Matrix::sparseMatrix(i = i[keep], j = j[keep],
+                              dims = c(length(feature_ids), length(samples)),
+                              dimnames = list(feature_ids, samples),
+                              use.last.ij = TRUE)
+  if (.dromas_matrix_cache_enabled()) .dromas_matrix_cache_put(key, out)
+  out
 }
 
 #' Resolve the event table of a project and feature type
@@ -71,7 +135,7 @@ dromas_event_feature_samples <- function(con, table, feature) {
 #' @export
 dromas_event_table <- function(con, project, feature_type, samples = NULL) {
   project <- .dromas_project_id(project)
-  types <- c("mutation_gene", "mutation_site", "fusion")
+  types <- .dromas_event_types
   if (!feature_type %in% types) {
     stop("dromas_event_table() handles event types (",
          paste(types, collapse = ", "), "), not '", feature_type, "'",
@@ -187,6 +251,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
       n_event = r$n_event,
       n_no_event = r$n_no_event,
       n_excluded = r$n_excluded,
+      ties = r$ties,
       stringsAsFactors = FALSE
     )
   }))
@@ -252,6 +317,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
 
   test <- suppressWarnings(stats::wilcox.test(event_values, no_values))
   delta <- suppressWarnings(effsize::cliff.delta(event_values, no_values))
+  counts <- table(c(event_values, no_values))
 
   project_info <- dromas_project_info(con, project)
   list(
@@ -265,6 +331,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
     n_event = length(event_values),
     n_no_event = length(no_values),
     n_excluded = excluded,
+    ties = sum(counts^3 - counts),
     event_values = unname(event_values),
     no_values = unname(no_values),
     drug = drug, feature = feature, metric = metric,

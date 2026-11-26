@@ -22,7 +22,7 @@ dromas_api_pair_selection(
 \item{project, omic_project}{Drug response and omics project names.}
 
 \item{feature_type}{Omics feature type, e.g. \code{"mRNA"}, \code{"cnv"}, \code{"meth"},
-\code{"mutation_gene"}, \code{"proteinms"}.}
+\code{"proteinms"}. Use \code{\link[=analyzeDrugEventPair]{analyzeDrugEventPair()}} for event features.}
 
 \item{metric}{\code{"auc"} (default) or \code{"log10_ic50"}.}
 

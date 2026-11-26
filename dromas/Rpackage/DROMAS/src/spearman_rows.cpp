@@ -170,8 +170,11 @@ extern "C" SEXP dromas_row_spearman(SEXP x, SEXP y) {
   return out;
 }
 
+extern "C" SEXP dromas_row_event_ranks(SEXP, SEXP, SEXP);
+
 static const R_CallMethodDef CallEntries[] = {
   {"dromas_row_spearman", (DL_FUNC)&dromas_row_spearman, 2},
+  {"dromas_row_event_ranks", (DL_FUNC)&dromas_row_event_ranks, 3},
   {NULL, NULL, 0}
 };
 

@@ -18,7 +18,7 @@ dromas_api_cross(con, params)
 A list with \code{data} (one row per pooled combination), \code{meta},
 \code{skipped}, \code{overlap} (pairs of combinations that shared response
 samples; only independent studies enter \code{data} and \code{meta}), \code{pairs}
-(per-combination scatter points, including the overlapping ones),
+(per-combination scatter points or event groups),
 \code{plots} (base64 images) and \code{plot_data} (the table behind the forest
 figure; the grid's CSV is rebuilt from \code{pairs}).
 }

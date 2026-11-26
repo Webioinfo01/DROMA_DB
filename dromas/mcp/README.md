@@ -22,10 +22,10 @@ requests and formats responses; all statistics and figures are produced by the
 | `drug_response_profile(drug, metric, project, tumor_type, data_type)` | one drug's response distribution per dataset + distribution figure |
 | `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA |
 | `search_annotations(kind, query, project, tumor_type, limit, offset)` | sample or drug annotation lookup |
-| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots (feature_type="pathway" scores gene sets) |
-| `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: every drug dataset x every omics dataset + grid & forest plots |
-| `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, features, top_n, surface)` | F group: genome-wide screen + volcano plot; `features` screens an explicit list |
-| `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair; `features` pools an explicit list |
+| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots (feature_type="pathway" scores gene sets; event types compare drug response by recorded event status and draw box plots) |
+| `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: every drug dataset x every omics dataset + grid & forest plots (event types: Wilcoxon/Cliff's delta per combination, box-plot grid) |
+| `batch_screen(project, drug, feature_type, metric, p_threshold, effect_threshold, max_features, features, top_n, surface)` | F group: screen features or drugs + volcano plot; event types screen in either direction; `features` screens an explicit list |
+| `batch_screen_advanced(drug_projects, omic_projects, ...)` | F+ group: screen the anchor across every selected dataset pair and pool per item (Spearman or Cliff's delta); `features` pools an explicit list; items only one dataset could test come back in `single_hits` with their own test |
 | `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB cohort validation + ROC & box plots |
 
 ## Metric semantics

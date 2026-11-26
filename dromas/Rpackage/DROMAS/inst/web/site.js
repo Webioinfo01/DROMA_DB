@@ -52,6 +52,7 @@ const numberFormat = new Intl.NumberFormat("en-US");
 const suggestionLimit = 50;
 let projects = [];
 let compatiblePairs = [];
+let screenPairs = [];
 let pairsLoaded = false;
 // A panel initialises its form once, the first time it is actually shown.
 // Priming keeps the selects in sync with the loaded inventory without
@@ -950,18 +951,19 @@ function volcanoLabelList(text) {
     .map(name => name.trim()).filter(Boolean))];
 }
 
-function volcanoSettings(state, apply) {
+function volcanoSettings(state, apply, event = false) {
   const strip = document.createElement("div");
   strip.className = "plot-settings";
+  const effect = event ? "delta" : "rho";
   strip.innerHTML = `
     <p class="plot-settings-title">Plot settings</p>
     <label>Maximum p-value
       <input type="number" data-setting="p" step="0.01" min="0" max="1" value="${esc(state.p)}"></label>
-    <label>Minimum |rho|
+    <label>Minimum |${effect}|
       <input type="number" data-setting="effect" step="0.05" min="0" max="1" value="${esc(state.effect)}"></label>
     <label>Labels per side
       <input type="number" data-setting="labelTop" step="1" min="0" max="10" value="${esc(state.labelTop)}"></label>
-    <label>Label genes
+    <label>Label items
       <input type="text" data-setting="labels" placeholder="Blank: the extreme hits; up to 20" value="${esc((state.labels || []).join(", "))}"></label>
     <span class="plot-settings-status" role="status"></span>`;
   const field = name => strip.querySelector(`[data-setting="${name}"]`);
@@ -990,7 +992,7 @@ function volcanoSettings(state, apply) {
       throw new Error("Maximum p-value must be above 0 (the axis is −log10 p) and at most 1.");
     }
     if (!Number.isFinite(effect) || effect < 0 || effect > 1) {
-      throw new Error("Minimum |rho| must be between 0 and 1.");
+      throw new Error("Minimum absolute effect must be between 0 and 1.");
     }
     if (!Number.isInteger(labelTop) || labelTop < 0 || labelTop > 10) {
       throw new Error("Labels per side must be a whole number from 0 to 10.");
@@ -1027,8 +1029,11 @@ function volcanoUnmatchedNote(names) {
 }
 
 function enrichBlock(payload, data) {
-  if (payload.direction !== "features" || data.feature_type === "pathway") return null;
+  if (payload.direction !== "features" ||
+      ["pathway", "mutation_site", "fusion"].includes(data.feature_type)) return null;
   if (!data.n_features) return null;
+  const event = isEventType(data.feature_type);
+  const effect = event ? "delta" : "ρ";
   const block = document.createElement("section");
   block.className = "enrich-block";
   const gseaReady = data.n_features >= 10;
@@ -1055,7 +1060,7 @@ function enrichBlock(payload, data) {
     <div class="enrich-cards">
       <div class="enrich-card">
         <h4>GSEA</h4>
-        <p>Ranks all ${fmt(data.n_features)} screened features by sign(ρ) × −log10(p).</p>
+        <p>Ranks all ${fmt(data.n_features)} screened features by sign(${effect}) × −log10(p).</p>
         <button class="button secondary" type="button" data-enrich-method="gsea"
           ${gseaReady ? "" : "disabled"}>Run GSEA</button>
       </div>
@@ -1068,7 +1073,9 @@ function enrichBlock(payload, data) {
           <label><input type="radio" name="ora-direction" value="positive"${upReady ? "" : " disabled"}> Up</label>
           <label><input type="radio" name="ora-direction" value="negative"${downReady ? "" : " disabled"}> Down</label>
         </fieldset>
-        ${hasSplit ? `<p class="enrich-direction-note">Up = higher feature values go with higher response (resistance); down = sensitivity.</p>` : ""}
+        ${hasSplit ? `<p class="enrich-direction-note">${event
+          ? "Up = the event group has higher response (resistance); down = lower response (sensitivity)."
+          : "Up = higher feature values go with higher response (resistance); down = sensitivity."}</p>` : ""}
         <button class="button secondary" type="button" data-enrich-method="ora"
           ${oraReady ? "" : "disabled"}>Run ORA</button>
       </div>
@@ -1342,10 +1349,7 @@ function renderDatasets() {
 // GDSC_mRNA, NCI60 can use CCLE_cnv). The pair inventory already records
 // exactly those resolvable combinations, so reuse it.
 function batchFeatureTypes(rows) {
-  // Batch screens correlate a continuous matrix; sparse event lists
-  // (mutations, fusions) belong to the Pair panel and cannot run here.
-  const types = sortFeatureTypes(pairChoices(rows, "feature_type"))
-    .filter(type => !isEventType(type));
+  const types = sortFeatureTypes(pairChoices(rows, "feature_type"));
   if (types.length || pairsLoaded) return types;
   return ["mRNA"];
 }
@@ -1363,7 +1367,7 @@ function syncSelect(select, values, chosen, fallback, label = value => value) {
 function syncBatchFields() {
   const dp = el("batch-project").value;
   if (!dp) return;
-  const pairs = compatiblePairs.filter(pair => pair.drug_project === dp);
+  const pairs = screenPairs.filter(pair => pair.drug_project === dp);
   const metric = syncSelect(el("batch-metric"), pairChoices(pairs, "metric"),
     el("batch-metric").value, "auc", metricLabel);
   const withMetric = pairs.filter(pair => pair.metric === metric);
@@ -1378,6 +1382,7 @@ function syncBatchFields() {
   syncSelect(el("batch-ftype"), batchFeatureTypes(withOmic),
     el("batch-ftype").value, "mRNA", featureLabel);
   syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
+  syncSampleUnit("batch", el("batch-ftype").value, "");
 }
 
 function batchMatchedCount(pairs, omicProject) {
@@ -1389,7 +1394,7 @@ function batchMatchedCount(pairs, omicProject) {
 function batchProjectNames() {
   const names = projects.filter(p => p.analyzable).map(p => p.project_name);
   if (!pairsLoaded) return names;
-  const paired = new Set(compatiblePairs.map(pair => pair.drug_project));
+  const paired = new Set(screenPairs.map(pair => pair.drug_project));
   return names.filter(name => paired.has(name));
 }
 
@@ -1433,13 +1438,13 @@ async function loadProjects() {
 }
 
 function syncModelOptions() {
-  const types = new Set();
-  for (const pair of compatiblePairs) {
-    const type = datasetTypeOf(pair.drug_project);
-    if (type && datasetTypeOf(pair.omic_project) === type) types.add(type);
-  }
-  const options = ["all", ...Array.from(types).sort()];
-  for (const select of [modelSelect, crossModel]) {
+  for (const [select, pairs] of [[modelSelect, compatiblePairs], [crossModel, screenPairs]]) {
+    const types = new Set();
+    for (const pair of pairs) {
+      const type = datasetTypeOf(pair.drug_project);
+      if (type && datasetTypeOf(pair.omic_project) === type) types.add(type);
+    }
+    const options = ["all", ...Array.from(types).sort()];
     fillSelect(select, options, select.value, modelLabel);
   }
 }
@@ -1616,6 +1621,9 @@ el("batch-adv-browse-features").addEventListener("click", () => browseBatchAdvFe
 
 const eventFeatureTypes = ["mutation_gene", "mutation_site", "fusion"];
 function isEventType(type) { return eventFeatureTypes.includes(type); }
+function syncSampleUnit(prefix, type, continuous = "per dataset") {
+  el(`${prefix}-min-unit`).textContent = isEventType(type) ? "per group" : continuous;
+}
 
 // Event features are 0/1 groups, not continuous values: the hint tells the
 // reader which test the result will use before they run it.
@@ -1635,9 +1643,9 @@ function datasetTypeOf(name) {
   return projects.find(project => project.project_name === name)?.dataset_type;
 }
 
-function pairsForModel(type) {
-  if (!type || type === "all") return compatiblePairs;
-  return compatiblePairs.filter(pair =>
+function pairsForModel(type, pairs = compatiblePairs) {
+  if (!type || type === "all") return pairs;
+  return pairs.filter(pair =>
     datasetTypeOf(pair.drug_project) === type &&
     datasetTypeOf(pair.omic_project) === type);
 }
@@ -1772,20 +1780,20 @@ function primeVisiblePanel() {
   const view = routes[location.hash.slice(1)] || routes.overview;
   if (view.page !== "analysis") return;
   if (view.tool === "pair") {
-    if (!pairsLoaded || !compatiblePairs.length) return;
+    if (!pairsLoaded) return;
     if (view.pairMode === "cross") {
-      if (crossPanelPrimed) return;
+      if (crossPanelPrimed || !screenPairs.length) return;
       crossPanelPrimed = true;
       syncCrossFields();
     } else {
-      if (pairPanelPrimed) return;
+      if (pairPanelPrimed || !compatiblePairs.length) return;
       pairPanelPrimed = true;
       syncPairFields();
     }
     return;
   }
   if (view.tool === "batch") {
-    if (!pairsLoaded || !compatiblePairs.length) return;
+    if (!pairsLoaded || !screenPairs.length) return;
     if (view.batchMode === "advanced") {
       if (batchAdvPanelPrimed) return;
       batchAdvPanelPrimed = true;
@@ -1801,17 +1809,20 @@ function primeVisiblePanel() {
 async function loadPairFields() {
   const data = await api("/api/pair_sides");
   compatiblePairs = data.compatible_pairs;
+  screenPairs = [...compatiblePairs.filter(pair => !isEventType(pair.feature_type)),
+    ...(data.event_screen_pairs || [])];
   pairsLoaded = true;
   syncModelOptions();
-  if (compatiblePairs.length) {
-    primeVisiblePanel();
-  } else {
+  const message = "No drug and omics datasets share enough samples.";
+  if (!compatiblePairs.length) {
     projectSelect.replaceChildren(new Option("No compatible datasets", ""));
-    const message = "No drug and omics datasets share enough samples.";
     setStatus("pair-status", message);
+  }
+  if (!screenPairs.length) {
     setStatus("cross-status", message);
     el("cross-dataset-count").textContent = "Unavailable";
   }
+  primeVisiblePanel();
 }
 
 const crossDrug = el("cross-drug");
@@ -1875,8 +1886,7 @@ function matchedSamples(pair) {
   return counts[tumor] ?? 0;
 }
 
-function countCompatibleCrossPairs() {
-  const threshold = minSamples(el("cross-min-samples"));
+function countCompatibleCrossPairs(threshold) {
   return crossState.available.filter(pair =>
     crossState.drug.has(pair.drug_project) && crossState.omic.has(pair.omic_project) &&
     matchedSamples(pair) >= threshold).length;
@@ -1885,19 +1895,21 @@ function countCompatibleCrossPairs() {
 function refreshCrossSelection() {
   crossAnalysis.reset();
   const total = crossState.drug.size * crossState.omic.size;
-  const matched = countCompatibleCrossPairs();
+  const event = isEventType(crossType.value);
+  const threshold = minSamples(el("cross-min-samples")) * (event ? 2 : 1);
+  const matched = countCompatibleCrossPairs(threshold);
   let message = "Select at least one dataset on each side.";
   if (total) {
     message = matched
       ? `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.`
       : `None of the ${fmt(total)} selected combinations reaches ` +
-        `${fmt(minSamples(el("cross-min-samples")))} matched samples; ` +
-        "the run will report them as skipped.";
+        `${fmt(threshold)} matched samples. The run will report them as skipped.`;
+    if (matched && event) message += " The test checks the minimum in each event group.";
   }
   setStatus("cross-status", message);
 }
 
-function refreshCrossDatasets() {
+function refreshCrossDatasets(refill = true) {
   closeCrossDrug();
   closeCrossFeature();
   for (const side of crossSides) {
@@ -1909,7 +1921,7 @@ function refreshCrossDatasets() {
   el("cross-dataset-count").textContent =
     `${fmt(crossState.drug.size)} drug · ${fmt(crossState.omic.size)} omics` +
     ` · ${metricLabel(crossMetric.value)}`;
-  refreshCrossAnchor(true);
+  refreshCrossAnchor(refill);
   refreshCrossSelection();
 }
 
@@ -1933,7 +1945,7 @@ function renderCrossChips(side) {
   }));
 }
 
-function syncCrossChips(pairs) {
+function syncCrossChips(pairs, refill = true) {
   const previousPairs = crossState.available;
   crossState.available = pairs.filter(pair => crossTumor.value === "all" ||
     pair.tumor_types.includes(crossTumor.value));
@@ -1946,12 +1958,12 @@ function syncCrossChips(pairs) {
     crossState[side] = new Set(allSelected || (previous.size && !stillSelected.length) ? names : stillSelected);
     renderCrossChips(side);
   }
-  refreshCrossDatasets();
+  refreshCrossDatasets(refill);
 }
 
-function syncCrossFields() {
+function syncCrossFields(refill = true) {
   const previousType = crossType.value;
-  const pairs = pairsForModel(crossModel.value);
+  const pairs = pairsForModel(crossModel.value, screenPairs);
   const metric = crossMetric.value || "auc";
   const withMetric = pairs.filter(pair => pair.metric === metric);
   const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));
@@ -1963,15 +1975,19 @@ function syncCrossFields() {
   const tumors = new Set(eligible.flatMap(pair => pair.tumor_types));
   syncSelect(crossTumor, ["all", ...Array.from(tumors).sort()],
     crossTumor.value, "all", tumorLabel);
-  syncCrossChips(eligible);
+  syncCrossChips(eligible, refill);
   syncCollectionVisibility("cross", crossType.value === "pathway");
+  syncSampleUnit("cross", crossType.value);
 }
 
 crossMetric.addEventListener("change", syncCrossFields);
 crossModel.addEventListener("change", syncCrossFields);
 crossType.addEventListener("change", () => {
   crossFeature.value = "";
-  syncCrossFields();
+  // A feature type is a vocabulary (a gene, a site, a fusion pair). Keep the
+  // field empty so the reader picks from what the new type measures instead of
+  // having an unrelated name substituted.
+  syncCrossFields(false);
 });
 el("cross-collection").addEventListener("change", () => {
   // Collection names do not carry over: clear the anchor and re-scope both
@@ -2113,6 +2129,10 @@ const CROSS_CHARTS = [
   ["forest", "Effect sizes", "Combination effects and pooled estimate"],
   ["grid", "Scatterplots", "Drug response and omics measurements by dataset combination"]
 ];
+const EVENT_CROSS_CHARTS = [
+  CROSS_CHARTS[0],
+  ["grid", "Box plots", "Drug response by recorded event status and dataset combination"]
+];
 let plotViewerCount = 0;
 
 function showCrossPlots(result, plots, charts = CROSS_CHARTS, options = {}) {
@@ -2147,8 +2167,14 @@ function showCrossPlots(result, plots, charts = CROSS_CHARTS, options = {}) {
 // The cross response carries the per-dataset scatter points in `pairs`; the
 // grid's CSV is rebuilt from that one copy instead of asking the server to
 // flatten the same numbers into a second array.
-function crossGridRows(pairs) {
+function crossGridRows(pairs, event) {
   return Object.entries(pairs || {}).flatMap(([dataset, pair]) => {
+    if (event) return [
+      ["No record", pair.no_samples, pair.no_values],
+      ["Event", pair.event_samples, pair.event_values]
+    ].flatMap(([group, samples, values]) => samples.map((sample, index) => ({
+      dataset, sample, group, drug: values[index]
+    })));
     const samples = pair?.samples || [];
     return samples.map((sample, index) => ({
       dataset,
@@ -2195,8 +2221,9 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
     return { status: "Comparison stopped before it ran.", content: "" };
   }
   const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
+  const event = isEventType(data.feature_type);
   const pooled = meta?.n_datasets > 1
-    ? ` <span>Pooled ρ ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))})</span>`
+    ? ` <span>Pooled ${event ? "Cliff's delta" : "ρ"} ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))})</span>`
     : "";
   const rows = data.data.map(row => ({ ...row,
     study: projectLabel(row.study),
@@ -2211,21 +2238,27 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
       (overlap.length
         ? `<p class="note">${fmt(overlap.length)} dataset pair(s) shared response samples; only one study per shared sample set entered the pooled estimate. The grid still shows every combination.</p>`
         : "") +
-      (rows.length ? "" : `<p class="note">No selected combination had enough usable data. See skip reasons below.</p>`),
+      (data.n_combinations ? "" : `<p class="note">No selected combination had enough usable data. See skip reasons below.</p>`) +
+      (event && data.n_combinations && !rows.length
+        ? `<p class="note">The group comparisons show complete separation. The pooled estimate requires nonzero study variance.</p>` : ""),
     mount(result) {
-      showCrossPlots(result, data.plots, CROSS_CHARTS, {
+      showCrossPlots(result, data.plots, event ? EVENT_CROSS_CHARTS : CROSS_CHARTS, {
         figure: {
           name: "DROMAS_cross",
-          data: { grid: crossGridRows(data.pairs), forest: data.plot_data?.forest },
+          data: { grid: crossGridRows(data.pairs, event), forest: data.plot_data?.forest },
           file: format => post("/api/cross", { ...payload, format }).then(body => body.plots)
         }
       });
       if (rows.length) result.append(pagedDetails(rows, [
         { key: "study", label: "Drug × omics", format: projectCell },
         { key: "dataset_type", label: "Model type" },
-        { key: "effect", label: "Spearman rho", digits: 4 },
+        { key: "effect", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
-        { key: "n", label: "Samples" }
+        ...(event ? [
+          { key: "n_event", label: "Recorded" },
+          { key: "n_no_event", label: "No record" },
+          { key: "n_excluded", label: "Excluded" }
+        ] : [{ key: "n", label: "Samples" }])
       ], "Pooled studies", 10, "DROMAS_cross_results"));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset", format: projectCell },
@@ -2994,7 +3027,7 @@ async function refreshBatchAnchor(autoPick = false) {
   try {
     const anchor = await checkBatchAnchor(features, controller.signal, autoPick);
     if (!controller.signal.aborted && anchor) {
-      const pair = compatiblePairs.find(entry =>
+      const pair = screenPairs.find(entry =>
         entry.drug_project === el("batch-project").value &&
         entry.omic_project === el("batch-omic-project").value &&
         entry.metric === el("batch-metric").value &&
@@ -3033,12 +3066,16 @@ el("batch-metric").addEventListener("change", () => {
 // Switching to pathway scores changes what the Feature field can hold: a
 // pathway set is not a gene. Start the anchor empty, reveal the collection
 // picker, and validate against that collection instead of carrying the old
-// value over. The Pair and Cross panels behave the same way.
+// value over. The Pair and Cross panels behave the same way. A feature type
+// is a vocabulary (a gene, a site, a fusion pair), so a drug screen never
+// keeps the old name; it also never jumps to an unrelated one, which is what
+// an automatic pick would do. The drug anchor is unaffected.
 el("batch-ftype").addEventListener("change", async () => {
   batchFeature.value = "";
+  syncSampleUnit("batch", el("batch-ftype").value, "");
   await syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
   featureScopeChanged("batch");
-  refreshBatchAnchor(true);
+  refreshBatchAnchor(batchDirectionValue() === "features");
 });
 el("batch-collection").addEventListener("change", () => {
   batchFeature.value = "";
@@ -3096,7 +3133,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   } else if (maxRaw) {
     payload.max_features = Number(maxRaw);
   }
-  const data = await post("/api/batch", payload, signal);  const displayNote = data.data.length < data.n_features
+  const data = await post("/api/batch", payload, signal);
+  const event = isEventType(data.feature_type);
+  const displayNote = data.data.length < data.n_features
     ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
   // Echo the exact combination that ran: the anchor is the one value a reader
   // cannot recover from the table alone.
@@ -3105,17 +3144,23 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     ` · response ${esc(projectLabel(data.project))}, ${esc(metricLabel(data.metric))}` +
     ` · omics ${esc(projectLabel(data.omics_project))}, ${esc(featureLabel(data.feature_type))}</p>`;
   const unit = features ? "features" : "drugs";
+  // An empty screen rarely means "nothing is significant": it means the anchor
+  // or the table could not produce a test. Say which, with the counts the
+  // engine already computed.
+  const emptyReason = data.reason || `No ${unit} could be tested.`;
   return {
-    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`,
+    status: data.n_features
+      ? `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`
+      : emptyReason,
     content: provenance +
-      (data.data.length ? "" : `<p class="note">No ${unit} could be tested.</p>`),
+      (data.data.length ? "" : `<p class="note">${esc(emptyReason)}</p>`),
     // plots first, then the collapsible hit table, matching the Cross panel
     mount(result) {
       // The settings are the form's own values, shown again where the reader
       // is looking. Editing one writes it back to the form and re-runs the
       // screen, so the figure, the hit count, the CSV behind it and the
       // enrichment block keep coming from a single answer.
-      result.append(volcanoSettings(
+      if (data.n_features) result.append(volcanoSettings(
         { p: payload.p_threshold, effect: payload.effect_threshold,
           labelTop: payload.label_top, labels: payload.labels || [] },
         values => {
@@ -3127,7 +3172,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
           batchView.labelTop = values.labelTop;
           batchView.labels = values.labels;
           el("batch-form").requestSubmit();
-        }));
+        }, event));
       const unmatched = volcanoUnmatchedNote(data.labels_unmatched);
       if (unmatched) result.append(unmatched);
       showCrossPlots(result, data.plots,
@@ -3143,10 +3188,14 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
       if (data.data.length) {
         result.append(pagedDetails(data.data, [
           { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
-          { key: "effect_size", label: "Spearman rho", digits: 4 },
+          { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
           { key: "p_value", label: "p-value" },
           { key: "q_value", label: "q-value" },
-          { key: "n_samples", label: "Samples" },
+          ...(event ? [
+            { key: "n_event", label: "Recorded" },
+            { key: "n_no_event", label: "No record" },
+            { key: "n_excluded", label: "Excluded" }
+          ] : [{ key: "n_samples", label: "Samples" }]),
           { key: "direction", label: "Direction" }
         ], "Batch screen results", 10, "DROMAS_batch_results"));
       }
@@ -3265,7 +3314,7 @@ function renderBatchAdvChips(side) {
   }));
 }
 
-function refreshBatchAdvDatasets() {
+function refreshBatchAdvDatasets(refill = true) {
   closeAdvDrug();
   closeAdvFeature();
   for (const side of batchAdv.sides) {
@@ -3278,7 +3327,7 @@ function refreshBatchAdvDatasets() {
   el("batch-adv-dataset-count").textContent =
     `${fmt(batchAdv.drugSet.size)} drug · ${fmt(batchAdv.omicSet.size)} omics` +
     ` · ${metricLabel(batchAdv.metric.value)}`;
-  refreshBatchAdvAnchor(true);
+  refreshBatchAdvAnchor(refill);
   refreshBatchAdvStatus();
   syncCollectionVisibility("batch-adv", batchAdv.ftype.value === "pathway");
   featureScopeChanged("batch-adv");
@@ -3393,7 +3442,7 @@ function refreshCrossAnchor(refill = false) {
 // Carry the user's selection over instead of resetting it: keep the names that
 // survive, fall back to all when none survive, and keep an explicit empty
 // selection empty. The Cross panel already behaves this way.
-function syncBatchAdvChips(pairs) {
+function syncBatchAdvChips(pairs, refill = true) {
   const previousPairs = batchAdv.available;
   batchAdv.available = pairs;
   for (const side of batchAdv.sides) {
@@ -3407,15 +3456,12 @@ function syncBatchAdvChips(pairs) {
     for (const name of next) set.add(name);
     renderBatchAdvChips(side);
   }
-  refreshBatchAdvDatasets();
+  refreshBatchAdvDatasets(refill);
 }
 
-function syncBatchAdvFields() {
+function syncBatchAdvFields(refill = true) {
   const previousType = batchAdv.ftype.value;
-  // Sparse event lists cannot back a batch screen: keep them out of the
-  // metric, type and dataset choices instead of offering combinations that
-  // are guaranteed to be skipped.
-  const pairs = compatiblePairs.filter(pair => !isEventType(pair.feature_type));
+  const pairs = screenPairs;
   const metric = batchAdv.metric.value || "auc";
   const withMetric = pairs.filter(pair => pair.metric === metric);
   const types = sortFeatureTypes(pairChoices(withMetric, "feature_type"));
@@ -3424,14 +3470,17 @@ function syncBatchAdvFields() {
   fillSelect(batchAdv.metric, pairChoices(pairs, "metric"), metric, metricLabel);
   if (previousType && previousType !== batchAdv.ftype.value) batchAdv.feature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === batchAdv.ftype.value);
-  syncBatchAdvChips(eligible);
+  syncBatchAdvChips(eligible, refill);
+  syncSampleUnit("batch-adv", batchAdv.ftype.value);
 }
 
 batchAdv.direction.addEventListener("change", syncBatchAdvAnchor);
 batchAdv.metric.addEventListener("change", syncBatchAdvFields);
 batchAdv.ftype.addEventListener("change", () => {
   batchAdv.feature.value = "";
-  syncBatchAdvFields();
+  // Do not refill the anchor: the new type is a different vocabulary, and an
+  // automatic pick would silently substitute a name the reader never chose.
+  syncBatchAdvFields(false);
   featureScopeChanged("batch-adv");
 });
 el("batch-adv-collection").addEventListener("change", () => {
@@ -3497,17 +3546,28 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   if (data.empty) {
     return { status: "Stopped before any dataset combination was computed.", content: "" };
   }
+  const event = isEventType(data.feature_type);
   const unit = features ? "features" : "drugs";
-  const statusLine = state =>
-    `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
-    (state.data.length < state.n_features
-      ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
-    (state.stopped
-      ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
-      : "") +
-    (state.overlap?.length
-      ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`
-      : "");
+  const statusLine = state => {
+    const singles = state.n_single
+      ? ` ${fmt(state.n_single)} more ${state.n_single === 1 ? "was" : "were"} tested in a single dataset.`
+      : "";
+    if (!state.n_features) {
+      return state.n_single
+        ? `No ${unit} were measured in two datasets.${singles}`
+        : `No ${unit} could be pooled. See the skipped combinations below.`;
+    }
+    return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
+      (state.data.length < state.n_features
+        ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
+      singles +
+      (state.stopped
+        ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
+        : "") +
+      (state.overlap?.length
+        ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`
+        : "");
+  };
 
   // The live view behind the settings strip, the downloads and the
   // enrichment block. A retune moves only these values: the pooled table the
@@ -3539,10 +3599,17 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     status: statusLine(data),
     content: (data.data.length
       ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown · one pooled row per ${features ? "feature" : "drug"}</span></p>`
-      : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`),
+      : (data.n_single
+        ? `<p class="note">No ${unit} were measured in two datasets. Showing the single-dataset results.</p>`
+        : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`)),
     // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
       let state = data;
+      // Which slice of the result is open. A single dataset's test and a
+      // pooled estimate are not comparable, so they are not ranked together;
+      // the pooled view opens first and a screen with nothing pooled opens on
+      // the single-dataset rows.
+      let viewMode = state.data.length ? "pooled" : "single";
       const body = document.createElement("div");
       const draw = () => {
         body.replaceChildren();
@@ -3564,11 +3631,50 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
               : post("/api/batch_advanced", { ...current(), format })
                 .then(body => body.plots)
           } });
-        if (state.data.length) {
+        const singleRows = state.single || [];
+        if (state.data.length && singleRows.length) {
+          // Two slices of one table. Both q-values come from the same BH pass
+          // over the two, so switching views never changes a q.
+          const strip = document.createElement("div");
+          strip.className = "plot-switch";
+          strip.setAttribute("role", "group");
+          strip.setAttribute("aria-label", "Result view");
+          for (const [mode, label, count] of [
+            ["pooled", "Pooled", state.data.length],
+            ["single", "Single dataset", singleRows.length]
+          ]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "button secondary";
+            button.textContent = `${label} (${fmt(count)})`;
+            button.setAttribute("aria-pressed", String(viewMode === mode));
+            button.addEventListener("click", () => { viewMode = mode; draw(); });
+            strip.append(button);
+          }
+          body.append(strip);
+        }
+        if (viewMode === "single" && singleRows.length) {
+          body.append(pagedDetails(singleRows, [
+            { key: "feature_id", label: features ? "Feature" : "Drug" },
+            { key: "study", label: "Dataset combination" },
+            { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
+            { key: "p_value", label: "p-value" },
+            { key: "q_value", label: "q-value" },
+            ...(event ? [
+              { key: "n_event", label: "Recorded" },
+              { key: "n_no_event", label: "No record" },
+              { key: "n_excluded", label: "Excluded" }
+            ] : [{ key: "n_samples", label: "Samples" }])
+          ], "Single-dataset results", 10, "DROMAS_batch_advanced_single", {
+            header: "Pair analysis",
+            label: "Inspect →",
+            onClick: hit => openAdvancedHitInCross(payload, hit, features)
+          }));
+        } else if (state.data.length) {
           const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
           body.append(pagedDetails(state.data, [
             { key: "feature_id", label: features ? "Feature" : "Drug" },
-            { key: "effect_size", label: "Pooled rho", digits: 4 },
+            { key: "effect_size", label: event ? "Pooled Cliff's delta" : "Pooled rho", digits: 4 },
             { key: "p_value", label: "p-value" },
             { key: "q_value", label: "q-value" },
             { key: "n_datasets", label: "Datasets" },
@@ -3596,7 +3702,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       // The two cuts and the labels only decide which pooled rows are flagged
       // or named, so the task answers with a redrawn figure and recomputed
       // counts instead of running the screen a second time.
-      result.append(volcanoSettings(view, async (values, report) => {
+  if (data.n_features) result.append(volcanoSettings(view, async (values, report) => {
         Object.assign(view, values);
         const next = data.task_id
           ? await api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=png&${query()}`)
@@ -3605,7 +3711,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         draw();
         setStatus("batch-adv-status", statusLine(state));
         report("");
-      }));
+      }, event));
       result.append(body);
       draw();
     }
@@ -5373,7 +5479,7 @@ async function showInventoryFigure(view) {
     el("inventory-note").hidden = view !== "matrix";
     if (view === "matrix") {
       el("inventory-note").textContent =
-        "Sparse event lists are marked (sparse) in the table and CSV; they feed the event analysis rather than the batch screen.";
+        "Sparse event lists are marked (sparse) in the table and CSV. Event analyses compare drug response by recorded event status.";
     }
   } catch (error) {
     setStatus("inventory-status", `Could not load figure. ${error.message}`, true);

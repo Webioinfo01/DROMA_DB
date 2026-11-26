@@ -336,7 +336,7 @@
           <div class="cross-filters">
             <div><label for="cross-model">Model type</label><select id="cross-model"><option value="all">All model types</option></select></div>
             <div><label for="cross-tumor">Tumor type</label><select id="cross-tumor"><option value="all">All tumor types</option></select></div>
-            <div><label for="cross-min-samples">Minimum samples <span class="optional">per dataset</span></label><input id="cross-min-samples" type="number" value="3" min="3" step="1" required></div>
+            <div><label for="cross-min-samples">Minimum samples <span class="optional" id="cross-min-unit">per dataset</span></label><input id="cross-min-samples" type="number" value="3" min="3" step="1" required></div>
             <p class="group-note">Tumor types are listed when at least three samples match between the chosen datasets.</p>
           </div>
           <details class="disclosure cross-datasets" open>
@@ -451,7 +451,7 @@
                 <p class="feature-limit-note"><span id="batch-limit-note" role="status"></span><button class="text-button" id="batch-clear-features" type="button" hidden>Clear list</button></p>
               </div>
               <div class="group-field">
-                <label for="batch-min-samples">Minimum samples</label>
+                <label for="batch-min-samples">Minimum samples <span class="optional" id="batch-min-unit"></span></label>
                 <input id="batch-min-samples" type="number" value="3" min="3" step="1" required>
               </div>
               <div class="group-field">
@@ -552,7 +552,7 @@
                 <p class="feature-limit-note"><span id="batch-adv-limit-note" role="status"></span><button class="text-button" id="batch-adv-clear-features" type="button" hidden>Clear list</button></p>
               </div>
               <div class="group-field">
-                <label for="batch-adv-min-samples">Minimum samples <span class="optional">per dataset</span></label>
+                <label for="batch-adv-min-samples">Minimum samples <span class="optional" id="batch-adv-min-unit">per dataset</span></label>
                 <input id="batch-adv-min-samples" type="number" value="3" min="3" step="1" required>
               </div>
               <div class="group-field">

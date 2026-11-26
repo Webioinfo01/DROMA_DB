@@ -128,7 +128,9 @@ test_that("a cancelled advanced task keeps the combinations it finished", {
   expect_identical(res$cancelled, TRUE)
   expect_identical(res$n_combinations, 1L)
   expect_false(is.null(res$data))
-  expect_gt(nrow(res$data), 0L)
+  # one combination cannot pool: what it computed is a single-dataset row
+  expect_equal(nrow(res$data), 0L)
+  expect_gt(nrow(res$single), 0L)
 })
 
 test_that("only advanced and cross run as tasks; one at a time", {
@@ -224,7 +226,10 @@ test_that("a cancelled screen also serves what it computed", {
   DROMAS:::.dromas_task_drain(id)
   res <- DROMAS:::.dromas_task_result(id, plot_data = TRUE)
   expect_true(res$cancelled)
-  expect_true(is.list(res$plot_data$volcano))
+  # nothing was pooled, so there is no volcano; the computed combination is
+  # still served in the single-dataset table
+  expect_gt(nrow(res$single), 0L)
+  expect_null(res$plot_data$volcano)
 })
 
 test_that("a stop is an order, not a finished state: the result follows later", {
@@ -305,7 +310,7 @@ test_that("a stop after the last block keeps the pooled result", {
   expect_null(s$message)
   res <- DROMAS:::.dromas_task_result(id)
   expect_true(res$cancelled)
-  expect_gt(nrow(res$data), 0L)
+  expect_gt(nrow(res$single), 0L)
 })
 
 test_that("a finished task lets go of the matrices it screened", {

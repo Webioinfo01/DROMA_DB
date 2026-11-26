@@ -8,11 +8,22 @@ dromas_meta_condis(stats)
 }
 \arguments{
 \item{stats}{A data.frame with columns \code{study}, \code{effect} (Cliff's delta),
-\code{p}, \code{n1} and \code{n2}.}
+\code{p}, \code{n1} and \code{n2}, and optionally \code{ties} (the sum of \code{t^3 - t} over the
+tied groups; a missing column is read as no ties).}
 }
 \value{
-A one-row data.frame in the same shape as \code{\link[=dromas_meta_concon]{dromas_meta_concon()}}.
+A one-row data.frame with the estimate, interval, heterogeneity and
+number of studies used.
 }
 \description{
-Pool per-dataset Cliff's delta values (continuous vs discrete)
+Random-effects REML pooling with Wald intervals. Each study's sampling
+variance is the tie-corrected null variance of its rank-sum statistic
+mapped to Cliff's delta,
+\code{(n1 + n2 + 1 - ties / ((n1 + n2) * (n1 + n2 - 1))) / (3 * n1 * n2)},
+with \code{ties} the sum of \code{t^3 - t} over the tied groups. This is the variance
+the stratified rank test uses: it does not shrink as \verb{|delta|} approaches
+1, so a completely separated study keeps a finite weight instead of taking
+over the pool, and it stays finite at a delta of exactly +/-1. Coverage is
+slightly conservative for large effects, which is the safe direction.
+A single study keeps its Wilcoxon p-value.
 }

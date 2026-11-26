@@ -17,17 +17,18 @@ mutually exclusive with \code{max_features}) or \code{max_features}.}
 \value{
 A list with one row per screened feature in \code{data} (pooled
 \code{effect_size}, \code{p_value}, \code{q_value}, \code{n_datasets}, \code{i2}, ...),
-per-combination statistics in \code{studies} (with \code{used} marking the rows
-that entered the pool), one row per analysed dataset pair in \code{summary},
-\code{skipped}, and \code{overlap} (pairs of combinations that shared response
-samples and were therefore not pooled as independent studies).
+one row per item that only one dataset could test in \code{single} (that
+study's own effect and test, with \code{study}, \code{n_samples} and, for events,
+\code{n_event} / \code{n_no_event} / \code{n_excluded}), per-combination statistics in
+\code{studies} (with \code{used} marking the rows that entered the pool), one row
+per analysed dataset pair in \code{summary}, \code{skipped}, and \code{overlap} (pairs of
+combinations that shared response samples and were therefore not pooled as
+independent studies). \code{q_value} in \code{data} and \code{single} comes from one BH
+correction over both, so an item's q does not move between the two views.
 }
 \description{
-The combinations are analysed together with the engine behind
-\code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}: one vectorised correlation per combination gives
-the per-dataset statistics of every screened row, which are then pooled
-per row with \code{\link[=dromas_meta_concon_many]{dromas_meta_concon_many()}}. The result therefore has one row
-per screened feature, not one per feature and dataset pair, and its pooled
-numbers are the ones the pair page shows for that feature.
+The combinations use the same engine as \code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}.
+Continuous features pool Spearman correlations and event features pool
+Cliff's deltas. The result has one pooled row per tested item.
 Combinations that cannot be analysed are collected in \code{skipped}.
 }

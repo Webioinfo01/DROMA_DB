@@ -51,6 +51,40 @@
 
 .dromas_table_layout_cache <- new.env(parent = emptyenv())
 
+#' Measured response samples per row of a drug table
+#'
+#' `n_excluded` in an event screen counts the response samples an event table
+#' never profiled. A screen reads only the sample columns its combinations
+#' match, so that count needs each row's measurements over **every** column of
+#' the drug table. One pass over the wide table in SQL gives it. Drug values
+#' are finite by construction (a missing cell is NULL), so a non-null cell is
+#' a measured one. Cached per connection: the database is read-only.
+#'
+#' @return Named numeric vector, feature id to measured sample count.
+#' @keywords internal
+#' @noRd
+.dromas_drug_measured_counts <- function(con, table) {
+  key <- paste(.dromas_connection_key(con), table, sep = "::")
+  cached <- .dromas_measured_cache[[key]]
+  if (!is.null(cached)) return(cached)
+  cols <- .dromas_sample_columns(con, table)
+  terms <- vapply(cols, function(col) {
+    paste0("(", as.character(DBI::dbQuoteIdentifier(con, col)), " IS NOT NULL)")
+  }, character(1))
+  out <- DBI::dbGetQuery(
+    con,
+    sprintf("SELECT %s AS feature_id, %s AS n FROM %s",
+            as.character(DBI::dbQuoteIdentifier(con, "feature_id")),
+            paste(terms, collapse = " + "),
+            as.character(DBI::dbQuoteIdentifier(con, table)))
+  )
+  counts <- stats::setNames(as.numeric(out$n), as.character(out$feature_id))
+  .dromas_measured_cache[[key]] <- counts
+  counts
+}
+
+.dromas_measured_cache <- new.env(parent = emptyenv())
+
 #' Physical tables backing a feature type for a project
 #'
 #' @param con A read-only connection created by [dromas_connect()].
@@ -390,9 +424,13 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
     return(names(.dromas_read_gmt_file(resolved$file)))
   }
   if (!.dromas_table_exists(con, table)) return(character(0))
+  col <- if (identical(.dromas_table_layout(con, table), "sparse")) {
+    .dromas_event_column(con, table)
+  } else "feature_id"
   ids <- DBI::dbGetQuery(
     con,
-    sprintf("SELECT DISTINCT feature_id FROM %s",
+    sprintf("SELECT DISTINCT %s AS feature_id FROM %s",
+            as.character(DBI::dbQuoteIdentifier(con, col)),
             as.character(DBI::dbQuoteIdentifier(con, table)))
   )$feature_id
   as.character(ids[!is.na(ids) & nzchar(ids)])
@@ -415,14 +453,15 @@ dromas_load_matrix <- function(con, table, features = NULL, samples = NULL,
 #'   `matched`).
 #' @noRd
 .dromas_match_feature_ids <- function(con, table, names) {
+  .dromas_match_ids(.dromas_table_feature_ids(con, table), names)
+}
+
+.dromas_match_ids <- function(ids, names) {
   requested <- unique(trimws(as.character(names)))
   requested <- requested[!is.na(requested) & nzchar(requested)]
-  ids <- .dromas_table_feature_ids(con, table)
-  canonical <- vapply(requested, function(name) {
-    if (name %in% ids) return(name)
-    hit <- match(tolower(name), tolower(ids))
-    if (is.na(hit)) NA_character_ else ids[[hit]]
-  }, character(1))
+  canonical <- ids[match(requested, ids)]
+  missing <- is.na(canonical)
+  canonical[missing] <- ids[match(tolower(requested[missing]), tolower(ids))]
   map <- data.frame(
     name = requested,
     match = unname(canonical),
@@ -625,6 +664,35 @@ dromas_load_drug_censor <- function(con, project, drug,
     return(NULL)
   }
   stats::setNames(as.character(df$censor), as.character(df$cell))
+}
+
+# Apply dromas_load_drug()'s measured-IC50 filter to a projected drug table.
+# A row without censor data keeps its values. Read the flags once for all rows.
+.dromas_mask_censored_drugs <- function(con, project, values) {
+  if (!nrow(values)) return(values)
+  table <- paste0(project, "_drug_ic50_censor")
+  flags <- if (.dromas_table_exists(con, table)) {
+    DBI::dbGetQuery(con, paste0(
+      "SELECT drug, cell, censor FROM ", DBI::dbQuoteIdentifier(con, table)
+    ))
+  }
+  has_flags <- rownames(values) %in% flags$drug
+  if (!all(has_flags)) {
+    warning("No censor data for ", sum(!has_flags), " drugs in ", project,
+            "; returning all samples for those drugs", call. = FALSE)
+  }
+  if (!any(has_flags)) return(values)
+  i <- match(flags$drug, rownames(values))
+  j <- match(flags$cell, colnames(values))
+  take <- !is.na(i) & !is.na(j)
+  # The single-drug loader takes the first flag for a sample.
+  coords <- cbind(i[take], j[take])
+  measured <- coords[!duplicated(coords) & flags$censor[take] %in% c("none", "interp"),
+                     , drop = FALSE]
+  keep <- values[measured]
+  values[has_flags, ] <- NA_real_
+  values[measured] <- keep
+  values
 }
 
 #' Resolve an omics table across projects by sample overlap

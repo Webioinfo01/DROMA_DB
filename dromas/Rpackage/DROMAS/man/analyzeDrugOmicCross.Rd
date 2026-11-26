@@ -30,15 +30,15 @@ metric, omic side every project with the requested feature type.}
 
 \item{drug}{Drug name.}
 
-\item{feature_type}{Omics feature type, e.g. \code{"mRNA"}, \code{"cnv"}, \code{"meth"},
-\code{"mutation_gene"}, \code{"proteinms"}.}
+\item{feature_type}{Omics type. Event types are \code{"mutation_gene"},
+\code{"mutation_site"} and \code{"fusion"}.}
 
 \item{metric}{\code{"auc"} (default) or \code{"log10_ic50"}.}
 
-\item{zscore}{Z-score the omics values within each project before testing
-(default \code{TRUE}, matching the reference implementation).}
+\item{zscore}{Z-score continuous omics values within each combination.}
 
-\item{min_samples}{Minimum complete pairs per project.}
+\item{min_samples}{Minimum complete pairs for continuous features, or
+minimum samples per group for event features (at least three).}
 
 \item{censor_filter}{\code{"all"} or \code{"measured"} (IC50 only).}
 
@@ -52,8 +52,12 @@ that entered the pooled estimate), \code{meta} (pooled effect across those
 studies), \code{overlap} (pairs of combinations that shared response samples
 and were therefore not pooled twice), \code{skipped} (combinations with too
 few matched samples and the reason) and \code{plots} (filled by the API
-layer). \code{pairs} still carries every combination for the scatter grid.
+layer). \code{pairs} carries every analysed combination for the figure grid.
+Event rows include \code{n_event}, \code{n_no_event} and \code{n_excluded}.
 }
 \description{
-Analyse every drug-dataset x omic-dataset combination
+Continuous features use Spearman correlation. Event features compare drug
+response by recorded event status using Wilcoxon rank sum and Cliff's delta.
+Samples are matched through harmonized identifiers. Event comparisons
+use samples present in the selected event table.
 }

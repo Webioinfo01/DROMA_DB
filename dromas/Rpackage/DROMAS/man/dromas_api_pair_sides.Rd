@@ -14,9 +14,10 @@ dromas_api_pair_sides(con, feature_type = "mRNA", metric = "auc")
 \value{
 A list with \code{drug_projects} and \code{omic_projects} for the requested
 type and metric, their labels (\code{drug_project_labels},
-\code{omic_project_labels}) and \code{compatible_pairs} across all types and
-metrics. Each pair has at least three matched sample columns and lists
-tumor types with at least three matches.
+\code{omic_project_labels}), \code{compatible_pairs} for Single comparison and
+\code{event_screen_pairs} for harmonized event matching in Cross and Batch.
+Each entry includes the number of matched samples overall and per tumor
+type. Event screens need at least six matches before group splitting.
 }
 \description{
 Compatible datasets for drug-omics pair analysis

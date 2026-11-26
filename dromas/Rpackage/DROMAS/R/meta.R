@@ -397,51 +397,91 @@ dromas_meta_auc <- function(stats) {
 
 #' Pool per-dataset Cliff's delta values (continuous vs discrete)
 #'
+#' Random-effects REML pooling with Wald intervals. Each study's sampling
+#' variance is the tie-corrected null variance of its rank-sum statistic
+#' mapped to Cliff's delta,
+#' `(n1 + n2 + 1 - ties / ((n1 + n2) * (n1 + n2 - 1))) / (3 * n1 * n2)`,
+#' with `ties` the sum of `t^3 - t` over the tied groups. This is the variance
+#' the stratified rank test uses: it does not shrink as `|delta|` approaches
+#' 1, so a completely separated study keeps a finite weight instead of taking
+#' over the pool, and it stays finite at a delta of exactly +/-1. Coverage is
+#' slightly conservative for large effects, which is the safe direction.
+#' A single study keeps its Wilcoxon p-value.
+#'
 #' @param stats A data.frame with columns `study`, `effect` (Cliff's delta),
-#'   `p`, `n1` and `n2`.
-#' @return A one-row data.frame in the same shape as [dromas_meta_concon()].
+#'   `p`, `n1` and `n2`, and optionally `ties` (the sum of `t^3 - t` over the
+#'   tied groups; a missing column is read as no ties).
+#' @return A one-row data.frame with the estimate, interval, heterogeneity and
+#'   number of studies used.
 #' @export
 dromas_meta_condis <- function(stats) {
-  stats <- stats[is.finite(stats$effect) & stats$n1 >= 3 & stats$n2 >= 3,
-                 , drop = FALSE]
-  if (nrow(stats) == 0L) {
-    return(data.frame(
-      effect_size = NA_real_, p_value = NA_real_, n_datasets = 0L,
-      ci_lower = NA_real_, ci_upper = NA_real_, tau2 = NA_real_,
-      i2 = NA_real_, method = "none", direction = NA_character_
-    ))
-  }
-  if (nrow(stats) == 1L) {
-    return(data.frame(
-      effect_size = stats$effect[[1]], p_value = stats$p[[1]],
-      n_datasets = 1L, ci_lower = NA_real_, ci_upper = NA_real_,
-      tau2 = NA_real_, i2 = NA_real_, method = "single",
-      direction = if (stats$effect[[1]] < 0) "negative" else "positive",
-      stringsAsFactors = FALSE
-    ))
-  }
+  stats$feature_id <- rep("event", nrow(stats))
+  out <- .dromas_meta_condis_many(stats)
+  if (!nrow(out)) out <- .dromas_meta_auc_empty()
+  out[c("effect_size", "p_value", "n_datasets", "ci_lower", "ci_upper",
+        "tau2", "i2", "method", "direction")]
+}
 
-  se <- sqrt((1 - stats$effect^2) * (stats$n1 + stats$n2 + 1) /
-               (12 * stats$n1 * stats$n2))
-  fit <- suppressWarnings(meta::metagen(
-    TE = stats$effect, seTE = se, studlab = stats$study, sm = "CMD"
-  ))
-  effect <- fit$TE.random
-  p <- fit$pval.random
-  if (!is.finite(effect)) {
-    effect <- fit$TE.fixed
-    p <- fit$pval.fixed
-  }
-  data.frame(
-    effect_size = unname(effect),
-    p_value = unname(p),
-    n_datasets = nrow(stats),
-    ci_lower = unname(fit$lower.random),
-    ci_upper = unname(fit$upper.random),
-    tau2 = unname(fit$tau2),
-    i2 = unname(fit$I2),
-    method = "cliff_delta_random",
-    direction = if (effect < 0) "negative" else "positive",
-    stringsAsFactors = FALSE
+# Rows eligible for an event meta-analysis.
+.dromas_condis_pool_rows <- function(stats) {
+  which(is.finite(stats$effect) & abs(stats$effect) <= 1 &
+          is.finite(stats$n1) & stats$n1 >= 3L &
+          is.finite(stats$n2) & stats$n2 >= 3L)
+}
+
+# Pack the studies of every item into rows and fit REML in parallel across
+# those rows, as for the continuous screen. Delta is reported on its own scale.
+.dromas_meta_condis_many <- function(stats) {
+  stats <- stats[.dromas_condis_pool_rows(stats), , drop = FALSE]
+  features <- unique(stats$feature_id)
+  idx <- match(stats$feature_id, features)
+  k <- tabulate(idx, nbins = length(features))
+  first <- match(features, stats$feature_id)
+  missing <- rep(NA_real_, length(features))
+  out <- data.frame(
+    feature_id = features, effect_size = stats$effect[first], p_value = stats$p[first],
+    n_datasets = k, ci_lower = missing, ci_upper = missing,
+    pi_lower = missing, pi_upper = missing, tau2 = missing, i2 = missing,
+    method = rep("single", length(features)), stringsAsFactors = FALSE
   )
+
+  multi <- which(k > 1L)
+  if (length(multi)) {
+    keep <- idx %in% multi
+    fit_idx <- match(idx[keep], multi)
+    row_stats <- stats[keep, , drop = FALSE]
+    cols <- ave(seq_along(fit_idx), fit_idx, FUN = seq_along)
+    coords <- cbind(fit_idx, cols)
+    effects <- variances <- matrix(NA_real_, length(multi), max(k[multi]))
+    effects[coords] <- row_stats$effect
+    # The null variance of the rank-sum statistic, mapped to Cliff's delta.
+    # It does not depend on the observed delta, so the weights cannot reward a
+    # study for a large |delta| (the (1 - delta^2) form did: with two studies
+    # it made the pooled test reject 6-8% of true nulls at n1 = 3, n2 = 30).
+    # It is also finite at |delta| = 1, where any variance read off the
+    # observed dominance matrix is zero.
+    n_total <- as.double(row_stats$n1) + row_stats$n2
+    ties <- if (is.null(row_stats$ties)) 0 else row_stats$ties
+    variances[coords] <- (n_total + 1 - ties / (n_total * (n_total - 1))) /
+      (3 * as.double(row_stats$n1) * row_stats$n2)
+    tau2 <- .dromas_reml_tau2(effects, variances)
+    w <- 1 / (variances + tau2)
+    total <- rowSums(w, na.rm = TRUE)
+    pooled <- rowSums(w * effects, na.rm = TRUE) / total
+    se <- 1 / sqrt(total)
+    half_ci <- stats::qnorm(0.975) * se
+    w0 <- 1 / variances
+    fixed <- rowSums(w0 * effects, na.rm = TRUE) / rowSums(w0, na.rm = TRUE)
+    q <- rowSums(w0 * (effects - fixed)^2, na.rm = TRUE)
+
+    out$effect_size[multi] <- pooled
+    out$p_value[multi] <- 2 * stats::pnorm(-abs(pooled) / se)
+    out$ci_lower[multi] <- pooled - half_ci
+    out$ci_upper[multi] <- pooled + half_ci
+    out$tau2[multi] <- tau2
+    out$i2[multi] <- pmax(0, 1 - (k[multi] - 1) / q)
+    out$method[multi] <- "cliff_delta_random"
+  }
+  out$direction <- ifelse(out$effect_size < 0, "negative", "positive")
+  out[order(out$p_value, out$feature_id), , drop = FALSE]
 }
