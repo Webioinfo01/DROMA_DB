@@ -15,6 +15,8 @@
 #                package snapshot)
 #   DROMAS_CTRDB path to ctrdb.sqlite
 #   DROMAS_PORT  listen port (default 8000)
+#   DROMAS_HOST  listen address (default 0.0.0.0; a server behind a proxy
+#                sets 127.0.0.1 so nothing is reachable but the proxy)
 #   DROMAS_MATRIX_CACHE_MB  memory the API process may keep for matrices it
 #                has read (default 800; 0 turns it off). A long-lived
 #                process re-reads the same tables on every screen, and moving
@@ -583,5 +585,6 @@ if (sys.nframe() == 0L) {
   }, error = function(e) {
     message("DROMAS API: pathway inventory failed: ", conditionMessage(e))
   })
-  plumber::pr_run(pr, host = "0.0.0.0", port = port)
+  plumber::pr_run(pr, host = Sys.getenv("DROMAS_HOST", unset = "0.0.0.0"),
+                  port = port)
 }

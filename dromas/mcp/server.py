@@ -7,6 +7,8 @@ so the web page and the MCP client can never disagree.
 Environment:
     DROMAS_API_URL   base URL of the plumber service (default http://127.0.0.1:8000)
     DROMAS_MCP_PORT  listen port (default 8001)
+    DROMAS_MCP_HOST  listen address (default 0.0.0.0; a server behind a proxy
+                     sets 127.0.0.1 so nothing is reachable but the proxy)
 """
 
 from __future__ import annotations
@@ -1217,6 +1219,6 @@ if __name__ == "__main__":
     else:
         mcp.run(
             transport="http",
-            host="0.0.0.0",
+            host=os.environ.get("DROMAS_MCP_HOST", "0.0.0.0"),
             port=int(os.environ.get("DROMAS_MCP_PORT", "8001")),
         )
