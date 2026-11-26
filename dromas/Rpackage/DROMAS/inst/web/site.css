@@ -1030,8 +1030,10 @@ td.action { white-space: nowrap; text-align: right; }
 .df-plot-scroll-note { display: none; }
 .df-data { gap: 12px; padding-top: 30px; border-top: 1px solid var(--line); }
 .df-data h2 { font-size: clamp(1.35rem, 2.1vw, 1.65rem); }
-#df-data-title { scroll-margin-top: 24px; }
-#df-summary .note, #df-sample-count { font-size: 0.93rem; }
+.df-data .result-details { margin-top: 0; }
+#df-samples-title { scroll-margin-top: 24px; }
+#df-sample-count { font-size: 0.93rem; }
+#df-summary-count { font-size: 0.93rem; }
 #df-summary td { white-space: nowrap; }
 .df-sample-controls select { width: min(100%, 20rem); }
 #drugfeature-result .result-details-body { padding: 0; }

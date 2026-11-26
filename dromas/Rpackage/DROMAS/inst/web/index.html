@@ -214,13 +214,9 @@
             <p class="status" id="df-plot-status" role="status"></p>
             <div id="df-plot"></div>
           </section>
-          <section class="df-data" aria-labelledby="df-data-title">
-            <h2 id="df-data-title" tabindex="-1">Dataset summary</h2>
-            <div id="df-summary"></div>
-          </section>
           <section class="df-data" id="df-details" aria-labelledby="df-samples-title">
             <header class="df-result-head">
-              <h2 id="df-samples-title">Sample response values</h2>
+              <h2 id="df-samples-title" tabindex="-1">Sample response values</h2>
               <button class="text-button" id="df-open-pair" type="button">Open in Pair analysis <span aria-hidden="true">&rarr;</span></button>
             </header>
             <div class="df-sample-controls">
@@ -229,6 +225,12 @@
               <p class="note" id="df-sample-count"></p>
             </div>
             <div id="drugfeature-result"></div>
+          </section>
+          <section class="df-data" aria-label="Dataset summary">
+            <details class="disclosure result-details" id="df-summary-details">
+              <summary><span>Dataset summary</span><span class="disclosure-count" id="df-summary-count"></span></summary>
+              <div class="result-details-body" id="df-summary"></div>
+            </details>
           </section>
         </div>
       </section>

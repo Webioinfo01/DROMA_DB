@@ -4556,6 +4556,7 @@ function resetDrugFeature() {
 function clearDrugFeature() {
   el("df-results").hidden = true;
   el("df-summary").replaceChildren();
+  el("df-summary-count").textContent = "";
   el("drugfeature-result").replaceChildren();
   dfSampleProject.replaceChildren();
   dfResult = null;
@@ -4605,8 +4606,9 @@ function renderDrugFeature(data, query) {
     { key: "dataset_type", label: "Model type" },
     { key: "metric", label: "Metric", digits: 0 }
   ], "Response by dataset", "No datasets measured this drug.",
-  `DROMAS_${dfFilenamePart(drug)}_response_summary`) +
-    `<p class="note">${fmt(summary.length)} ${summary.length === 1 ? "dataset" : "datasets"}</p>`;
+  `DROMAS_${dfFilenamePart(drug)}_response_summary`);
+  el("df-summary-count").textContent =
+    `${fmt(summary.length)} ${summary.length === 1 ? "dataset" : "datasets"}`;
 
   dfResult = {
     query: { ...query, drug },
@@ -4672,7 +4674,7 @@ async function openDfPair() {
 dfSampleProject.addEventListener("change", renderDfSamples);
 el("df-open-pair").addEventListener("click", openDfPair);
 el("df-view-data").addEventListener("click", () => {
-  const heading = el("df-data-title");
+  const heading = el("df-samples-title");
   heading.focus({ preventScroll: true });
   heading.scrollIntoView({ block: "start" });
 });
