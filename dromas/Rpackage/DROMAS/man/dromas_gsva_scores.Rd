@@ -12,7 +12,8 @@ dromas_gsva_scores(
   min_size = 5L,
   max_size = 500L,
   use_cache = TRUE,
-  source = c("auto", "precomputed", "compute")
+  source = c("auto", "precomputed", "compute"),
+  rows = NULL
 )
 }
 \arguments{
@@ -33,6 +34,12 @@ dromas_gsva_scores(
 \code{\link[=dromas_pathway_db]{dromas_pathway_db()}} when one exists and computes otherwise;
 \code{"precomputed"} requires the table; \code{"compute"} always computes and
 neither reads nor fills the cache.}
+
+\item{rows}{Gene sets to read from a precomputed table. \code{NULL} reads the
+whole table. A request for a few sets does not move the whole matrix
+into R: the largest table (CCLE x GO BP, 7,196 x 1,406) takes about 5 s
+to read whole and 4 ms per row through its index. It only applies to
+a precomputed table; a score that has to be computed is computed whole.}
 }
 \value{
 list with \code{scores} (sets x samples matrix) and \code{meta}.

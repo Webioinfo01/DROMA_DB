@@ -15,10 +15,12 @@ dromas_api_cross(con, params)
 \code{censor_filter}, \code{tumor_type}, \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}).}
 }
 \value{
-A list with \code{data} (one row per combination), \code{meta}, \code{skipped},
-\code{pairs} (per-combination scatter points), \code{plots} (base64 images) and
-\code{plot_data} (the table behind the forest figure; the grid's CSV is
-rebuilt from \code{pairs}).
+A list with \code{data} (one row per pooled combination), \code{meta},
+\code{skipped}, \code{overlap} (pairs of combinations that shared response
+samples; only independent studies enter \code{data} and \code{meta}), \code{pairs}
+(per-combination scatter points, including the overlapping ones),
+\code{plots} (base64 images) and \code{plot_data} (the table behind the forest
+figure; the grid's CSV is rebuilt from \code{pairs}).
 }
 \description{
 Every drug-dataset x omic-dataset combination for one drug and one feature.

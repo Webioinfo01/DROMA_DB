@@ -19,7 +19,8 @@ row has no omics, because its tables live in the other database.}
 }
 \value{
 A list with \code{projects}, each carrying its available metrics, its
-omics feature types and the scale each is stored on.
+omics feature types and the scale each is stored on, and the dataset
+label to show a reader (\code{project_label}).
 }
 \description{
 Project, metric and feature-type inventory for the web UI

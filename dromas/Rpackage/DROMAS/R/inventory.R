@@ -176,6 +176,11 @@ plotInventoryMatrix <- function(con) {
 
   labels <- .dromas_feature_type_labels()
   cells$label <- factor(cells$label, levels = row_order)
+  # The axis carries the display label (CMP (Broad)); the table underneath
+  # keeps the dataset id, which is what a caller sends back.
+  cells$project_label <- dromas_project_label(as.character(cells$project))
+  cells$project_label <- factor(cells$project_label,
+                                 levels = dromas_project_label(col_order))
   cells$project <- factor(cells$project, levels = col_order)
 
   type_colors <- .dromas_dataset_type_colors()
@@ -187,14 +192,14 @@ plotInventoryMatrix <- function(con) {
 
   # The figure draws every cell (filled and faint); the CSV is that same
   # table, so a reader can filter "collected" without retyping the matrix.
-  plot <- ggplot2::ggplot(cells, ggplot2::aes(.data$project, .data$label)) +
+  plot <- ggplot2::ggplot(cells, ggplot2::aes(.data$project_label, .data$label)) +
     ggplot2::geom_point(data = cells[cells$state == "none", , drop = FALSE],
                         colour = "#dde7e0", size = 2.0) +
     ggplot2::geom_point(data = cells[cells$state != "none", , drop = FALSE],
                         ggplot2::aes(colour = .data$dataset_type),
                         size = 3.4) +
     ggplot2::scale_colour_manual(values = type_colors, name = "Dataset type") +
-    ggplot2::scale_x_discrete(limits = col_order,
+    ggplot2::scale_x_discrete(limits = dromas_project_label(col_order),
                               expand = ggplot2::expansion(mult = c(0.02, 0.02))) +
     ggplot2::scale_y_discrete(limits = row_order) +
     ggplot2::labs(x = NULL, y = NULL, caption = paste0(
@@ -216,6 +221,7 @@ plotInventoryMatrix <- function(con) {
     )
   .dromas_with_data(plot, data.frame(
     project = as.character(cells$project),
+    project_label = as.character(cells$project_label),
     dataset_type = cells$dataset_type,
     feature_type = cells$feature_type,
     label = as.character(cells$label),
@@ -263,8 +269,11 @@ plotInventoryCounts <- function(con) {
   totals <- tapply(df$count, df$project, sum)
   df$project <- factor(df$project,
                        levels = names(sort(totals, decreasing = TRUE)))
+  # The axis shows the dataset label (CMP (Broad)); the data keeps the id.
+  df$project_label <- factor(dromas_project_label(as.character(df$project)),
+                              levels = dromas_project_label(levels(df$project)))
 
-  ggplot2::ggplot(df, ggplot2::aes(.data$count, .data$project,
+  ggplot2::ggplot(df, ggplot2::aes(.data$count, .data$project_label,
                                    fill = .data$what)) +
     ggplot2::geom_col(position = ggplot2::position_dodge2(reverse = TRUE),
                       width = 0.72, colour = "white", linewidth = 0.3) +
@@ -569,7 +578,10 @@ plotInventoryTumorTypes <- function(con) {
                present = set_order %in% members,
                stringsAsFactors = FALSE)
   }))
-  dots$set <- factor(dots$set, levels = rev(set_order))
+  # The set axis shows the dataset label (CMP (Broad)); the table underneath
+  # keeps the dataset ids.
+  dots$set <- factor(dromas_project_label(as.character(dots$set)),
+                     levels = rev(dromas_project_label(set_order)))
   dots$combo <- factor(dots$combo, levels = seq_along(combos))
 
   n_shared <- length(membership)

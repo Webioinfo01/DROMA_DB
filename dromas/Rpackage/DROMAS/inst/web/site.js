@@ -26,15 +26,18 @@ const datasetLabels = {
 
 // The three CMP projects share one merged RNA-seq release; the suffix is the
 // sequencing centre (Broad = DepMap batch, Sanger = in-house RSEM batch, PDO =
-// HCMI organoids), not a CCLE/GDSC alias. Shown as labels; project ids stay
-// the raw names everywhere else.
-const projectLabels = {
-  cmp_broad: "CMP (Broad)",
-  cmp_sanger: "CMP (Sanger)",
-  cmp_pdo: "CMP (PDO)"
-};
+// HCMI organoids), not a CCLE/GDSC alias. The label comes from the API, which
+// is the one place it is written down (the DROMAS R package); project ids stay
+// the raw names everywhere else. Filled in by loadProjects().
+let projectLabels = {};
 
 function projectLabel(value) { return projectLabels[value] ?? value; }
+
+// A dataset cell: the table shows the label, the id is what a request
+// carries.
+function projectCell(value) {
+  return value == null || value === "" ? "–" : projectLabel(value);
+}
 
 const modelLabels = {
   CellLine: "Cell line",
@@ -1367,6 +1370,10 @@ async function loadProjects() {
   // tables live in ctrdb.sqlite -- which `analyzable: false` encodes, and
   // every analysis picker filters on.
   projects = data.projects || [];
+  // The dataset label is the API's word for it: the ids are what a request
+  // carries, the labels are what a reader reads.
+  projectLabels = Object.fromEntries(projects.map(p =>
+    [p.project_name, p.project_label ?? p.project_name]));
   renderDatasets();
   syncModelOptions();
   syncDrugFeatureOptions();
@@ -2168,15 +2175,15 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
         }
       });
       if (rows.length) result.append(pagedDetails(rows, [
-        { key: "study", label: "Drug × omics" },
+        { key: "study", label: "Drug × omics", format: projectCell },
         { key: "dataset_type", label: "Model type" },
         { key: "effect", label: "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
         { key: "n", label: "Samples" }
       ], "Pooled studies", 10, "DROMAS_cross_results"));
       if (skipped.length) result.append(pagedDetails(skipped, [
-        { key: "drug_project", label: "Drug dataset" },
-        { key: "omic_project", label: "Omics dataset" },
+        { key: "drug_project", label: "Drug dataset", format: projectCell },
+        { key: "omic_project", label: "Omics dataset", format: projectCell },
         { key: "n_matched", label: "Matched samples" },
         { key: "reason", label: "Reason" }
       ], "Skipped combinations", 10, "DROMAS_cross_skipped"));
@@ -2424,8 +2431,8 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
     : { scatter: "Feature values and drug response", forest: "Dataset effects and pooled estimate" };
   const columns = eventResult
     ? [
-        { key: "study", label: "Drug dataset" },
-        { key: "event_project", label: "Omics dataset" },
+        { key: "study", label: "Drug dataset", format: projectCell },
+        { key: "event_project", label: "Omics dataset", format: projectCell },
         { key: "dataset_type", label: "Model type" },
         { key: "effect", label: "Cliff's delta", digits: 4 },
         { key: "p", label: "p-value" },
@@ -2434,8 +2441,8 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
         { key: "n_excluded", label: "Not profiled" }
       ]
     : [
-        { key: "study", label: "Drug dataset" },
-        { key: "omics_project", label: "Omics dataset" },
+        { key: "study", label: "Drug dataset", format: projectCell },
+        { key: "omics_project", label: "Omics dataset", format: projectCell },
         { key: "dataset_type", label: "Model type" },
         { key: "effect", label: "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
@@ -3524,14 +3531,14 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
           }));
         }
         if (state.summary?.length) body.append(pagedDetails(state.summary, [
-          { key: "drug_project", label: "Drug dataset" },
-          { key: "omics_project", label: "Omics dataset" },
+          { key: "drug_project", label: "Drug dataset", format: projectCell },
+          { key: "omics_project", label: "Omics dataset", format: projectCell },
           { key: "n_features", label: `Screened ${unit}` },
           { key: "n_significant", label: "Significant" }
         ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets"));
         if (state.skipped?.length) body.append(pagedDetails(state.skipped, [
-          { key: "drug_project", label: "Drug dataset" },
-          { key: "omics_project", label: "Omics dataset" },
+          { key: "drug_project", label: "Drug dataset", format: projectCell },
+          { key: "omics_project", label: "Omics dataset", format: projectCell },
           { key: "reason", label: "Reason" }
         ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped"));
         const enrich = enrichBlock(current(), state);
@@ -4929,7 +4936,10 @@ const browseForm = {
     columns: [
       { key: "SampleID", label: "Sample ID" },
       { key: "HarmonizedIdentifier", label: "Cellosaurus ID" },
-      { key: "ProjectID", label: "Dataset" },
+      // The table shows the dataset label; the CSV below keeps the id, which
+      // is what the annotation table stores and what a join uses.
+      { key: "ProjectID", label: "Dataset",
+        format: value => value == null || value === "" ? "–" : projectLabel(value) },
       { key: "TumorType", label: "Tumor type" },
       { key: "MolecularSubtype", label: "Subtype" },
       { key: "DataType", label: "Model type" },
@@ -4973,7 +4983,8 @@ const browseForm = {
     summaryLabel: "Drug annotations",
     columns: [
       { key: "DrugName", label: "Drug" },
-      { key: "ProjectID", label: "Dataset" },
+      { key: "ProjectID", label: "Dataset",
+        format: value => value == null || value === "" ? "–" : projectLabel(value) },
       { key: "MOA", label: "Mechanism" },
       { key: "Targets", label: "Targets" },
       { key: "Clinical Phase", label: "Clinical phase" },

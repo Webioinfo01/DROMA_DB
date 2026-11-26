@@ -73,6 +73,14 @@ async def main() -> None:
         assert {"cmp_broad", "cmp_sanger", "cmp_pdo"} <= names
         cmp_row = next(p for p in projects["projects"] if p["project"] == "cmp_sanger")
         assert not cmp_row["analyzable"]
+        # the label a reader knows the dataset by; the id is what a call takes
+        assert cmp_row["label"] == "CMP (Sanger)"
+        broad = next(p for p in projects["projects"] if p["project"] == "cmp_broad")
+        assert broad["label"] == "CMP (Broad)"
+        pdo = next(p for p in projects["projects"] if p["project"] == "cmp_pdo")
+        assert pdo["label"] == "CMP (PDO)"
+        ccle_row = next(p for p in projects["projects"] if p["project"] == "CCLE")
+        assert ccle_row["label"] == "CCLE"
         # the stored scale of each omics, so an AI client can tell a z-score
         # table (LICOB) from a log2(TPM+1) one before pooling anything
         licob = next(p for p in projects["projects"] if p["project"] == "LICOB")
@@ -104,6 +112,13 @@ async def main() -> None:
             {"project": "cmp_sanger", "query": "TP53", "limit": 5},
         ))
         assert cmp_features["table"] == "cmp_sanger_mRNA"
+
+        # the label the listing shows works as input too
+        cmp_labelled = _json_block(await client.call_tool(
+            "list_features",
+            {"project": "CMP (Sanger)", "query": "TP53", "limit": 5},
+        ))
+        assert cmp_labelled["table"] == "cmp_sanger_mRNA"
 
         catalog = _json_block(await client.call_tool(
             "drug_catalog", {"query": "paclitaxel", "limit": 5},

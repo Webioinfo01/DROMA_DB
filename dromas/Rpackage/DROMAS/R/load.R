@@ -60,6 +60,7 @@
 #' @keywords internal
 #' @noRd
 .dromas_feature_type_tables <- function(con, project, feature_type) {
+  project <- .dromas_project_id(project)
   tables <- .dromas_table_names(con)
   hits <- c(paste0(project, "_", feature_type),
             paste0(project, "_", feature_type, "_zscore"))
@@ -75,6 +76,7 @@
 #' @keywords internal
 #' @noRd
 .dromas_available_feature_types <- function(con, project) {
+  project <- .dromas_project_id(project)
   types <- c("mRNA", "cnv", "meth", "proteinrppa", "proteinms",
              "mutation_gene", "mutation_site", "fusion")
   tables <- .dromas_table_names(con)
@@ -193,6 +195,7 @@ dromas_cmp_subsets <- function(con) {
 #' @export
 dromas_matrix_table <- function(con, project, feature_type, metric = "auc",
                                 geneset_collection = NULL) {
+  project <- .dromas_project_id(project)
   if (.dromas_is_pathway_type(feature_type)) {
     parsed <- .dromas_pathway_params(feature_type, geneset_collection)
     .dromas_geneset_resolve(parsed$collection)

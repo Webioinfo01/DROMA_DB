@@ -17,8 +17,10 @@ mutually exclusive with \code{max_features}) or \code{max_features}.}
 \value{
 A list with one row per screened feature in \code{data} (pooled
 \code{effect_size}, \code{p_value}, \code{q_value}, \code{n_datasets}, \code{i2}, ...),
-per-combination statistics in \code{studies}, one row per analysed dataset
-pair in \code{summary}, and \code{skipped}.
+per-combination statistics in \code{studies} (with \code{used} marking the rows
+that entered the pool), one row per analysed dataset pair in \code{summary},
+\code{skipped}, and \code{overlap} (pairs of combinations that shared response
+samples and were therefore not pooled as independent studies).
 }
 \description{
 The combinations are analysed together with the engine behind

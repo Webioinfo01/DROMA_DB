@@ -11,9 +11,28 @@
 `%||%` <- function(x, y) if (is.null(x)) y else x
 
 #' Convert a data.frame into a list of row lists for JSON output
+#'
+#' The columns are turned into lists once and the rows are assembled from
+#' them. Subsetting the data.frame once per row (`as.list(df[i, ])`) does
+#' the same work 20 times over: 983 rows take 0.9 ms here against 20 ms,
+#' and every table endpoint goes through this. The result is the same list,
+#' element for element, including the names; the row names are not kept,
+#' as before. A list column is the one difference, and none of the callers
+#' passes one: its cells are given as they are, where the row subset
+#' wrapped every cell in a list of one (a cell `c(1, 2)` came out as
+#' `list(list(c(1, 2)))`, a missing one as `list(NULL)`).
 #' @noRd
 .dromas_rows <- function(df) {
-  lapply(seq_len(nrow(df)), function(i) as.list(df[i, , drop = FALSE]))
+  n <- nrow(df)
+  names_ <- names(df)
+  cols <- lapply(unclass(df), as.list)
+  out <- vector("list", n)
+  for (i in seq_len(n)) {
+    row <- vector("list", length(cols))
+    for (j in seq_along(cols)) row[[j]] <- cols[[j]][[i]]
+    out[[i]] <- stats::setNames(row, names_)
+  }
+  out
 }
 
 #' Case-insensitive substring filter returning a logical mask
@@ -74,6 +93,7 @@ dromas_api_drug_catalog <- function(con, project = NULL, projects = NULL,
   sort <- match.arg(sort)
   limit <- max(1L, min(500L, as.integer(limit)))
   offset <- max(0L, as.integer(offset))
+  if (!is.null(project)) project <- .dromas_project_id(project)
   if (!is.null(projects)) projects <- unique(as.character(projects))
   if (length(projects) == 0L) projects <- NULL
   if (length(projects) == 1L) {
@@ -217,6 +237,7 @@ dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
                                     tumor_type = "all", data_type = "all",
                                     censor_filter = "all") {
   drug <- as.character(drug)[[1]]
+  if (!is.null(projects)) projects <- .dromas_project_id(as.character(projects))
   metrics <- if (is.null(metric)) c("auc", "log10_ic50") else {
     if (!metric %in% c("auc", "log10_ic50")) {
       stop("Unsupported metric: ", metric, " (expected 'auc' or 'log10_ic50')",
@@ -347,8 +368,9 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
   clauses <- character(0)
   params <- list()
   if (!is.null(project) && nzchar(project)) {
+    project <- .dromas_project_id(as.character(project)[[1]])
     clauses <- c(clauses, "ProjectID = ?")
-    params <- c(params, list(as.character(project)[[1]]))
+    params <- c(params, list(project))
   }
   if (identical(kind, "samples") && !is.null(tumor_type) &&
       nzchar(tumor_type) && !identical(tumor_type, "all")) {
@@ -397,8 +419,14 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
       params = list(limit, offset)
     )
   }
+  # The row names its dataset; the label says which one it is. A caller that
+  # only knows the library can tell "cmp_broad" from "cmp_sanger".
+  if ("ProjectID" %in% names(page)) {
+    page$ProjectLabel <- dromas_project_label(page$ProjectID)
+  }
+  rows <- .dromas_rows(page)
   list(status = "ok", kind = kind, table = table, total = as.integer(total),
-       rows = .dromas_rows(page), has_more = (offset + limit) < total)
+       rows = rows, has_more = (offset + limit) < total)
 }
 
 #' Feature catalog for the Browse all features picker

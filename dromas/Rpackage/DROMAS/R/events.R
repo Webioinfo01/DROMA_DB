@@ -70,6 +70,7 @@ dromas_event_feature_samples <- function(con, table, feature) {
 #' @return The table name; errors for wide or missing types.
 #' @export
 dromas_event_table <- function(con, project, feature_type, samples = NULL) {
+  project <- .dromas_project_id(project)
   types <- c("mutation_gene", "mutation_site", "fusion")
   if (!feature_type %in% types) {
     stop("dromas_event_table() handles event types (",

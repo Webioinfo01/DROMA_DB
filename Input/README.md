@@ -96,6 +96,11 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
   `cmp_mrna_sanger_pdo` → **`cmp_pdo`**（PDO，255）；表名相应改为
   `cmp_broad_mRNA` / `cmp_sanger_mRNA` / `cmp_pdo_mRNA`，`projects` 的 CMP 行
   删除，`sample_anno` 的 ProjectID 逐模型改派。旧名 `CMP` 不再存在。
+- **项目 id 不变、显示名另写**（2026-11-26）：三个项目对外显示为
+  **CMP (Broad) / CMP (Sanger) / CMP (PDO)**，库内 id 仍是
+  `cmp_broad` / `cmp_sanger` / `cmp_pdo`（id 同时是表名前缀，不能改）。
+  显示名只写在 DROMAS R 包一处（`R/labels.R` 的 `dromas_project_label()`），
+  web / API / MCP / 论文图都从那里取；API 两种写法都能收。
 - **`cmp_pdo` 附带已发表药敏**：Herranz-Ors et al. 2026（Nature，类器官生物库）
   补充表 9——21 个结直肠类器官 × 8 个单药 IC50（µM，log10 入库），存为
   `cmp_pdo_drug_ic50_log10`；策展表 `others/CMP_PDO_panel/cmp_pdo_ic50_um.csv`。

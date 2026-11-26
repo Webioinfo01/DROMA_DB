@@ -317,11 +317,17 @@ def list_projects() -> list[TextContent]:
     not used; `cohorts` lists each cohort with its tumor type, treatment,
     sample and response counts and scale ('log2(count+1)' and friends are
     the CTRDB counterparts of 'log2(TPM+1)').
+
+    `project` is the id every other tool takes; `label` is the name to show
+    a reader. The three CMP datasets are one merged Cell Model Passports
+    RNA-seq release split by sequencing centre, so they read 'CMP (Broad)',
+    'CMP (Sanger)' and 'CMP (PDO)'. Either spelling is accepted as input.
     """
     data = _get("/api/projects")
     compact = [
         {
             "project": item["project_name"],
+            "label": item.get("project_label", item["project_name"]),
             "dataset_type": item["dataset_type"],
             "samples": item["sample_count"],
             "drugs": item["drug_count"],
@@ -363,7 +369,8 @@ def list_metrics(project: str) -> list[TextContent]:
     read from. Both metrics are lower = more sensitive.
 
     Args:
-        project: project name, e.g. "CCLE" (see list_projects).
+        project: project name, e.g. "CCLE" (see list_projects). The display
+            label works too, e.g. "CMP (Broad)".
     """
     data = _get("/api/metrics", {"project": project})
     return [_text(data)]
@@ -374,7 +381,8 @@ def list_tumor_types(project: str) -> list[TextContent]:
     """List tumor types annotated in one project (for the tumor_type filter).
 
     Args:
-        project: project name, e.g. "CCLE" (see list_projects).
+        project: project name, e.g. "CCLE" (see list_projects). The display
+            label works too, e.g. "CMP (Broad)".
     """
     data = _get("/api/tumor_types", {"project": project})
     return [_text(data)]
@@ -402,7 +410,8 @@ def list_features(
     """Search feature ids (genes, proteins, events, gene sets) of one project.
 
     Args:
-        project: project name, e.g. "CCLE" (see list_projects).
+        project: project name, e.g. "CCLE" (see list_projects). The display
+            label works too, e.g. "CMP (Broad)".
         feature_type: "mRNA", "cnv", "meth", "proteinms", "proteinrppa",
             "mutation_gene", "mutation_site", "fusion", or "pathway" for GSVA
             gene-set scores (see list_gene_sets). Pathway scores need mRNA on
@@ -752,6 +761,7 @@ def drug_omic_pair(
 
     Args:
         project: one project name or a list of projects (e.g. ["CCLE","GDSC2"]).
+            The display label works too, e.g. "CMP (PDO)".
         drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
         feature: feature id, e.g. "CACNA1H", "BRAF" or "BCR--ABL1".
         metric: "auc" (default) or "log10_ic50"; both are lower = more sensitive.

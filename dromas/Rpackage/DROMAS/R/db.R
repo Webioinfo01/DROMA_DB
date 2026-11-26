@@ -157,6 +157,7 @@ dromas_table_project <- function(con, table) {
 #'   project has no drug sensitivity tables.
 #' @export
 dromas_available_metrics <- function(con, project) {
+  project <- .dromas_project_id(project)
   known <- DBI::dbGetQuery(
     con,
     "SELECT project_name FROM projects WHERE project_name = ?",
@@ -191,6 +192,7 @@ dromas_available_metrics <- function(con, project) {
 #' }
 #' @export
 dromas_resolve_table <- function(con, group, type = "drug", metric = "auc") {
+  group <- .dromas_project_id(group)
   if (!identical(type, "drug")) {
     stop("Unsupported type: ", type, " (only 'drug' is supported)", call. = FALSE)
   }
@@ -380,6 +382,9 @@ dromas_feature_scale <- function(table) {
 #'   `data_types`, `sample_count`, `drug_count`.
 #' @export
 dromas_project_info <- function(con, project = NULL) {
+  if (!is.null(project)) {
+    project <- .dromas_project_id(project)
+  }
   info <- DBI::dbGetQuery(
     con,
     paste0(

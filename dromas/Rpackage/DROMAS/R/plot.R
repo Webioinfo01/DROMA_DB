@@ -499,6 +499,12 @@ createForestPlot <- function(x, meta = NULL,
   df$weight <- 100 * w / sum(w)
   df$size <- 1.6 + 2.6 * df$weight / max(df$weight)
   df$study <- factor(df$study, levels = rev(df$study))
+  # The axis shows the display label (CMP (PDO)); the table underneath keeps
+  # the study id.
+  df$study_label <- factor(
+    dromas_project_label(as.character(df$study)),
+    levels = rev(dromas_project_label(levels(df$study)))
+  )
 
   # prediction interval: open diamonds + pale band at the pooled row. These
   # annotate() layers must come AFTER the discrete study layers: in ggplot2 4
@@ -506,7 +512,7 @@ createForestPlot <- function(x, meta = NULL,
   pi_lower <- if (!is.null(meta)) meta$pi_lower else NULL
   has_pi <- !is.null(pi_lower) && is.finite(pi_lower)
 
-  p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
+  p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study_label)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
                         colour = pal$muted) +
     ggplot2::geom_errorbar(
@@ -520,6 +526,7 @@ createForestPlot <- function(x, meta = NULL,
   if (!is.null(meta) && is.finite(meta$effect_size)) {
     pooled <- data.frame(
       study = "Pooled",
+      study_label = "Pooled",
       effect = meta$effect_size,
       ci_lower = meta$ci_lower,
       ci_upper = meta$ci_upper,
@@ -1055,7 +1062,8 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
   pal <- .dromas_surface(surface)
   parts <- lapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
-    sub <- sprintf("%s\nCliff's delta = %.3f, p = %.3g, n = %d+%d", nm,
+    sub <- sprintf("%s\nCliff's delta = %.3f, p = %.3g, n = %d+%d",
+                   dromas_project_label(nm),
                    p$effect, if (is.finite(p$p_value)) p$p_value else NA,
                    p$n_event, p$n_no_event)
     df <- data.frame(
@@ -1111,8 +1119,9 @@ plotMultipleCorrelations <- function(pairs, x_label = "Expression",
   # per-panel subtitle: rho / p / n when the pair carries a test result
   subtitles <- vapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
-    if (is.null(p$effect) || !is.finite(p$effect)) return(nm)
-    sprintf("%s\nrho = %.3f, p = %.3g, n = %d", nm,
+    label <- dromas_project_label(nm)
+    if (is.null(p$effect) || !is.finite(p$effect)) return(label)
+    sprintf("%s\nrho = %.3f, p = %.3g, n = %d", label,
             p$effect, if (is.finite(p$p_value)) p$p_value else NA,
             p$n_samples)
   }, character(1))

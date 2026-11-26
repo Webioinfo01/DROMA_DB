@@ -47,10 +47,12 @@ done through \code{sample_anno}.}
 }
 \value{
 A list with \code{feature}, \code{drug}, \code{feature_type}, \code{metric},
-\code{n_combinations}, \code{data} (one row per analysed combination),
-\code{meta} (pooled effect across combinations), \code{skipped} (combinations with
-too few matched samples and the reason) and \code{plots} (filled by the API
-layer).
+\code{n_combinations} (every analysed combination), \code{data} (one row per study
+that entered the pooled estimate), \code{meta} (pooled effect across those
+studies), \code{overlap} (pairs of combinations that shared response samples
+and were therefore not pooled twice), \code{skipped} (combinations with too
+few matched samples and the reason) and \code{plots} (filled by the API
+layer). \code{pairs} still carries every combination for the scatter grid.
 }
 \description{
 Analyse every drug-dataset x omic-dataset combination

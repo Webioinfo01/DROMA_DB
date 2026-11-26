@@ -64,19 +64,6 @@
   isTRUE(as.logical(value)[[1]])
 }
 
-#' Project, metric and feature-type inventory for the web UI
-#'
-#' @param con A read-only DROMAS connection.
-#' @param ctrdb Optional read-only connection to `ctrdb.sqlite`. When given,
-#'   the CTRDB row carries `feature_scales` (one entry, the scale every usable
-#'   cohort is stored on), `ctrdb_scales`, a tally of the cohorts by the
-#'   scale they came from (the unusable ones by name), and `cohorts`, one
-#'   entry per cohort with its tumor type, treatment, sample and response
-#'   counts and scale (see [dromas_ctrdb_cohort_info()]). Without it the CTRDB
-#'   row has no omics, because its tables live in the other database.
-#' @return A list with `projects`, each carrying its available metrics, its
-#'   omics feature types and the scale each is stored on.
-#' @export
 # ---- catalogue cache ---------------------------------------------------------
 #
 # The inventory endpoints answer the same thing for every caller as long as
@@ -176,6 +163,20 @@
 # table, the pair inventory and the coverage counts. It depends only on the
 # database, so it is built once per database file.
 
+#' Project, metric and feature-type inventory for the web UI
+#'
+#' @param con A read-only DROMAS connection.
+#' @param ctrdb Optional read-only connection to `ctrdb.sqlite`. When given,
+#'   the CTRDB row carries `feature_scales` (one entry, the scale every usable
+#'   cohort is stored on), `ctrdb_scales`, a tally of the cohorts by the
+#'   scale they came from (the unusable ones by name), and `cohorts`, one
+#'   entry per cohort with its tumor type, treatment, sample and response
+#'   counts and scale (see [dromas_ctrdb_cohort_info()]). Without it the CTRDB
+#'   row has no omics, because its tables live in the other database.
+#' @return A list with `projects`, each carrying its available metrics, its
+#'   omics feature types and the scale each is stored on, and the dataset
+#'   label to show a reader (`project_label`).
+#' @export
 dromas_api_projects <- function(con, ctrdb = NULL) {
   ctrdb_key <- if (is.null(ctrdb)) "" else paste0("+", .dromas_connection_key(ctrdb))
   cached <- .dromas_catalogue_take(con, paste0("projects", ctrdb_key))
@@ -233,6 +234,9 @@ dromas_api_projects <- function(con, ctrdb = NULL) {
     })
     list(
       project_name = p,
+      # The name to show a reader. The id stays the wire format; the shell
+      # renders the label and sends the id back.
+      project_label = dromas_project_label(p),
       dataset_type = projects$dataset_type[[i]],
       data_types = projects$data_types[[i]],
       sample_count = projects$sample_count[[i]],
@@ -389,6 +393,7 @@ dromas_api_coverage <- function(con) {
 #'   direction, description and table name).
 #' @export
 dromas_api_metrics <- function(con, project) {
+  project <- .dromas_project_id(project)
   available <- dromas_available_metrics(con, project)
   metrics <- lapply(available, function(metric) {
     info <- dromas_metric_info(metric)
@@ -491,6 +496,7 @@ dromas_api_features <- function(con, project, type = "mRNA",
                                 sort = c("name", "prevalence"),
                                 geneset_collection = NULL) {
   sort <- match.arg(sort)
+  project <- .dromas_project_id(project)
   if (identical(type, "pathway")) {
     # Refuse a dataset whose mRNA is z-scored: listing sets would promise a
     # pathway feature the loader refuses to score.
@@ -569,6 +575,7 @@ dromas_api_features <- function(con, project, type = "mRNA",
 #'   `match`, `matched` and `n_datasets`) and `datasets` (per-project counts).
 #' @export
 dromas_api_feature_match <- function(con, params) {
+  params <- .dromas_resolve_project_params(params)
   names_ <- .dromas_param_chr_vec(params, "names")
   if (is.null(names_)) {
     stop("'names' must contain at least one feature name", call. = FALSE)
@@ -578,6 +585,7 @@ dromas_api_feature_match <- function(con, params) {
   if (is.null(projects)) {
     stop("'projects' must contain at least one dataset", call. = FALSE)
   }
+  projects <- .dromas_project_id(projects)
   feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
   metric <- .dromas_param_chr(params, "metric", "auc")
   geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
@@ -685,9 +693,10 @@ dromas_api_feature_match <- function(con, params) {
 #' @param con A read-only DROMAS connection.
 #' @param feature_type,metric Omics type and drug metric for the two project lists.
 #' @return A list with `drug_projects` and `omic_projects` for the requested
-#'   type and metric, and `compatible_pairs` across all types and metrics. Each
-#'   pair has at least three matched sample columns and lists tumor types with
-#'   at least three matches.
+#'   type and metric, their labels (`drug_project_labels`,
+#'   `omic_project_labels`) and `compatible_pairs` across all types and
+#'   metrics. Each pair has at least three matched sample columns and lists
+#'   tumor types with at least three matches.
 #' @export
 dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   dromas_metric_info(metric)
@@ -698,6 +707,10 @@ dromas_api_pair_sides <- function(con, feature_type = "mRNA", metric = "auc") {
   list(status = "ok",
        drug_projects = as.list(unique(vapply(selected, `[[`, "", "drug_project"))),
        omic_projects = as.list(unique(vapply(selected, `[[`, "", "omic_project"))),
+       drug_project_labels = as.list(dromas_project_label(
+         unique(vapply(selected, `[[`, "", "drug_project")))),
+       omic_project_labels = as.list(dromas_project_label(
+         unique(vapply(selected, `[[`, "", "omic_project")))),
        compatible_pairs = pairs)
 }
 
@@ -891,6 +904,8 @@ dromas_api_pair_selection <- function(con, project, omic_project,
                                       drug = NULL, feature = NULL,
                                       tumor_type = "all",
                                       geneset_collection = NULL) {
+  project <- .dromas_project_id(project)
+  omic_project <- .dromas_project_id(omic_project)
   drug_table <- dromas_resolve_table(con, project, metric = metric)
   if (identical(feature_type, "pathway")) {
     # Validate the set name against the registry and estimate the matched
@@ -997,7 +1012,7 @@ dromas_api_pair_selection <- function(con, project, omic_project,
 #'   `tumor_type` and `n` (annotated samples), sorted by decreasing `n`.
 #' @export
 dromas_api_tumor_types <- function(con, project) {
-  project <- as.character(project)[[1]]
+  project <- .dromas_project_id(as.character(project)[[1]])
   known <- DBI::dbGetQuery(con, "SELECT project_name FROM projects")$project_name
   if (!project %in% known) {
     stop("Unknown project: ", project, call. = FALSE)
@@ -1080,6 +1095,7 @@ dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
 #'   the requested format) and `plot_data` (the table behind each figure).
 #' @export
 dromas_api_pair <- function(con, params) {
+  params <- .dromas_resolve_project_params(params)
   project <- .dromas_param(params, "project")
   drug <- .dromas_param_chr(params, "drug")
   feature <- .dromas_param_chr(params, "feature")
@@ -1282,6 +1298,7 @@ dromas_api_pair <- function(con, params) {
 #'   figure; the grid's CSV is rebuilt from `pairs`).
 #' @export
 dromas_api_cross <- function(con, params) {
+  params <- .dromas_resolve_project_params(params)
   drug <- .dromas_param_chr(params, "drug")
   feature <- .dromas_param_chr(params, "feature")
   if (is.null(drug) || is.null(feature)) {
@@ -1414,6 +1431,9 @@ dromas_api_cross <- function(con, params) {
 #'   (volcano image) and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch <- function(con, params) {
+  # Resolved before the cache key is built: the same screen asked for by
+  # label and by id is the same screen and must hit the same entry.
+  params <- .dromas_resolve_project_params(params)
   direction <- .dromas_param_chr(params, "direction",
                                  .dromas_param_chr(params, "mode", "features"))
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
@@ -1591,6 +1611,7 @@ dromas_api_batch <- function(con, params) {
 #'   volcano image of all retained hits and `plot_data` (the table behind it).
 #' @export
 dromas_api_batch_advanced <- function(con, params) {
+  params <- .dromas_resolve_project_params(params)
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   res <- batchScreenAdvanced(con, params)

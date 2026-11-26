@@ -16,8 +16,10 @@ with the response.}
 \value{
 A list with \code{data} (one pooled row per screened feature, capped at
 \code{top_n}), \code{studies} (the per-dataset statistics those rows were pooled
-from, capped the same way), \code{summary}, \code{skipped}, a volcano image of all
-retained hits and \code{plot_data} (the table behind it).
+from, capped the same way), \code{summary}, \code{skipped}, \code{overlap} (dataset
+pairs that shared response samples; only one study per shared sample set
+is pooled, and \code{studies$used} marks the rows that entered the pool), a
+volcano image of all retained hits and \code{plot_data} (the table behind it).
 }
 \description{
 POST /api/batch_advanced handler

@@ -31,7 +31,7 @@
     con,
     paste0("SELECT SampleID, HarmonizedIdentifier, TumorType ",
            "FROM sample_anno WHERE ProjectID = ?"),
-    params = list(project)
+    params = list(.dromas_project_id(project))
   )
 }
 

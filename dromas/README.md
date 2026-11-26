@@ -46,6 +46,7 @@ so nothing is web-only or MCP-only:
 | Capability | Web (interactive) | R (programmers) | HTTP | MCP (AI clients) |
 |---|---|---|---|---|
 | Inventory: projects, metrics, feature types | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
+| Dataset display name (the three CMP projects read `CMP (Broad)` / `CMP (Sanger)` / `CMP (PDO)`; the id stays the wire format, and either spelling works as input) | every dataset name in a table, a dropdown or a figure | `dromas_project_label()` / `dromas_project_labels()` | `project_label` in `GET /api/projects` | `label` in `list_projects` |
 | Stored scale of every omics table (log2(TPM+1) / z-score / 0-1 fraction / log2 ratio / microarray), CTRDB cohort tally included | Dataset inventory "Omics data" column, written as `mRNA expression (z-score)` | `dromas_feature_scale("LICOB_mRNA_zscore")` | `feature_scales` in `GET /api/projects` | `feature_scales` in `list_projects` |
 | CTRDB cohorts listed beside the model datasets (tumor type, treatment, samples, R/NR counts, per-cohort scale like `log2(count+1)`) | Dataset inventory "Clinical cohorts (CTRDB)" section, one row per cohort | `dromas_ctrdb_cohort_info(con, ctrdb)` | `cohorts` in `GET /api/projects` | `cohorts` in `list_projects` |
 | Gene-set collections (built-in MSigDB, pasted genes, uploaded or pasted GMT) | Gene set picker + Add dialog (Paste genes / Upload GMT / Paste GMT) + Manage | `dromas_geneset_collections()` / `dromas_geneset_create()` | `GET/POST/DELETE /api/genesets` | `list_gene_sets`, `gene_set_genes`, `save_gene_set` |
@@ -400,6 +401,13 @@ follow the same `<project>_<type>` convention as everything else:
 | `cmp_broad` | `cmp_broad_mRNA` | 1,203 | Broad-sequenced cell lines |
 | `cmp_sanger` | `cmp_sanger_mRNA` | 440 | Sanger-sequenced cell lines |
 | `cmp_pdo` | `cmp_pdo_mRNA` + `cmp_pdo_drug_ic50_log10` | 255 | Sanger HCMI organoids |
+
+The ids stay snake_case because they are also the table prefixes, but they are
+never what a reader sees: the three datasets read `CMP (Broad)`,
+`CMP (Sanger)` and `CMP (PDO)` on the web, in the API, in the MCP adapter and
+in the paper's figures. `dromas_project_label()` is the one place that label
+is written down, `dromas_project_labels()` returns the whole map, and either
+spelling works as API input (`"cmp_broad"` or `"CMP (Broad)"`).
 
 `cmp_model_anno` (1,898 rows) keeps the full per-model annotation: sequencing
 source, model type, RRID/CVCL, CCLE/COSMIC/Broad ids and the DROMAS alignment
