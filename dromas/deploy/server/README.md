@@ -28,6 +28,9 @@ environment compiles nothing.
 
 The exception is recorded in the file itself (r-matrix, r-boot: no R 4.5 build
 of the mac's patch release; both are unused by the package's code path).
+Gene-set enrichment is the other exception: `clusterProfiler` is a
+Bioconductor package, comes from bioconda, and is a release behind the mac's
+devel build. It computes the same hypergeometric test over the same gene sets.
 
 ## First time on a new box
 

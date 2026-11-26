@@ -10,6 +10,13 @@
 # compiles nothing. `cxx-compiler` is here for one thing only, R CMD INSTALL
 # of the package's own src/spearman_rows.cpp.
 #
+# Gene-set enrichment calls clusterProfiler, which is a Bioconductor package
+# and lives on bioconda, not conda-forge (4.18.4 is the release for R 4.5;
+# the mac runs a devel build). The call is clusterProfiler::enricher(), a
+# hypergeometric test over the same gene sets, so the smoke test, not the
+# release number, is what has to agree. bioconda comes second so every shared
+# dependency still resolves from conda-forge at the pinned version.
+#
 # Create:  conda env create -f dromas/deploy/server/environment.yml
 # Update:  edit, then conda env update -n droma -f <this file> --prune
 #
@@ -26,12 +33,14 @@
 name: droma
 channels:
   - conda-forge
+  - bioconda
 dependencies:
   - python=3.13
   - fastmcp=4.2.6
   - httpx=0.28.1
   - socksio=1.0.0
   - cxx-compiler
+  - bioconductor-clusterprofiler=4.18.4
   - r-base=4.5.1
   - r-base64enc=0.1_3
   - r-bit=4.6.0
