@@ -899,6 +899,44 @@ function enrichSource(payload) {
   };
 }
 
+// ---- Thresholds: the dial -------------------------------------------------
+//
+// The p-value and effect-size fields are dials. Their spin buttons move in
+// useful steps -- 0.01 for a p-value, 0.05 for an effect size -- because the
+// default step of a number field is one whole unit, which would carry a 0.05
+// p-value straight past every cut worth looking at.
+//
+// The number itself stays free: 0.005 is a real p-value, and a value that
+// sits off the step grid must not stop the run. So the step sets the spinner
+// only; a value the grid does not fit relaxes the field's step, and the
+// browser is then asked whether the value fits rather than whether it sits on
+// a grid of our choosing.
+const thresholdDials = new Map();
+
+function dialStep(input, step) {
+  const sync = () => {
+    if (input.step !== step) input.step = step;          // try the fine grid
+    if (input.validity.stepMismatch) input.step = "any"; // off the grid: let it through
+  };
+  input.addEventListener("input", sync);
+  input.addEventListener("change", sync);
+  sync();
+  return sync;
+}
+
+// The two screen forms carry the same thresholds, and the strip beside the
+// figure writes its values back into them -- so a value that arrives off the
+// step grid has to be relaxed in the form too, or the run is refused.
+for (const [id, step] of [["batch-p", "0.01"], ["batch-adv-p", "0.01"],
+                          ["batch-effect", "0.05"], ["batch-adv-effect", "0.05"]]) {
+  const input = el(id);
+  thresholdDials.set(input, dialStep(input, step));
+}
+
+function syncDials() {
+  for (const sync of thresholdDials.values()) sync();
+}
+
 // The volcano's own settings: the two cuts the screen used and the labels it
 // drew. They sit beside the figure because that is where the reader asks
 // "what does this look like at a tighter cut?", and none of them changes a
@@ -918,9 +956,9 @@ function volcanoSettings(state, apply) {
   strip.innerHTML = `
     <p class="plot-settings-title">Plot settings</p>
     <label>Maximum p-value
-      <input type="number" data-setting="p" step="any" min="0" max="1" value="${esc(state.p)}"></label>
+      <input type="number" data-setting="p" step="0.01" min="0" max="1" value="${esc(state.p)}"></label>
     <label>Minimum |rho|
-      <input type="number" data-setting="effect" step="any" min="0" max="1" value="${esc(state.effect)}"></label>
+      <input type="number" data-setting="effect" step="0.05" min="0" max="1" value="${esc(state.effect)}"></label>
     <label>Labels per side
       <input type="number" data-setting="labelTop" step="1" min="0" max="10" value="${esc(state.labelTop)}"></label>
     <label>Label genes
@@ -928,6 +966,8 @@ function volcanoSettings(state, apply) {
     <span class="plot-settings-status" role="status"></span>`;
   const field = name => strip.querySelector(`[data-setting="${name}"]`);
   const message = strip.querySelector(".plot-settings-status");
+  dialStep(field("p"), "0.01");
+  dialStep(field("effect"), "0.05");
   const show = (text, isError = false) => {
     message.textContent = text;
     message.classList.toggle("error", isError);
@@ -3081,6 +3121,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
         values => {
           el("batch-p").value = values.p;
           el("batch-effect").value = values.effect;
+          // The form's own fields now hold these numbers; a value off the
+          // step grid has to be relaxed there too, or the run is refused.
+          syncDials();
           batchView.labelTop = values.labelTop;
           batchView.labels = values.labels;
           el("batch-form").requestSubmit();
