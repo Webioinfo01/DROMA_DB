@@ -1438,16 +1438,18 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 12px;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   background: var(--bg);
 }
 .enrich-card h4 { margin: 0; font-size: 0.95rem; }
 .enrich-card p { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.enrich-card > .button { margin-top: auto; }
 .enrich-direction {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 6px 14px;
   margin: 0;
   padding: 0;
@@ -1462,12 +1464,23 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 }
 .enrich-direction label {
   display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  min-height: 24px;
+  margin: 0;
   font-size: 0.85rem;
 }
 .enrich-direction label:has(input:disabled) { opacity: 0.45; }
-.enrich-direction input { accent-color: var(--accent); }
+.enrich-direction input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
 .enrich-direction-note { font-size: 0.78rem; }
 .enrich-result { display: grid; gap: 10px; }
 .enrich-result img { max-width: 100%; border-radius: var(--radius); }

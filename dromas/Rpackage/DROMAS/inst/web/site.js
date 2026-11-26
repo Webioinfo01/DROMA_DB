@@ -1037,7 +1037,7 @@ function enrichBlock(payload, data) {
   const splitNote = hasSplit
     ? ` (${fmt(nPositive)} up · ${fmt(nNegative)} down)` : "";
   block.innerHTML = `
-    <h3>What do these hits tell us?</h3>
+    <h3>Gene set enrichment</h3>
     <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.</p>
     <div class="collection-row">
       <label for="enrich-collection">Gene set collection</label>
