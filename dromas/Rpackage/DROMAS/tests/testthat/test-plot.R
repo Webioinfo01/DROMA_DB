@@ -89,6 +89,25 @@ test_that("a single significant point is labelled once, not twice", {
   expect_identical(labelled$feature_id, "AAAS")
 })
 
+test_that("one short tail does not grow the other past label_top", {
+  # three labels per side, but only two points are significant on the left:
+  # the right side keeps its quota of three instead of filling the gap.
+  screen <- data.frame(
+    feature_id = c("L1", "L2", "U1", "U2", "U3", "U4", "U5"),
+    effect_size = c(-0.5, -0.4, 0.5, 0.4, 0.3, 0.25, 0.22),
+    p_value = c(1e-4, 2e-4, 1e-5, 2e-5, 3e-5, 4e-5, 5e-5),
+    stringsAsFactors = FALSE
+  )
+  p <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.2,
+                       label_top = 3)
+  labelled <- p$data[p$data$labelled, ]
+  expect_setequal(labelled$feature_id[labelled$group == "Down"],
+                  c("L1", "L2"))
+  expect_setequal(labelled$feature_id[labelled$group == "Up"],
+                  c("U1", "U2", "U3"))
+  expect_identical(nrow(labelled), 5L)
+})
+
 test_that("plotMetaVolcano() labels every significant gene once", {
   # The contract a reader relies on: a screen of ten genes labels ten
   # different genes, one label each -- never ten copies of one id.

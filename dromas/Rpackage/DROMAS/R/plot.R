@@ -647,14 +647,18 @@ createForestPlot <- function(x, meta = NULL,
   # Label the tails, not the smallest p-values: the most negative effects
   # among the significant points and the most positive ones. A p-value
   # ranking buries the direction story in the middle of the cloud.
+  # Each side draws from its own direction: when one tail has fewer hits
+  # than `label_top` it labels those and stops, instead of borrowing
+  # points from the other side to fill the quota.
   # (reference: DROMA_R plotMetaVolcano, top_label_each)
+  up <- sig[sig$group == "Up", , drop = FALSE]
+  down <- sig[sig$group == "Down", , drop = FALSE]
   tails <- rbind(
-    utils::head(sig[order(sig$effect_size), , drop = FALSE], label_top),
-    utils::head(sig[order(-sig$effect_size), , drop = FALSE], label_top)
+    utils::head(down[order(down$effect_size), , drop = FALSE], label_top),
+    utils::head(up[order(-up$effect_size), , drop = FALSE], label_top)
   )
-  # With fewer significant points than 2 * label_top both tails pick the
-  # same rows and the label is drawn twice (once with a leader, once
-  # without); one row per feature.
+  # A feature measured twice could reach the same tail twice; one row per
+  # feature keeps one label and one ring.
   tails <- tails[!duplicated(tails$feature_id), , drop = FALSE]
   attr(tails, "labels_unmatched") <- character(0)
   tails
