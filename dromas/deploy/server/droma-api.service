@@ -1,0 +1,45 @@
+[Unit]
+Description=DROMAS compute API (plumber, R 4.5.1 from the droma env)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/droma
+
+# Loopback until a tunnel or proxy is in front of it. The plumber API and the
+# MCP adapter would otherwise listen on every interface.
+Environment=DROMAS_HOST=127.0.0.1
+Environment=DROMAS_PORT=8000
+
+Environment=DROMAS_DB=/home/ubuntu/droma/Input/droma.sqlite
+Environment=DROMAS_CTRDB=/home/ubuntu/droma/Input/ctrdb.sqlite
+Environment=DROMAS_PATHWAY_DB=/home/ubuntu/droma/Input/pathway.sqlite
+Environment=DROMAS_MSIGDB_DIR=/home/ubuntu/droma/Input/others/gene/msigdb
+Environment=DROMAS_GENESETS_DIR=/home/ubuntu/droma/Input/others/gene/msigdb/custom
+
+# One default advanced screen reads about 700 MB of matrices; the cache caps
+# itself at 60% of this value, and the box has 3.6 GB in total.
+Environment=DROMAS_MATRIX_CACHE_MB=700
+# Live GSVA is minutes to an hour per dataset here; this only bounds the
+# workers a collection rebuild may use.
+Environment=DROMAS_GSVA_WORKERS=2
+# parallel::mclapply already uses both cores; BLAS threads on top of that
+# only contend with it.
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=1
+
+# The installed copy, not the checkout: plumber.R run from a source tree
+# loads that tree with pkgload (unoptimised, about 4x slower).
+ExecStart=/home/ubuntu/miniforge3/envs/droma/bin/Rscript /home/ubuntu/miniforge3/envs/droma/lib/R/library/DROMAS/api/plumber.R
+
+Restart=always
+RestartSec=5
+# RAM only; the swapfile is the overflow. Leaves ~1 GB for the OS and the MCP.
+MemoryMax=2600M
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

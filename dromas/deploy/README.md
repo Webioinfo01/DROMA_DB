@@ -7,6 +7,10 @@ browser ──▶ api (plumber + DROMAS R package) ──▶ droma.sqlite / ctrd
 MCP client ──▶ mcp (fastmcp) ──▶ api
 ```
 
+`deploy/server/` is the bare-metal shape of the same service for the lab
+server: conda instead of the images, systemd instead of compose, the same
+code and the same data. Its README is the runbook.
+
 ## Start
 
 From this directory (`dromas/dromas/deploy`):
