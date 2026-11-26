@@ -2,7 +2,7 @@
 % Please edit documentation in R/batch-screen.R
 \name{batchScreen}
 \alias{batchScreen}
-\title{Screen one anchor against every row of the other matrix}
+\title{Screen one anchor against the drugs or features of a dataset pair}
 \usage{
 batchScreen(
   con,
@@ -35,11 +35,13 @@ batchScreen(
 
 \item{feature}{Feature id for \code{direction = "drugs"}.}
 
-\item{feature_type}{Omics feature type, e.g. \code{"mRNA"}.}
+\item{feature_type}{Omics type, e.g. \code{"mRNA"}, \code{"mutation_gene"},
+\code{"mutation_site"} or \code{"fusion"}.}
 
 \item{metric}{\code{"auc"} (default) or \code{"log10_ic50"}.}
 
-\item{min_samples}{Minimum complete pairs per feature.}
+\item{min_samples}{Minimum complete pairs per feature. For events this is
+the minimum number of samples in each group (at least three).}
 
 \item{p_threshold}{Nominal p-value cutoff used by
 \code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
@@ -66,5 +68,7 @@ A result list as \code{\link[=batchFindSignificantFeatures]{batchFindSignificant
 and the two dataset names attached.
 }
 \description{
-Screen one anchor against every row of the other matrix
+Event screens use the Wilcoxon rank-sum test and Cliff's delta. Each group
+needs \code{min_samples} finite response values. Matching uses harmonized sample
+identifiers and only includes samples present in the event table.
 }

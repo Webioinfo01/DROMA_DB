@@ -11,8 +11,12 @@ dromas_meta_condis(stats)
 \code{p}, \code{n1} and \code{n2}.}
 }
 \value{
-A one-row data.frame in the same shape as \code{\link[=dromas_meta_concon]{dromas_meta_concon()}}.
+A one-row data.frame with the estimate, interval, heterogeneity and
+number of studies used.
 }
 \description{
-Pool per-dataset Cliff's delta values (continuous vs discrete)
+Random-effects REML pooling with Wald intervals. A single study keeps its
+Wilcoxon p-value. The sampling variance of a completely separated group is
+zero under this estimator; it is counted at the closest non-perfect delta
+instead, so such a study keeps a small weight rather than failing the fit.
 }

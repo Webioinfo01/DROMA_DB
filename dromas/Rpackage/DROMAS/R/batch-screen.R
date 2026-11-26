@@ -21,8 +21,13 @@
     return(if (is.finite(limit)) utils::head(ids, as.integer(limit)) else ids)
   }
   if (is.null(limit)) return(NULL)
-  sql <- sprintf("SELECT feature_id FROM %s",
-                 as.character(DBI::dbQuoteIdentifier(con, table)))
+  source <- DBI::dbQuoteIdentifier(con, table)
+  sql <- if (identical(.dromas_table_layout(con, table), "sparse")) {
+    col <- DBI::dbQuoteIdentifier(con, .dromas_event_column(con, table))
+    paste0("SELECT ", col, " AS feature_id FROM ", source,
+           " WHERE ", col, " IS NOT NULL AND ", col, " != ''",
+           " GROUP BY ", col, " ORDER BY COUNT(DISTINCT samples) DESC, feature_id")
+  } else paste0("SELECT feature_id FROM ", source)
   if (is.finite(limit)) sql <- paste0(sql, " LIMIT ?")
   as.character(DBI::dbGetQuery(con, sql,
                                params = if (is.finite(limit)) list(as.integer(limit)) else NULL)$feature_id)
@@ -35,11 +40,14 @@
 #' @param direction `"features"` (screen omics rows) or `"drugs"` (screen
 #'   drug rows).
 #' @param feature_type,metric Omics type / drug metric.
-#' @return A table name accepted by [dromas_load_matrix()].
+#' @return A matrix or event table name.
 #' @noRd
 .dromas_screen_table <- function(con, project, direction, feature_type,
                                  metric = "auc", geneset_collection = NULL) {
   if (identical(direction, "features")) {
+    if (feature_type %in% .dromas_event_types) {
+      return(.dromas_event_table_direct(con, project, feature_type))
+    }
     dromas_matrix_table(con, project, feature_type,
                         geneset_collection = geneset_collection)
   } else {
@@ -47,7 +55,11 @@
   }
 }
 
-#' Screen one anchor against every row of the other matrix
+#' Screen one anchor against the drugs or features of a dataset pair
+#'
+#' Event screens use the Wilcoxon rank-sum test and Cliff's delta. Each group
+#' needs `min_samples` finite response values. Matching uses harmonized sample
+#' identifiers and only includes samples present in the event table.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param direction `"features"` fixes a drug and screens omics features;
@@ -75,6 +87,13 @@ batchScreen <- function(con, direction = c("features", "drugs"),
   if (!is.null(features) && !is.null(max_features)) {
     stop("'features' and 'max_features' are mutually exclusive",
          call. = FALSE)
+  }
+  if (feature_type %in% .dromas_event_types) {
+    return(.dromas_batch_event(
+      con, direction, drug_project, omics_project, drug, feature, feature_type,
+      metric, min_samples, p_threshold, effect_threshold, adjust_method,
+      max_features, censor_filter, features
+    ))
   }
   info <- dromas_metric_info(metric)
   drug_table <- dromas_resolve_table(con, drug_project, type = "drug",
@@ -186,12 +205,9 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 
 #' Screen every selected response dataset against every selected omics dataset
 #'
-#' The combinations are analysed together with the engine behind
-#' [analyzeDrugOmicCross()]: one vectorised correlation per combination gives
-#' the per-dataset statistics of every screened row, which are then pooled
-#' per row with [dromas_meta_concon_many()]. The result therefore has one row
-#' per screened feature, not one per feature and dataset pair, and its pooled
-#' numbers are the ones the pair page shows for that feature.
+#' The combinations use the same engine as [analyzeDrugOmicCross()].
+#' Continuous features pool Spearman correlations and event features pool
+#' Cliff's deltas. The result has one pooled row per tested item.
 #' Combinations that cannot be analysed are collected in `skipped`.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
@@ -241,9 +257,10 @@ batchScreenAdvanced <- function(con, params) {
   max_features <- .dromas_param_int(params, "max_features", NULL)
   min_samples <- .dromas_param_num(params, "min_samples", 3L)
   feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
+  event <- feature_type %in% .dromas_event_types
   metric <- .dromas_param_chr(params, "metric", "auc")
   censor_filter <- .dromas_param_chr(params, "censor_filter", "all")
-  tumor_type <- .dromas_param_chr(params, "tumor_type", "all")
+  tumor_type <- .dromas_param(params, "tumor_type", "all")
   geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
   if (identical(feature_type, "pathway")) {
     geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)
@@ -330,12 +347,12 @@ batchScreenAdvanced <- function(con, params) {
       .dromas_screen_table(con, p, direction, feature_type, metric,
                            geneset_collection)
     })
-    shared <- Reduce(intersect, lapply(
-      tables, function(table) .dromas_first_feature_ids(con, table, limit = Inf)
-    ))
+    ids <- lapply(tables, function(table) .dromas_first_feature_ids(con, table, limit = Inf))
+    shared <- Reduce(intersect, if (event) lapply(ids, tolower) else ids)
     shared <- head(shared[!is.na(shared)], max_features)
-    feature_ids <- stats::setNames(rep(list(shared), length(screen_projects)),
-                                   screen_projects)
+    selected <- if (event) lapply(ids, function(x) x[match(shared, tolower(x))]) else
+      rep(list(shared), length(screen_projects))
+    feature_ids <- stats::setNames(selected, screen_projects)
   }
   list(
     cross = .dromas_cross_plan(
@@ -363,19 +380,27 @@ batchScreenAdvanced <- function(con, params) {
 #' @param combos The planned combinations, each with `key`, `sample_ids` and
 #'   `n_matched`.
 #' @param stats Per-combination statistics, one row per study and item.
+#' @param by_response Group overlap by response project and prefer the most
+#'   complete pairs for each screened item.
 #' @return A list with `used` (logical, one per row of `stats`) and `overlap`
 #'   (pairs of studies that share samples).
 #' @noRd
-.dromas_advanced_independent <- function(combos, stats) {
+.dromas_advanced_independent <- function(combos, stats, by_response = FALSE) {
   used <- rep(TRUE, nrow(stats))
   empty <- data.frame(study_a = character(0), study_b = character(0),
                       n_shared = integer(0), stringsAsFactors = FALSE)
   if (!nrow(stats) || length(combos) < 2L) {
     return(list(used = used, overlap = empty))
   }
+  project_field <- if (by_response) "drug_project" else "anchor_project"
+  if (by_response) {
+    combos <- Filter(function(combo) combo$key %in% stats$study, combos)
+  }
+  if (!length(combos)) return(list(used = used, overlap = empty))
   keys <- vapply(combos, function(k) k$key, character(1))
   anchor <- vapply(combos, function(k) {
-    if (is.null(k$anchor_project)) "" else as.character(k$anchor_project)
+    project <- k[[project_field]]
+    if (is.null(project)) "" else as.character(project)
   }, character(1))
   sets <- lapply(combos, function(k) {
     ids <- k$sample_ids
@@ -423,10 +448,12 @@ batchScreenAdvanced <- function(con, params) {
   groups <- split(seq_len(nrow(stats)), stats$feature_id)
   decisions <- new.env(parent = emptyenv())
   for (rows in groups) {
-    candidates <- unique(study_idx[rows])
-    candidates <- candidates[!is.na(candidates)]
+    idx <- study_idx[rows]
+    valid <- !is.na(idx)
+    candidates <- idx[valid]
     if (!length(candidates)) next
-    candidates <- candidates[order(-n_matched[candidates], keys[candidates])]
+    n <- if (by_response) stats$n[rows][valid] else n_matched[candidates]
+    candidates <- unique(candidates[order(-n, keys[candidates])])
     decision_key <- paste(candidates, collapse = ",")
     keep <- decisions[[decision_key]]
     if (is.null(keep)) {
@@ -436,7 +463,6 @@ batchScreenAdvanced <- function(con, params) {
       }
       decisions[[decision_key]] <- keep
     }
-    idx <- study_idx[rows]
     used[rows] <- is.na(idx) | idx %in% keep
   }
   list(used = used, overlap = overlap_table)
@@ -455,6 +481,7 @@ batchScreenAdvanced <- function(con, params) {
                                       feature_match = NULL,
                                       feature_skipped = NULL) {
   direction <- setup$direction
+  event <- feature_type %in% .dromas_event_types
   skipped <- .dromas_skipped_frame()
   if (!is.null(feature_skipped) && nrow(feature_skipped)) {
     skipped <- rbind(feature_skipped, skipped)
@@ -486,13 +513,34 @@ batchScreenAdvanced <- function(con, params) {
     attr(stats, "cancelled") <- NULL
   }
 
+  if (event) {
+    ids <- tolower(stats$feature_id)
+    stats$feature_id <- stats$feature_id[match(ids, ids)]
+    study_keys <- unique(stats$study)
+    pending_keys <- if (stopped) pending else character(0)
+    for (combo in setup$combos) {
+      if (is.null(combo$problem) && !combo$key %in% c(study_keys, pending_keys)) {
+        skipped <- rbind(skipped, data.frame(
+          drug_project = combo$drug_project, omics_project = combo$omic_project,
+          n_matched = combo$n_matched,
+          reason = "No item had enough samples in both groups and varying drug response"
+        ))
+      }
+    }
+  }
+
   summary <- .dromas_advanced_summary(stats)
-  independent <- .dromas_advanced_independent(setup$combos, stats)
+  independent <- .dromas_advanced_independent(setup$combos, stats, by_response = event)
   if (!nrow(stats)) {
     data <- .dromas_advanced_empty()
   } else {
-    stats_used <- stats[independent$used, , drop = FALSE]
-    data <- dromas_meta_concon_many(stats_used)
+    used <- which(independent$used)
+    if (event) {
+      used <- used[.dromas_condis_pool_rows(stats[used, , drop = FALSE])]
+      independent$used <- seq_len(nrow(stats)) %in% used
+    }
+    stats_used <- stats[used, , drop = FALSE]
+    data <- if (event) .dromas_meta_condis_many(stats_used) else dromas_meta_concon_many(stats_used)
     # With several combinations, a feature screened in only one has no pooled
     # estimate to compare with the others (its p is a single-dataset p); it is
     # dropped rather than ranked against true pooled rows. A feature screened

@@ -464,11 +464,12 @@ createForestPlot <- function(x, meta = NULL,
   if (is.null(x) || nrow(x) == 0L) {
     stop("createForestPlot() needs at least one dataset", call. = FALSE)
   }
-  if (is.null(meta)) meta <- dromas_meta_concon(x)
   # Cliff's delta rows carry n1/n2 group sizes; their CI comes from the
   # delta's standard error, not Fisher z on n.
   condis <- all(c("n1", "n2") %in% names(x)) &&
     all(is.finite(x$n1)) && all(is.finite(x$n2))
+  if (is.null(meta)) meta <- if (condis) dromas_meta_condis(x) else dromas_meta_concon(x)
+  if (missing(effect_label) && condis) effect_label <- "Cliff's delta"
 
   df <- data.frame(
     study = x$study,
@@ -563,9 +564,11 @@ createForestPlot <- function(x, meta = NULL,
 
   subtitle <- sprintf("%d dataset(s)", nrow(df))
   if (!is.null(meta) && is.finite(meta$i2)) {
+    # Meta rows carry I2 as a fraction (the same scale the advanced table
+    # multiplies by 100); the subtitle is the reader-facing percentage.
     subtitle <- paste0(subtitle,
                        sprintf("\nI2 = %.0f%%, tau2 = %.4g",
-                               meta$i2, meta$tau2))
+                               100 * meta$i2, meta$tau2))
   }
   if (has_pi) {
     subtitle <- paste0(subtitle,
@@ -684,7 +687,11 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
                             surface = c("light", "dark")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
-  if (is.list(x) && !is.data.frame(x)) x <- x$data
+  event <- FALSE
+  if (is.list(x) && !is.data.frame(x)) {
+    event <- any(x$feature_type %in% .dromas_event_types)
+    x <- x$data
+  }
   if (is.null(x) || nrow(x) == 0L) {
     stop("plotMetaVolcano() needs a non-empty screening table", call. = FALSE)
   }
@@ -699,8 +706,8 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   # table behind it should not have to re-derive q from an invisible test set.
   if (!is.null(x$q_value)) df$q_value <- as.numeric(x$q_value)
   df <- df[is.finite(df$effect_size) & is.finite(df$p_value) &
-             df$p_value > 0, , drop = FALSE]
-  df$log_p <- -log10(df$p_value)
+             (df$p_value > 0 | (event & df$p_value == 0)), , drop = FALSE]
+  df$log_p <- -log10(pmax(df$p_value, .Machine$double.xmin))
   df$group <- ifelse(
     df$p_value <= p_threshold & df$effect_size >= effect_threshold, "Up",
     ifelse(df$p_value <= p_threshold & df$effect_size <= -effect_threshold,
@@ -715,7 +722,7 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   df$labelled <- df$feature_id %in% labelled$feature_id
 
   effect_note <- if (effect_threshold > 0) {
-    sprintf(" & |rho| >= %.3g", effect_threshold)
+    sprintf(" & |%s| >= %.3g", if (event) "delta" else "rho", effect_threshold)
   } else {
     ""
   }
@@ -749,7 +756,7 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
       max.overlaps = 20, box.padding = 0.45, point.padding = 0.3,
       min.segment.length = 0.5, segment.colour = pal$muted,
       segment.size = 0.3) +
-    ggplot2::labs(x = "Effect size (Spearman rho)",
+    ggplot2::labs(x = if (event) "Effect size (Cliff's delta)" else "Effect size (Spearman rho)",
                   y = expression(-log[10](p)),
                   title = title,
                   subtitle = sprintf("%d features; %d up, %d down pass p <= %.3g%s",
@@ -1166,6 +1173,9 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
   if (!length(pairs)) {
     stop("plotCrossCombinationGrid() needs at least one combination",
          call. = FALSE)
+  }
+  if (any(x$feature_type %in% .dromas_event_types)) {
+    return(plotMultipleEventComparisons(pairs, y_label = y_label, title = title))
   }
 
   # Built once: the theme is the same object for every panel, and building it

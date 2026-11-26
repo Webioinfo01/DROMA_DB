@@ -48,6 +48,10 @@
     stop("enrichment needs gene-level features; a pathway screen ranks gene sets",
          call. = FALSE)
   }
+  if (feature_type %in% c("mutation_site", "fusion")) {
+    stop("enrichment needs gene-level features. Select gene mutations to enrich an event screen.",
+         call. = FALSE)
+  }
   if (!identical(direction, "features")) {
     stop("enrichment needs features as the ranked unit; a drug screen ranks drugs",
          call. = FALSE)

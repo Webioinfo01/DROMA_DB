@@ -463,10 +463,10 @@ dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
                 total = as.integer(total), features = as.list(sets$set),
                 has_more = (offset + limit) < total))
   }
-  event <- feature_type %in% c("mutation_gene", "mutation_site", "fusion")
+  event <- feature_type %in% .dromas_event_types
   if (event) {
     table <- dromas_event_table(con, project, feature_type)
-    col <- "features"
+    col <- .dromas_event_column(con, table)
   } else {
     table <- dromas_matrix_table(con, project, feature_type)
     col <- "feature_id"
@@ -488,7 +488,7 @@ dromas_api_feature_catalog <- function(con, project, feature_type = "mRNA",
     if (event && identical(sort, "prevalence") && !length(params)) {
       sql <- paste0("SELECT ", quoted[[2]], " AS feature_id FROM ", quoted[[1]],
                     " GROUP BY ", quoted[[2]],
-                    " ORDER BY COUNT(*) DESC, feature_id LIMIT ? OFFSET ?")
+                    " ORDER BY COUNT(DISTINCT samples) DESC, feature_id LIMIT ? OFFSET ?")
       DBI::dbGetQuery(con, sql, params = list(limit, offset))$feature_id
     } else {
       sql <- paste0("SELECT DISTINCT ", quoted[[2]], " AS feature_id FROM ",

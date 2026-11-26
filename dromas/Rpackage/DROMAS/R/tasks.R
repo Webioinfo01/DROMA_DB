@@ -387,7 +387,8 @@
     lab <- if (is.null(labels) && is.null(label_top)) {
       .dromas_param_chr_vec(task$params, "labels")
     } else labels
-    volcano <- plotMetaVolcano(drawn, p_threshold = p, effect_threshold = e,
+    volcano <- plotMetaVolcano(list(data = drawn, feature_type = out$feature_type),
+                                p_threshold = p, effect_threshold = e,
                                label_top = k, labels = lab,
                                title = volcano$labels$title)
     sig <- getSignificantFeatures(drawn, p_threshold = p,

@@ -883,18 +883,16 @@ def cross_dataset_pair(
     tumor_type: str = "all",
     min_samples: int = 3,
     gene_set_collection: str | None = None,
+    censor_filter: str = "all",
 ) -> list[TextContent | ImageContent]:
     """Pair every drug dataset with every omics dataset (E+ advanced analysis).
 
-    Runs the same Spearman test as drug_omic_pair for each combination of
-    drug-response dataset x omics dataset, pools the effects with Fisher-z
-    meta-analysis and returns a multi-panel scatter grid (shared axes) plus a
-    forest plot. Combinations with too few matched samples are listed as
-    skipped instead of aborting. Combinations that reuse the same response
-    samples (two omics datasets against one response dataset) are not pooled
-    as independent studies: `combinations` holds the studies that entered the
-    pool and `overlap` lists the pairs that shared samples. The scatter grid
-    still shows every combination.
+    Continuous features use Spearman correlation and a scatter grid. Event
+    features use Wilcoxon rank sum, Cliff's delta and a box-plot grid. Only
+    samples present in the event table enter the recorded or no-record group.
+    `combinations` holds the studies used for the pooled estimate. `overlap`
+    lists combinations that shared response samples, and `skipped` gives the
+    reasons for combinations that could not be tested.
 
     Args:
         drug_projects: drug-response datasets; None = every dataset with the
@@ -903,13 +901,14 @@ def cross_dataset_pair(
             feature type.
         drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
         feature: feature id, e.g. "CACNA1H".
-        feature_type: omics layer, default "mRNA".
+        feature_type: "mRNA" (default), "cnv", "meth", "proteinrppa", "proteinms",
+            "pathway", "mutation_gene", "mutation_site", or "fusion".
         metric: "auc" (default) or "log10_ic50".
         tumor_type: "all" or a tumor type filter applied through sample_anno.
-        min_samples: minimum matched samples per dataset (default 3). A
-            combination below it is reported as skipped instead of aborting.
+        min_samples: minimum samples per combination, or per event group (default 3).
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
+        censor_filter: "all" (default) or "measured" (log10_ic50 only).
     """
     payload: dict[str, Any] = {
         "drug_projects": drug_projects or ["auto"],
@@ -920,6 +919,7 @@ def cross_dataset_pair(
         "metric": metric,
         "tumor_type": tumor_type,
         "min_samples": min_samples,
+        "censor_filter": censor_filter,
     }
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
@@ -927,6 +927,7 @@ def cross_dataset_pair(
     summary = {
         "feature": data["feature"],
         "drug": data["drug"],
+        "feature_type": data["feature_type"],
         "metric": data["metric"],
         "metric_note": _metric_blurb(metric),
         "n_combinations": data["n_combinations"],
@@ -959,16 +960,15 @@ def batch_screen(
     top_n: int = 50,
     surface: str = "light",
     gene_set_collection: str | None = None,
+    censor_filter: str = "all",
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor against every item of the other side (F-group analysis).
 
-    `direction="features"` fixes a drug and screens every molecular feature of
-    the omics matrix. `direction="drugs"` fixes a feature and screens every
-    drug of the response dataset. One Spearman correlation is computed per
-    screened item, p-values are BH-adjusted, and the top hits plus a volcano
-    plot are returned. When the response dataset has no matrix of its own, the
-    feature matrix can come from another project; `omics_project` reports the
-    source.
+    `direction="features"` fixes a drug and screens molecular features.
+    `direction="drugs"` fixes a feature and screens drugs. Continuous features
+    use Spearman correlation. Event features use Wilcoxon rank sum and Cliff's
+    delta in both directions. Results include BH-adjusted p-values and a volcano
+    plot. `omics_project` reports the source of the features.
 
     Args:
         project: drug-response project name.
@@ -976,7 +976,8 @@ def batch_screen(
         feature: feature id; required when direction is "drugs".
         omics_project: omics project; defaults to `project`.
         direction: "features" (default) or "drugs".
-        feature_type: omics layer, default "mRNA".
+        feature_type: "mRNA" (default), "cnv", "meth", "proteinrppa", "proteinms",
+            "pathway", "mutation_gene", "mutation_site", or "fusion".
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
@@ -994,12 +995,13 @@ def batch_screen(
             direction="drugs". Names are matched case-insensitively; names no
             dataset measures travel back in `feature_match.unmatched` and are
             not screened. Mutually exclusive with max_features.
-        min_samples: minimum matched samples a dataset needs (default 3).
+        min_samples: minimum matched samples per test, or per event group (default 3).
         top_n: number of top rows to include in the textual summary.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
+        censor_filter: "all" (default) or "measured" (log10_ic50 only for event screens).
     """
     payload: dict[str, Any] = {
         "project": project,
@@ -1012,6 +1014,7 @@ def batch_screen(
         "min_samples": min_samples,
         "top_n": top_n,
         "surface": surface,
+        "censor_filter": censor_filter,
     }
     if direction == "features":
         payload["drug"] = drug
@@ -1034,6 +1037,7 @@ def batch_screen(
         "direction": data.get("direction", direction),
         "drug": data.get("drug"),
         "feature": data.get("feature"),
+        "feature_type": data["feature_type"],
         "metric": data["metric"],
         "metric_note": _metric_blurb(metric),
         "n_features": data["n_features"],
@@ -1066,20 +1070,16 @@ def batch_screen_advanced(
     min_samples: int = 3,
     top_n: int = 50,
     gene_set_collection: str | None = None,
+    censor_filter: str = "all",
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor across every combination of the selected datasets.
 
-    Each drug-response dataset is screened against each omics dataset and the
-    per-dataset correlations are then pooled per item with the same random
-    effects model as `cross_dataset_pair` (REML tau2, Hartung-Knapp CI). The
-    result therefore has one row per screened item — the pooled rho, p, BH q,
-    number of datasets, I2 and total complete pairs — not one row per dataset
-    combination. Those pooled numbers are what `cross_dataset_pair` reports
-    for the same item and datasets. Combinations without enough matched
-    samples are reported in `skipped` instead of aborting the run. A
-    combination that reuses response samples already pooled for the same item
-    (two omics datasets against one response dataset) is marked unused in
-    `studies` and listed in `overlap`, so a sample is never counted twice.
+    Both directions support continuous features and recorded events. Each item
+    pools the per-combination Spearman correlations or Cliff's deltas using
+    the same model as `cross_dataset_pair`. Results include the pooled effect,
+    p-value, BH q-value, study count, I2 and total sample count. `skipped` gives
+    the reasons for unusable combinations. `overlap` lists combinations that
+    shared response samples.
 
     Args:
         drug_projects: drug-response project names.
@@ -1087,7 +1087,8 @@ def batch_screen_advanced(
         drug: drug name; required when direction is "features" (see drug_catalog).
         feature: feature id; required when direction is "drugs".
         direction: "features" (default) or "drugs".
-        feature_type: omics layer, default "mRNA".
+        feature_type: "mRNA" (default), "cnv", "meth", "proteinrppa", "proteinms",
+            "pathway", "mutation_gene", "mutation_site", or "fusion".
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
         p_threshold: nominal p cutoff used to flag hits and draw the volcano.
         effect_threshold: minimum |effect size| for a hit.
@@ -1105,11 +1106,11 @@ def batch_screen_advanced(
             `skipped` instead of failing the run. `feature_match` says which
             ids were found and which were found nowhere. Mutually exclusive
             with max_features.
-        min_samples: minimum matched samples per dataset (default 3). A
-            combination below it is reported as skipped.
+        min_samples: minimum samples per test, or per event group (default 3).
         top_n: number of top pooled rows to include in the textual summary.
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
+        censor_filter: "all" (default) or "measured" (log10_ic50 only for event screens).
     """
     payload: dict[str, Any] = {
         "drug_projects": list(drug_projects),
@@ -1122,6 +1123,7 @@ def batch_screen_advanced(
         "label_top": label_top,
         "min_samples": min_samples,
         "top_n": top_n,
+        "censor_filter": censor_filter,
     }
     if direction == "features":
         payload["drug"] = drug
@@ -1141,6 +1143,7 @@ def batch_screen_advanced(
     data = _run_task("advanced", payload, format="png")
     summary = {
         "direction": data.get("direction", direction),
+        "feature_type": data["feature_type"],
         "metric": data["metric"],
         "metric_note": _metric_blurb(metric),
         "n_combinations": data["n_combinations"],

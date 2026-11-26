@@ -10,9 +10,11 @@
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param project Project name (one project per call).
 #' @param drug Drug name.
-#' @param feature_type Omics feature type, e.g. `"mRNA"`.
+#' @param feature_type Omics type, e.g. `"mRNA"`, `"mutation_gene"`,
+#'   `"mutation_site"` or `"fusion"`.
 #' @param metric `"auc"` (default) or `"log10_ic50"`.
-#' @param min_samples Minimum complete pairs per feature.
+#' @param min_samples Minimum complete pairs per feature. For events this is
+#'   the minimum number of samples in each group (at least three).
 #' @param p_threshold Nominal p-value cutoff used by
 #'   [getSignificantFeatures()].
 #' @param effect_threshold Minimum absolute effect size used by
@@ -53,6 +55,16 @@ batchFindSignificantFeatures <- function(con, project, drug,
   if (!is.null(features) && !is.null(max_features)) {
     stop("'features' and 'max_features' are mutually exclusive",
          call. = FALSE)
+  }
+  if (feature_type %in% .dromas_event_types) {
+    res <- batchScreen(
+      con, "features", project, project, drug = drug, feature_type = feature_type,
+      metric = metric, min_samples = min_samples, p_threshold = p_threshold,
+      effect_threshold = effect_threshold, adjust_method = adjust_method,
+      max_features = max_features, censor_filter = censor_filter, features = features
+    )
+    res$project <- project
+    return(c(res, list(plots = NULL)))
   }
   if (identical(feature_type, "pathway")) {
     geneset_collection <- .dromas_geneset_default_if_null(geneset_collection)

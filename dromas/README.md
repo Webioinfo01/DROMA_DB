@@ -59,6 +59,7 @@ so nothing is web-only or MCP-only:
 | Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
 | E: one drug x one feature + scatter/forest figures | Pair analysis tab | `analyzeDrugOmicPair()` + `plotCorrelation()` / `createForestPlot()` | `POST /api/pair` | `drug_omic_pair` |
 | E+: cross-dataset pairing (every drug dataset x every omics dataset) | Cross-dataset tab | `analyzeDrugOmicCross()` | `POST /api/cross` | `cross_dataset_pair` |
+| Event features in Cross and both Batch screens (drug response by recorded event status, in either screen direction) | Cross-dataset tab and both Batch screens take `Gene mutations` / `Site mutations` / `Fusions` as the feature type | `analyzeDrugOmicCross()`, `batchScreen()`, `batchScreenAdvanced()`, `batchFindSignificantFeatures()` with `feature_type="mutation_gene"` | `feature_type="mutation_gene"|"mutation_site"|"fusion"` on `POST /api/cross`, `/api/batch`, `/api/batch_advanced` | the same `feature_type` on `cross_dataset_pair`, `batch_screen`, `batch_screen_advanced` |
 | F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
 | F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
 | F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab | `batchScreenAdvanced()` + `dromas_meta_concon_many()` | `POST /api/batch_advanced` | `batch_screen_advanced` |
@@ -83,7 +84,8 @@ cross-dataset scatter grid is the one exception on the wire: its points
 already travel in `pairs`, so the response does not repeat them in
 `plot_data` and the web rebuilds the grid's CSV from that single copy.
 
-`min_samples` (default 3, the floor Spearman needs) is accepted by the pair,
+`min_samples` (default 3: the floor Spearman needs for a pair, and the
+minimum per event group) is accepted by the pair,
 cross, batch and advanced-batch surfaces, so a user can demand better-powered
 combinations than "three samples". The web exposes it in every analysis form
 and MCP as an argument; a combination below the threshold is reported as
@@ -137,9 +139,14 @@ comparison therefore uses three groups:
 Only the first two groups enter the Wilcoxon test; the effect size is Cliff's
 delta (negative = event group has lower response, i.e. more sensitive for
 AUC/IC50 where high means resistant). The result reports the three counts per
-dataset. The same rules apply to `analyzeDrugEventPair()` and `POST /api/pair`;
-event types are excluded from Batch, which needs a continuous matrix. This
-matches the reference `DROMA_R::pairDiscreteFeatures()`.
+dataset. The same rules apply to `analyzeDrugEventPair()` and `POST /api/pair`.
+Cross and both Batch screens take the event types too, in either direction
+(fix a drug and screen every gene with a record, or fix an event and screen
+every drug); a row there reports `n_event` / `n_no_event` / `n_excluded`, and
+an Advanced screen pools the per-dataset Cliff's deltas with the same
+random-effects model as the correlations. Sample matching is harmonized on
+those surfaces, so an event list can be paired with another family's response
+table. This matches the reference `DROMA_R::pairDiscreteFeatures()`.
 
 Batch screen offers **Single dataset** (`#batch`) and **Advanced**
 (`#batch_advanced`). Both pick a drug-response dataset and an omics dataset,

@@ -23,11 +23,8 @@ that entered the pool), one row per analysed dataset pair in \code{summary},
 samples and were therefore not pooled as independent studies).
 }
 \description{
-The combinations are analysed together with the engine behind
-\code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}: one vectorised correlation per combination gives
-the per-dataset statistics of every screened row, which are then pooled
-per row with \code{\link[=dromas_meta_concon_many]{dromas_meta_concon_many()}}. The result therefore has one row
-per screened feature, not one per feature and dataset pair, and its pooled
-numbers are the ones the pair page shows for that feature.
+The combinations use the same engine as \code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}.
+Continuous features pool Spearman correlations and event features pool
+Cliff's deltas. The result has one pooled row per tested item.
 Combinations that cannot be analysed are collected in \code{skipped}.
 }

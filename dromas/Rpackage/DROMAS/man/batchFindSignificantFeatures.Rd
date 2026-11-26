@@ -27,11 +27,13 @@ batchFindSignificantFeatures(
 
 \item{drug}{Drug name.}
 
-\item{feature_type}{Omics feature type, e.g. \code{"mRNA"}.}
+\item{feature_type}{Omics type, e.g. \code{"mRNA"}, \code{"mutation_gene"},
+\code{"mutation_site"} or \code{"fusion"}.}
 
 \item{metric}{\code{"auc"} (default) or \code{"log10_ic50"}.}
 
-\item{min_samples}{Minimum complete pairs per feature.}
+\item{min_samples}{Minimum complete pairs per feature. For events this is
+the minimum number of samples in each group (at least three).}
 
 \item{p_threshold}{Nominal p-value cutoff used by
 \code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}

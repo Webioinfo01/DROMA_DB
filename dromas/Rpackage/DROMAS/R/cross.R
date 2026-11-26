@@ -116,6 +116,8 @@
                                   samples = NULL, load = TRUE,
                                   geneset_collection = NULL) {
   kind <- match.arg(kind)
+  event <- feature_type %in% .dromas_event_types
+  drug_source <- kind %in% c("drug_vector", "drug_matrix")
   per_project <- function(project) {
     if (is.list(features)) features[[project]] else features
   }
@@ -124,22 +126,24 @@
   }
   stats::setNames(lapply(projects, function(project) {
     tryCatch({
-      if (kind %in% c("drug_vector", "drug_matrix")) {
+      if (drug_source) {
         table <- dromas_resolve_table(con, project, metric = metric)
         dataset_type <- dromas_project_info(con, project)$dataset_type[[1]]
       } else {
-        table <- dromas_matrix_table(con, project, feature_type,
-                                     geneset_collection = geneset_collection)
+        table <- .dromas_screen_table(con, project, "features", feature_type,
+                                      geneset_collection = geneset_collection)
         dataset_type <- NULL
       }
-      columns <- .dromas_sample_columns(con, table)
+      columns <- if (event && !drug_source) dromas_event_samples(con, table) else
+        .dromas_sample_columns(con, table)
       values <- NULL
       if (isTRUE(load)) {
         if (kind == "drug_vector") {
           values <- dromas_load_drug(con, project, anchor, metric = metric,
                                      censor_filter = censor_filter)
         } else if (kind == "omic_vector") {
-          m <- dromas_load_matrix(con, table, features = anchor)
+          m <- if (event) .dromas_load_event_matrix(con, table, anchor, columns) else
+            dromas_load_matrix(con, table, features = anchor)
           if (nrow(m) == 0L) stop("Feature not found: ", anchor, call. = FALSE)
           values <- stats::setNames(as.numeric(m[1, ]), colnames(m))
         } else {
@@ -150,9 +154,14 @@
           values <- if (is.character(selected) && length(selected) == 0L) {
             matrix(numeric(0), nrow = 0L, ncol = 0L,
                    dimnames = list(character(0), character(0)))
+          } else if (event && !drug_source) {
+            .dromas_load_event_matrix(con, table, per_project(project), selected)
           } else {
             .dromas_load_matrix_cached(con, table, features = per_project(project),
-                                       samples = selected)
+                                        samples = selected)
+          }
+          if (event && drug_source && identical(censor_filter, "measured")) {
+            values <- .dromas_mask_censored_drugs(con, project, values)
           }
         }
       }
@@ -188,7 +197,8 @@
 #' @noRd
 .dromas_cross_matched <- function(con, direction, drug_projects,
                                   omic_projects, anchor_sources,
-                                  screen_sources, tumor_type, min_samples) {
+                                  screen_sources, tumor_type, min_samples,
+                                  event = FALSE) {
   aliases <- dromas_sample_aliases(con)
   combos <- expand.grid(
     drug_project = drug_projects,
@@ -217,9 +227,14 @@
     } else if (inherits(screen, "error")) {
       problem <- conditionMessage(screen)
     } else {
-      matched <- .dromas_match_sample_columns(
-        screen$columns, anchor$columns, aliases
-      )
+      # Match events to drugs in the same order in both screen directions.
+      matched <- if (event && direction == "drugs") {
+        pair <- .dromas_match_sample_columns(anchor$columns, screen$columns, aliases)
+        pair[c("a", "b")] <- pair[c("b", "a")]
+        pair
+      } else {
+        .dromas_match_sample_columns(screen$columns, anchor$columns, aliases)
+      }
       # the tumor filter reads the drug project's annotation, so it always
       # applies to the drug side's sample names
       if (identical(direction, "features")) {
@@ -295,6 +310,17 @@
                                min_samples = 3L, features = NULL,
                                geneset_collection = NULL) {
   direction <- match.arg(direction)
+  event <- feature_type %in% .dromas_event_types
+  if (event) {
+    if (length(min_samples) != 1L || !is.finite(min_samples) ||
+        min_samples < 3L || min_samples != floor(min_samples)) {
+      stop("Event analysis needs an integer 'min_samples' of at least 3 per group", call. = FALSE)
+    }
+    censor_filter <- match.arg(censor_filter, c("all", "measured"))
+    if (censor_filter == "measured" && metric != "log10_ic50") {
+      stop("censor_filter = 'measured' is only available for metric 'log10_ic50'", call. = FALSE)
+    }
+  }
   if (identical(direction, "features")) {
     anchor_kind <- "drug_vector"
     screen_kind <- "omic_matrix"
@@ -319,15 +345,16 @@
   )
   combos <- .dromas_cross_matched(
     con, direction, drug_projects, omic_projects, anchor_sources,
-    screen_sources, tumor_type, min_samples
+    screen_sources, tumor_type, min_samples, event = event
   )
 
   list(con = con, direction = direction, anchor = anchor, metric = metric,
-       feature_type = feature_type, censor_filter = censor_filter,
+       feature_type = feature_type, event = event, censor_filter = censor_filter,
        geneset_collection = geneset_collection,
        anchor_projects = anchor_projects, anchor_kind = anchor_kind,
        screen_projects = screen_projects, screen_kind = screen_kind,
-       features = features, min_samples = min_samples, combos = combos,
+       features = features, min_samples = min_samples, tumor_type = tumor_type,
+       combos = combos,
        screen_samples = .dromas_cross_screen_samples(combos, screen_projects))
 }
 
@@ -364,14 +391,12 @@
 
   # A table that fails to load now invalidates its combinations exactly like a
   # resolution failure did in pass 1.
-  failed <- c(
-    Filter(function(source) inherits(source, "error"), anchor_sources),
-    Filter(function(source) inherits(source, "error"), screen_sources)
-  )
-  if (length(failed)) {
+  failed_anchor <- Filter(function(source) inherits(source, "error"), anchor_sources)
+  failed_screen <- Filter(function(source) inherits(source, "error"), screen_sources)
+  if (length(failed_anchor) || length(failed_screen)) {
     plan$combos <- lapply(plan$combos, function(combo) {
-      failure <- failed[[combo$anchor_project]]
-      if (is.null(failure)) failure <- failed[[combo$screen_project]]
+      failure <- failed_anchor[[combo$anchor_project]]
+      if (is.null(failure)) failure <- failed_screen[[combo$screen_project]]
       if (is.null(failure)) return(combo)
       combo$problem <- conditionMessage(failure)
       combo$n_matched <- NA_integer_
@@ -388,7 +413,8 @@
 
   list(direction = plan$direction, anchor = plan$anchor, metric = plan$metric,
        anchor_sources = anchor_sources, screen_sources = screen_sources,
-       combos = plan$combos, min_samples = plan$min_samples)
+       combos = plan$combos, min_samples = plan$min_samples, event = plan$event,
+       con = con, tumor_type = plan$tumor_type)
 }
 
 # One screen table of a plan, read the way .dromas_cross_load() reads it.
@@ -560,6 +586,7 @@
 #' @noRd
 .dromas_cross_combo_prepare <- function(setup, combo, block_rows = 4000L) {
   if (!is.null(combo$problem)) return(NULL)
+  if (isTRUE(setup$event)) return(.dromas_event_screen_prepare(setup, combo, block_rows))
   pairs <- .dromas_combo_pairs(setup, combo)
   # the anchor must vary; the pair workflow skips a constant one
   if (length(unique(pairs$anchor_values)) < 2L) return(NULL)
@@ -573,6 +600,7 @@
 # of the block that the pair count keeps, against the anchor.
 #' @noRd
 .dromas_cross_block_stats <- function(combo, prep, rows) {
+  if (isTRUE(prep$event)) return(.dromas_event_block_stats(combo, prep, rows))
   take <- rows[prep$ok[rows]]
   if (!length(take)) return(NULL)
   pairs <- prep$pairs
@@ -616,18 +644,29 @@
 
 #' Analyse every drug-dataset x omic-dataset combination
 #'
+#' Continuous features use Spearman correlation. Event features compare drug
+#' response by recorded event status using Wilcoxon rank sum and Cliff's delta.
+#' Samples are matched through harmonized identifiers. Event comparisons
+#' use samples present in the selected event table.
+#'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param drug_projects,omic_projects Character vectors of project names. Both
 #'   accept `"auto"`: drug side then uses every project with the requested
 #'   metric, omic side every project with the requested feature type.
 #' @inheritParams analyzeDrugOmicPair
+#' @param feature_type Omics type. Event types are `"mutation_gene"`,
+#'   `"mutation_site"` and `"fusion"`.
+#' @param min_samples Minimum complete pairs for continuous features, or
+#'   minimum samples per group for event features (at least three).
+#' @param zscore Z-score continuous omics values within each combination.
 #' @return A list with `feature`, `drug`, `feature_type`, `metric`,
 #'   `n_combinations` (every analysed combination), `data` (one row per study
 #'   that entered the pooled estimate), `meta` (pooled effect across those
 #'   studies), `overlap` (pairs of combinations that shared response samples
 #'   and were therefore not pooled twice), `skipped` (combinations with too
 #'   few matched samples and the reason) and `plots` (filled by the API
-#'   layer). `pairs` still carries every combination for the scatter grid.
+#'   layer). `pairs` carries every analysed combination for the figure grid.
+#'   Event rows include `n_event`, `n_no_event` and `n_excluded`.
 #' @export
 analyzeDrugOmicCross <- function(con, drug_projects = "auto",
                                  omic_projects = "auto", feature, drug,
@@ -667,29 +706,60 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
   rows <- list()
   pairs <- list()
   skipped <- .dromas_skipped_frame()
+  event <- setup$event
   for (combo in setup$combos) {
     reason <- combo$problem
-    stat <- NULL
+    n_matched <- combo$n_matched
     if (is.null(reason)) {
       stat <- .dromas_cross_one(setup, combo)
-      if (is.null(stat)) reason <- "One measurement is constant across samples"
+      if (event || !is.null(stat)) {
+        values <- .dromas_pair_values(
+          setup$screen_sources[[combo$screen_project]]$values,
+          setup$anchor_sources[[combo$anchor_project]]$values,
+          data.frame(a = combo[["a"]], b = combo[["b"]])
+        )
+      }
+      if (is.null(stat)) {
+        reason <- "One measurement is constant across samples"
+        if (event) {
+          n_matched <- length(values$drug)
+          n_event <- sum(values$expression == 1)
+          n_no_event <- n_matched - n_event
+          if (min(n_event, n_no_event) < min_samples) {
+            reason <- sprintf("Only %d event and %d no-record samples", n_event, n_no_event)
+          }
+        }
+      }
     }
     if (!is.null(reason)) {
       skipped <- rbind(skipped, data.frame(
         drug_project = combo$drug_project, omic_project = combo$omic_project,
-        n_matched = as.integer(combo$n_matched), reason = reason,
+        n_matched = as.integer(n_matched), reason = reason,
         stringsAsFactors = FALSE
       ))
       next
     }
-    # The per-combination values behind the scatter panel. The pair workflow
-    # z-scores the expression before it draws; Spearman is rank-based, so the
-    # z-score moves the plotted axis but not rho.
-    values <- .dromas_pair_values(
-      setup$screen_sources[[combo$screen_project]]$values,
-      setup$anchor_sources[[combo$anchor_project]]$values,
-      data.frame(a = combo[["a"]], b = combo[["b"]])
+    rows[[combo$key]] <- data.frame(
+      study = combo$key, dataset_type = combo$dataset_type,
+      effect = stat$effect, p = stat$p, n = stat$n,
+      stringsAsFactors = FALSE
     )
+    if (event) {
+      recorded <- values$expression == 1
+      rows[[combo$key]]$n1 <- rows[[combo$key]]$n_event <- stat$n1
+      rows[[combo$key]]$n2 <- rows[[combo$key]]$n_no_event <- stat$n2
+      rows[[combo$key]]$n_excluded <- stat$excluded
+      pairs[[combo$key]] <- list(
+        project = combo$drug_project, omics_project = combo$omic_project,
+        dataset_type = combo$dataset_type, table = combo$table,
+        effect = stat$effect, p_value = stat$p,
+        n_event = stat$n1, n_no_event = stat$n2, n_excluded = stat$excluded,
+        event_values = unname(values$drug[recorded]), no_values = unname(values$drug[!recorded]),
+        event_samples = values$samples[recorded], no_samples = values$samples[!recorded]
+      )
+      next
+    }
+    # Spearman is rank-based, so z-scoring only changes the plotted axis.
     if (isTRUE(zscore)) {
       s <- stats::sd(values$expression)
       values$expression <- if (is.finite(s) && s > 0) {
@@ -703,11 +773,6 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
       expression = values$expression, drug = values$drug,
       samples = values$samples, censor = values$censor, drug_metric = metric
     )
-    rows[[combo$key]] <- data.frame(
-      study = combo$key, dataset_type = combo$dataset_type,
-      effect = stat$effect, p = stat$p, n = stat$n,
-      stringsAsFactors = FALSE
-    )
   }
 
   data <- if (length(rows)) do.call(rbind, rows) else data.frame(
@@ -716,6 +781,9 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     stringsAsFactors = FALSE
   )
   n_combinations <- nrow(data)
+  if (event && !n_combinations) {
+    for (field in c("n1", "n2", "n_event", "n_no_event", "n_excluded")) data[[field]] <- integer(0)
+  }
   # The four combinations of CCLE/GDSC2 x CCLE/GDSC are not four independent
   # studies: the two omics tables paired with the same response dataset share
   # response samples. Keep one study per shared sample set before pooling,
@@ -723,8 +791,10 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
   # combination for the grid; the forest and `data` carry the pooled ones.
   probe <- data
   probe$feature_id <- rep(feature, nrow(probe))
-  independent <- .dromas_advanced_independent(setup$combos, probe)
-  data <- data[independent$used, , drop = FALSE]
+  independent <- .dromas_advanced_independent(setup$combos, probe, by_response = event)
+  used <- which(independent$used)
+  if (event) used <- used[.dromas_condis_pool_rows(probe[used, , drop = FALSE])]
+  data <- data[used, , drop = FALSE]
   rownames(data) <- NULL
 
   list(
@@ -736,7 +806,7 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     n_combinations = n_combinations,
     data = data,
     pairs = pairs,
-    meta = dromas_meta_concon(data),
+    meta = if (event) dromas_meta_condis(data) else dromas_meta_concon(data),
     overlap = independent$overlap,
     skipped = skipped,
     plots = NULL

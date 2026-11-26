@@ -131,7 +131,7 @@
 #' @param feature Feature id (gene, protein, ...).
 #' @param drug Drug name.
 #' @param feature_type Omics feature type, e.g. `"mRNA"`, `"cnv"`, `"meth"`,
-#'   `"mutation_gene"`, `"proteinms"`.
+#'   `"proteinms"`. Use [analyzeDrugEventPair()] for event features.
 #' @param metric `"auc"` (default) or `"log10_ic50"`.
 #' @param zscore Z-score the omics values within each project before testing
 #'   (default `TRUE`, matching the reference implementation).

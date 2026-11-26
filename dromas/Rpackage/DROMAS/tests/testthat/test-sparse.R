@@ -79,22 +79,17 @@ test_that("dromas_api_features() searches a sparse event list", {
   expect_true("TP53" %in% unlist(res$features))
 })
 
-test_that("dromas_api_batch() refuses a sparse feature type", {
+test_that("dromas_api_batch() screens a selected mutation gene from a sparse table", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
-  # event types belong to the pair/event layer, not the matrix screen
-  expect_error(
-    dromas_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
-                               feature_type = "mutation_gene")),
-    "sparse event list"
-  )
-  expect_error(
-    dromas_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
-                               feature_type = "fusion")),
-    "sparse event list"
-  )
+  res <- dromas_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
+                                   feature_type = "mutation_gene", features = "TP53"))
+  expect_identical(res$data$feature_id, "TP53")
+  expect_gte(res$data$n_event, 3L)
+  expect_gte(res$data$n_no_event, 3L)
+  expect_gt(nchar(res$plots$volcano), 1000L)
 })
 
 test_that("the project inventory separates screenable and sparse types", {
