@@ -754,51 +754,14 @@ td.action { white-space: nowrap; text-align: right; }
    placeholder id instead of the class */
 #inventory-plots .figures,
 #overlap-plots .figures,
-#df-plot .figures,
 #landscape-overlap .figures,
 #landscape-moa .figures { grid-template-columns: minmax(0, 1fr); }
 #landscape-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-#df-plot-block { margin-top: 26px; }
-/* The figure is opt-in: the checkbox reads as a control, not as body text. */
-.df-plot-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 4px 12px;
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 650;
-  cursor: pointer;
-}
-.df-plot-toggle input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-}
-#df-plot-controls { margin-top: 12px; }
-.df-plot-switch-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
-}
-.df-plot-switch-row .plot-switch { margin-top: 0; }
-.df-details { margin-top: 26px; }
-.df-details-title { font-size: clamp(1.2rem, 1.8vw, 1.5rem); }
-.df-plot-project {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.df-plot-project label { color: var(--muted); font-size: 0.94rem; }
 @media (max-width: 760px) {
   #landscape-plots { grid-template-columns: minmax(0, 1fr); }
 }
 
-.pair-results, .batch-results, #df-summary { scroll-margin-top: 24px; }
+.pair-results, .batch-results { scroll-margin-top: 24px; }
 .pair-results .figures, .batch-results .figures {
   grid-template-columns: minmax(0, 1fr);
   max-width: 52rem;
@@ -1005,10 +968,91 @@ td.action { white-space: nowrap; text-align: right; }
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Drug Feature details ---- */
-.df-detail { margin-top: 12px; }
-.df-detail-body { padding: 12px 15px 16px; border-top: 1px solid var(--line); }
-.df-detail-actions { margin-top: 12px; }
+/* ---- Drug Feature ---- */
+.df-form { padding: clamp(16px, 2.5vw, 26px); }
+.df-form h2 { font-size: clamp(1.5rem, 2.3vw, 1.85rem); }
+.df-query-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(3, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 12px 16px;
+  margin-top: 14px;
+}
+.df-drug-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+.df-drug-field .suggest-field { grid-area: 2 / 1 / 3 / -1; }
+#df-browse-drugs { grid-area: 1 / 2; padding-block: 0; }
+#df-run { min-height: 44px; padding-block: 8px; white-space: nowrap; }
+#df-status:not(:empty) { margin-top: 12px; }
+
+.df-results, .df-data { display: grid; grid-template-columns: minmax(0, 1fr); }
+.df-results { gap: clamp(24px, 3vw, 36px); margin-top: 20px; }
+.df-distribution { margin: 0; scroll-margin-top: 20px; }
+.df-distribution h2 { font-size: clamp(1.5rem, 2.5vw, 2rem); }
+.df-result-head, .df-plot-switch-row, .df-sample-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.df-result-head { justify-content: space-between; align-items: baseline; }
+.df-context { margin-top: 4px; overflow-wrap: anywhere; }
+.df-plot-switch-row { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.df-plot-switch-row .plot-switch { margin-top: 0; }
+.df-plot-switch-row .plot-switch button:disabled {
+  background: transparent;
+  opacity: 0.55;
+  cursor: default;
+}
+.df-plot-project { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.df-plot-project label, .df-sample-controls label { margin: 0; }
+.df-plot-project select { width: auto; min-width: 0; max-width: 100%; }
+#df-plot-status:not(:empty) { margin-top: 14px; }
+#df-plot-status[data-busy] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: clamp(10rem, 25vw, 18rem);
+  border-radius: var(--radius);
+  background: var(--tint);
+}
+.df-distribution .figures {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 52rem;
+  margin: 16px auto 0;
+}
+.df-distribution .figure-image-scroll { overflow-x: auto; overscroll-behavior-inline: contain; }
+.df-distribution .figure-image-scroll:focus-visible { outline-offset: -3px; }
+.df-distribution .figure-image-scroll img { min-width: 38rem; }
+.df-plot-scroll-note { display: none; }
+.df-data { gap: 12px; padding-top: 18px; border-top: 1px solid var(--line); }
+.df-data h2 { font-size: clamp(1.35rem, 2.1vw, 1.65rem); }
+#df-data-title { scroll-margin-top: 24px; }
+#df-summary .note, #df-sample-count { font-size: 0.93rem; }
+#df-summary td { white-space: nowrap; }
+.df-sample-controls select { width: min(100%, 20rem); }
+#drugfeature-result .result-details-body { padding: 0; }
+
+@media (max-width: 900px) {
+  .df-query-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #df-run { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 700px) {
+  .df-plot-scroll-note { display: block; margin-top: 12px; font-size: 0.93rem; }
+  .df-distribution .figures { margin-top: 6px; }
+}
+@media (max-width: 580px) {
+  .df-drug-field, .df-metric-field { grid-column: 1 / -1; }
+  #df-run { justify-self: stretch; }
+  .df-plot-switch-row .plot-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .df-plot-switch-row .plot-switch button { min-height: 44px; padding-inline: 6px; }
+  #df-summary th, #df-summary td { padding-inline: 10px; }
+  .df-sample-controls { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  #df-sample-count { grid-column: 2; }
+}
 
 /* ---- Browse Data annotation views ---- */
 .browse-form { margin: 18px 0 8px; }

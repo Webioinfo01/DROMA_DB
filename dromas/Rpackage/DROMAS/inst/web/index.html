@@ -166,47 +166,39 @@
       </header>
 
       <section data-tool-panel="drugfeature" aria-label="Drug feature">
-        <form class="tool-form" id="drugfeature-form">
-          <h2 id="drugfeature-title" tabindex="-1">Drug response by dataset</h2>
-          <p class="hint" id="drugfeature-hint">See where a drug was measured, then inspect its response values and sample annotations.</p>
-          <div class="form-groups">
-            <div class="form-group" role="group" aria-labelledby="drugfeature-group-query">
-              <h3 class="group-title" id="drugfeature-group-query">Query</h3>
-              <div class="group-field full-field">
-                <label for="df-drug">Drug</label>
-                <div class="suggest-field"><input id="df-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
-                <button class="text-button browse-link" id="df-browse-drugs" type="button">Browse all drugs &rarr;</button>
-              </div>
-              <div class="group-field">
-                <label for="df-metric">Drug sensitivity metric</label>
-                <select id="df-metric" required><option value="">Loading&hellip;</option></select>
-              </div>
+        <form class="tool-form df-form" id="drugfeature-form" aria-labelledby="drugfeature-title">
+          <h2 id="drugfeature-title" tabindex="-1">Drug response</h2>
+          <div class="df-query-fields">
+            <div class="group-field df-drug-field">
+              <label for="df-drug">Drug</label>
+              <div class="suggest-field"><input id="df-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+              <button class="text-button" id="df-browse-drugs" type="button">Browse all drugs</button>
             </div>
-            <div class="form-group form-filters" role="group" aria-labelledby="drugfeature-group-filters">
-              <h3 class="group-title" id="drugfeature-group-filters">Filters</h3>
-              <div class="group-field">
-                <label for="df-model">Model type</label>
-                <select id="df-model"><option value="all">All model types</option></select>
-              </div>
-              <div class="group-field">
-                <label for="df-tumor">Tumor type</label>
-                <select id="df-tumor"><option value="all">All tumor types</option></select>
-              </div>
-              <p class="group-note">Filters apply to annotated samples only. Samples without a matching annotation are kept and shown with an empty label.</p>
+            <div class="group-field df-metric-field">
+              <label for="df-metric">Response metric</label>
+              <select id="df-metric" required><option value="">Loading&hellip;</option></select>
             </div>
-          </div>
-          <div class="form-actions">
+            <div class="group-field">
+              <label for="df-model">Model type</label>
+              <select id="df-model"><option value="all">All model types</option></select>
+            </div>
+            <div class="group-field">
+              <label for="df-tumor">Tumor type</label>
+              <select id="df-tumor"><option value="all">All tumor types</option></select>
+            </div>
             <button class="button primary" id="df-run" type="submit">Show response <span aria-hidden="true">&rarr;</span></button>
-            <p class="status" id="df-status" role="status"></p>
           </div>
+          <p class="status" id="df-status" role="status"></p>
         </form>
-        <div class="results" id="df-summary"></div>
-        <div class="df-plot" id="df-plot-block" hidden>
-          <label class="df-plot-toggle" for="df-plot-enabled">
-            <input type="checkbox" id="df-plot-enabled" aria-controls="df-plot-controls">
-            Show response distribution
-          </label>
-          <div id="df-plot-controls" hidden>
+        <div class="df-results" id="df-results" hidden>
+          <section class="view-figure df-distribution" id="df-plot-block" aria-labelledby="df-plot-title">
+            <header class="df-result-head">
+              <div>
+                <h2 id="df-plot-title" tabindex="-1">Response distribution</h2>
+                <p class="note df-context" id="df-plot-context"></p>
+              </div>
+              <button class="text-button" id="df-view-data" type="button">View response data <span aria-hidden="true">&darr;</span></button>
+            </header>
             <div class="df-plot-switch-row">
               <div class="plot-switch" role="group" aria-label="Distribution views">
                 <button type="button" data-df-view="datasets" aria-pressed="true">By dataset</button>
@@ -220,12 +212,24 @@
               </div>
             </div>
             <p class="status" id="df-plot-status" role="status"></p>
-            <div class="figure-slot" id="df-plot"></div>
-          </div>
-        </div>
-        <div class="results df-details" id="df-details" hidden>
-          <h3 class="df-details-title">Sample response values</h3>
-          <div id="drugfeature-result"></div>
+            <div id="df-plot"></div>
+          </section>
+          <section class="df-data" aria-labelledby="df-data-title">
+            <h2 id="df-data-title" tabindex="-1">Dataset summary</h2>
+            <div id="df-summary"></div>
+          </section>
+          <section class="df-data" id="df-details" aria-labelledby="df-samples-title">
+            <header class="df-result-head">
+              <h2 id="df-samples-title">Sample response values</h2>
+              <button class="text-button" id="df-open-pair" type="button">Open in Pair analysis <span aria-hidden="true">&rarr;</span></button>
+            </header>
+            <div class="df-sample-controls">
+              <label for="df-sample-project">Dataset</label>
+              <select id="df-sample-project"></select>
+              <p class="note" id="df-sample-count"></p>
+            </div>
+            <div id="drugfeature-result"></div>
+          </section>
         </div>
       </section>
 

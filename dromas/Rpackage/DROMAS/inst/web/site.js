@@ -355,7 +355,11 @@ function figures(plots, captions, options = {}) {
   const holder = setId ? ` data-figure-set="${setId}"` : "";
   return `<div class="figures"${holder}>` + entries.map(([name, b64]) => {
     const caption = esc(captions[name] || name);
-    return `<figure data-figure-name="${esc(name)}"><img alt="${caption}" src="data:image/png;base64,${esc(b64)}">
+    const image = `<img alt="${caption}" src="data:image/png;base64,${esc(b64)}">`;
+    const media = options.scrollLabel
+      ? `<div class="figure-image-scroll" role="region" tabindex="0" aria-label="${esc(options.scrollLabel)}">${image}</div>`
+      : image;
+    return `<figure data-figure-name="${esc(name)}">${media}
       <figcaption>${caption}</figcaption>${figureActions(name, options)}</figure>`;
   }).join("") + "</div>";
 }
@@ -1971,9 +1975,7 @@ for (const side of crossSides) {
 // than the smallest page, so it never disappears while in use.
 const PAGE_SIZES = [10, 20, 50];
 
-// The paged body on its own. A caller that already owns a disclosure (the
-// Drug Feature dataset rows) inserts this instead of pagedDetails, so the
-// open/close control is not nested inside a second one.
+// The paged table body can be used on its own or inside pagedDetails().
 function pagedTable(rows, columns, label, pageSize = 10, filename = null,
                     rowAction = null) {
   const body = document.createElement("div");
@@ -4408,6 +4410,7 @@ const dfDrug = el("df-drug");
 const dfMetric = el("df-metric");
 const dfModel = el("df-model");
 const dfTumor = el("df-tumor");
+const dfSampleProject = el("df-sample-project");
 
 // The drug field is a search box over the catalogue, never a free text input:
 // every run must consume a catalogue value. `dfDrugPicked` records the value
@@ -4551,10 +4554,12 @@ function resetDrugFeature() {
 }
 
 function clearDrugFeature() {
-  el("df-summary").innerHTML = "";
-  el("drugfeature-result").innerHTML = "";
-  el("df-details").hidden = true;
-  resetDfPlot();
+  el("df-results").hidden = true;
+  el("df-summary").replaceChildren();
+  el("drugfeature-result").replaceChildren();
+  dfSampleProject.replaceChildren();
+  dfResult = null;
+  clearDfPlot();
 }
 
 function dfValueColumns(metric) {
@@ -4575,118 +4580,106 @@ function dfValueColumns(metric) {
   return columns;
 }
 
+function dfFilenamePart(value) {
+  return value.replace(/[^A-Za-z0-9_-]/g, "_");
+}
+
 function renderDrugFeature(data, query) {
-  if (!data.datasets || !data.datasets.length) {
-    clearDrugFeature();
-    el("df-summary").innerHTML =
-      `<p class="note">No annotated samples matched these filters for ${esc(query.drug)}.</p>`;
+  const datasets = data.datasets || [];
+  if (!datasets.length) {
+    setStatus("df-status", `No annotated samples matched these filters for ${query.drug}.`);
     return;
   }
   const drug = data.drug || query.drug;
-  const safe = value => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
-  const summary = data.datasets.map(d => ({
+  const summary = datasets.map(d => ({
     project: projectLabel(d.project),
     metric: d.metric,
     dataset_type: datasetLabel(d.dataset_type),
     n_samples: d.n_samples,
     n_measured: d.n_measured
   }));
-  let html = `<h2 tabindex="-1">${esc(drug)} response by dataset</h2>`;
-  html += `<p class="note">${esc([
-    metricLabel(query.metric),
-    query.data_type === "all" ? "all model types" : modelLabel(query.data_type),
-    query.tumor_type === "all" ? "all tumor types" : tumorLabel(query.tumor_type)
-  ].join(" · "))}</p>`;
-  html += tableBlock(summary, [
+  el("df-summary").innerHTML = tableBlock(summary, [
     { key: "project", label: "Dataset" },
-    { key: "dataset_type", label: "Model type" },
-    { key: "metric", label: "Metric", digits: 0 },
     { key: "n_measured", label: "Measured samples" },
-    { key: "n_samples", label: "Samples" }
+    { key: "n_samples", label: "Total samples" },
+    { key: "dataset_type", label: "Model type" },
+    { key: "metric", label: "Metric", digits: 0 }
   ], "Response by dataset", "No datasets measured this drug.",
-  `DROMAS_${safe(drug)}_response_summary`);
-  html += `<p class="note">${fmt(summary.length)} ${summary.length === 1 ? "dataset" : "datasets"}</p>`;
-  const summaryResult = el("df-summary");
-  summaryResult.innerHTML = html;
+  `DROMAS_${dfFilenamePart(drug)}_response_summary`) +
+    `<p class="note">${fmt(summary.length)} ${summary.length === 1 ? "dataset" : "datasets"}</p>`;
 
-  const result = el("drugfeature-result");
-  let details = "";
-  for (const [index, d] of data.datasets.entries()) {
-    details += `<details class="disclosure df-detail"${index === 0 ? " open" : ""}><summary><span>${esc(projectLabel(d.project))} response values</span><span class="disclosure-count">${fmt(d.n_measured)} of ${fmt(d.n_samples)} measured</span></summary>`;
-    details += `<div class="df-detail-body" data-df-body="${esc(d.project)}">`;
-    details += `<div class="table-actions df-detail-actions">`;
-    details += `<button class="button secondary" type="button" data-df-pair="${esc(d.project)}">Open in Pair analysis &rarr;</button></div>`;
-    details += `</div></details>`;
-  }
-  result.innerHTML = details;
-  el("df-details").hidden = false;
-
-  // The paged table is a live element (pager state and listeners), so it is
-  // appended inside the single dataset disclosure instead of stringified
-  // into it. One disclosure per dataset: the pager is not a second one.
-  for (const body of result.querySelectorAll("[data-df-body]")) {
-    const d = data.datasets.find(x => x.project === body.dataset.dfBody);
-    if (!d) continue;
-    body.prepend(pagedTable(d.values, dfValueColumns(d.metric),
-      `${d.project} samples`, 10,
-      `DROMAS_${safe(d.project)}_${safe(drug)}_response`));
-  }
-
-  result.querySelectorAll("[data-df-pair]").forEach(button => {
-    button.addEventListener("click", async () => {
-      const project = button.dataset.dfPair;
-      const metric = query.metric;
-      // The Pair form's selects cascade (project -> metric -> type -> omic),
-      // and assigning a value to a select that does not have that option is
-      // dropped silently. Fill the lists first, then set each value, so the
-      // form shows the dataset the reader clicked.
-      if (!pairsLoaded) await ensurePairFields().catch(() => {});
-      if (!pairPanelPrimed) {
-        pairPanelPrimed = true;
-        syncPairFields();
-      }
-      modelSelect.value = "all";
-      syncPairFields();
-      projectSelect.value = project;
-      syncPairFields();
-      if ([...metricSelect.options].some(option => option.value === metric)) {
-        metricSelect.value = metric;
-      }
-      syncPairFields();
-      pairDrug.value = drug;
-      syncPairFields();
-      closePairDrug();
-      location.hash = "pair";
-      renderNavigation(true);
-      if (projectSelect.value !== project) {
-        setStatus("pair-status",
-          `${projectLabel(project)} does not carry ${metricLabel(metric)}; the form shows ` +
-          `${projectSelect.value ? projectLabel(projectSelect.value) : "no dataset"}.`, true);
-      }
-    });
-  });
-
-  // Use the submitted filters for the figure and its downloads.
-  dfPlotState = {
+  dfResult = {
     query: { ...query, drug },
-    datasets: data.datasets,
+    datasets,
     view: "datasets",
-    project: data.datasets[0]?.project
+    plotProject: datasets[0].project
   };
+  const context = [drug, metricLabel(query.metric)];
+  if (query.data_type !== "all") context.push(modelLabel(query.data_type));
+  if (query.tumor_type !== "all") context.push(tumorLabel(query.tumor_type));
+  el("df-plot-context").textContent = context.join(" · ");
+  fillSelect(dfSampleProject, datasets.map(d => d.project), datasets[0].project, projectLabel);
+  renderDfSamples();
   syncDfViewButtons("datasets");
   syncDfViewAvailability();
   syncDfPlotProjects();
-  el("df-plot-block").hidden = false;
-  syncDfPlotControls();
-  if (!summaryResult.closest("[hidden]") && picker.root.hidden) {
-    summaryResult.querySelector("h2").focus({ preventScroll: true });
-    summaryResult.scrollIntoView({ block: "start" });
+  const results = el("df-results");
+  results.hidden = false;
+  loadDfPlot();
+  if (!results.closest("[hidden]") && picker.root.hidden) {
+    el("df-plot-title").focus({ preventScroll: true });
+    el("df-plot-block").scrollIntoView({ block: "start" });
   }
 }
 
-let dfPlotState = null;
+function renderDfSamples() {
+  const dataset = dfResult?.datasets.find(d => d.project === dfSampleProject.value);
+  if (!dataset) return;
+  const { project, metric, values, n_samples, n_measured } = dataset;
+  el("df-sample-count").textContent = `${fmt(n_measured)} of ${fmt(n_samples)} measured`;
+  const filename = `DROMAS_${dfFilenamePart(project)}_${dfFilenamePart(dfResult.query.drug)}_response`;
+  el("drugfeature-result").replaceChildren(pagedTable(values, dfValueColumns(metric),
+    `${projectLabel(project)} samples`, 10, filename));
+}
+
+async function openDfPair() {
+  const result = dfResult;
+  const project = dfSampleProject.value;
+  if (!result || !project) return;
+  const { drug, metric } = result.query;
+  if (!pairsLoaded) await ensurePairFields().catch(() => {});
+  if (result !== dfResult || project !== dfSampleProject.value) return;
+  // Fill the cascading options before setting the dataset, metric and drug.
+  pairPanelPrimed = true;
+  modelSelect.value = "all";
+  syncPairFields();
+  projectSelect.value = project;
+  syncPairFields();
+  if ([...metricSelect.options].some(option => option.value === metric)) {
+    metricSelect.value = metric;
+  }
+  syncPairFields();
+  pairDrug.value = drug;
+  syncPairFields();
+  closePairDrug();
+  location.hash = "pair";
+  renderNavigation(true);
+  if (projectSelect.value !== project) {
+    setStatus("pair-status", `Pair analysis shows ${projectSelect.value ? projectLabel(projectSelect.value) : "no dataset"} for ${metricLabel(metric)}. ${projectLabel(project)} is unavailable.`, true);
+  }
+}
+
+dfSampleProject.addEventListener("change", renderDfSamples);
+el("df-open-pair").addEventListener("click", openDfPair);
+el("df-view-data").addEventListener("click", () => {
+  const heading = el("df-data-title");
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start" });
+});
+
+let dfResult = null;
 const dfPlotCache = new Map();
-let dfPlotSeq = 0;
+let dfPlotRequest = null;
 
 // Same thresholds as plotDrugFeatureGroups(): a group needs five measured
 // values to be drawn, and age needs four bins' worth of annotated samples.
@@ -4722,8 +4715,7 @@ function dfGroupCounts(dataset, view) {
 }
 
 function dfEligibleProjects(view) {
-  if (!dfPlotState) return [];
-  return dfPlotState.datasets
+  return dfResult.datasets
     .filter(dataset => dfGroupCounts(dataset, view).ok)
     .map(dataset => dataset.project);
 }
@@ -4736,7 +4728,7 @@ function syncDfViewAvailability() {
       button.removeAttribute("title");
       continue;
     }
-    const ok = Boolean(dfPlotState) && dfEligibleProjects(view).length > 0;
+    const ok = dfEligibleProjects(view).length > 0;
     button.disabled = !ok;
     if (ok) {
       button.removeAttribute("title");
@@ -4748,113 +4740,88 @@ function syncDfViewAvailability() {
   }
 }
 
-// The figure is opt-in: the section stays a checkbox until the reader asks
-// for it, and a new query only draws when that box is checked.
-function syncDfPlotControls() {
-  const enabled = el("df-plot-enabled").checked;
-  el("df-plot-controls").hidden = !enabled;
-  if (!enabled) {
-    cancelDfPlot();
-    return;
-  }
-  loadDfPlot();
-}
-
-function cancelDfPlot() {
-  dfPlotSeq += 1;
-  el("df-plot").innerHTML = "";
-  el("df-plot-status").textContent = "";
-}
-
-function resetDfPlot() {
-  cancelDfPlot();
-  dfPlotState = null;
-  el("df-plot-block").hidden = true;
-  el("df-plot-controls").hidden = true;
-  syncDfViewButtons("datasets");
+function clearDfPlot() {
+  dfPlotRequest?.abort();
+  dfPlotRequest = null;
+  el("df-plot").replaceChildren();
+  setStatus("df-plot-status", "");
 }
 
 function syncDfPlotProjects() {
   const select = el("df-plot-project");
   const wrap = el("df-plot-project-wrap");
-  if (!dfPlotState) return;
-  const grouped = dfPlotState.view !== "datasets";
+  const grouped = dfResult.view !== "datasets";
   wrap.hidden = !grouped;
   if (!grouped) return;
-  const eligible = dfEligibleProjects(dfPlotState.view);
-  if (!eligible.includes(dfPlotState.project)) {
-    dfPlotState.project = eligible[0];
+  const eligible = dfEligibleProjects(dfResult.view);
+  if (!eligible.includes(dfResult.plotProject)) {
+    dfResult.plotProject = eligible[0];
   }
   const labels = new Map(eligible.map(project => {
-    const dataset = dfPlotState.datasets.find(entry => entry.project === project);
-    const counts = dfGroupCounts(dataset, dfPlotState.view);
+    const dataset = dfResult.datasets.find(entry => entry.project === project);
+    const counts = dfGroupCounts(dataset, dfResult.view);
     return [project, `${projectLabel(project)} (${counts.n} ${counts.unit})`];
   }));
-  fillSelect(select, eligible, dfPlotState.project,
+  fillSelect(select, eligible, dfResult.plotProject,
     project => labels.get(project) || project);
 }
 
 async function loadDfPlot() {
-  if (!dfPlotState || !el("df-plot-enabled").checked) return;
-  const { query, view, project } = dfPlotState;
+  clearDfPlot();
+  const { query, view, plotProject } = dfResult;
   const params = new URLSearchParams({ ...query, view });
   if (view !== "datasets") {
-    if (!project) {
-      el("df-plot").innerHTML = "";
-      el("df-plot-status").textContent =
-        "No dataset in this result has enough values for this view.";
+    if (!plotProject) {
+      setStatus("df-plot-status", "No dataset in this result has enough values for this view.");
       return;
     }
-    params.set("project", project);
+    params.set("project", plotProject);
   }
   const key = params.toString();
-  const seq = ++dfPlotSeq;
-  // Clear before the request: the switch already shows the new view, so a
-  // previous figure left in place reads as the answer to the new click.
-  el("df-plot").innerHTML = "";
-  el("df-plot-status").textContent = "Loading distribution…";
+  const controller = new AbortController();
+  const { signal } = controller;
+  dfPlotRequest = controller;
   try {
     let data = dfPlotCache.get(key);
     if (!data) {
-      data = await api(`/api/drug_feature_plot?${key}`);
-      if (seq !== dfPlotSeq) return;
+      setBusyStatus("df-plot-status", "Loading distribution…");
+      data = await api(`/api/drug_feature_plot?${key}`, { signal });
+      if (signal.aborted) return;
+      if (!data.plot) throw new Error("The server did not return a figure.");
       dfPlotCache.set(key, data);
     }
-    if (seq !== dfPlotSeq) return;
-    el("df-plot-status").textContent = "";
-    el("df-plot").innerHTML = figures({ plot: data.plot }, { plot:
-      view === "datasets"
-        ? "Box per dataset, points per sample; stored scale, no cross-dataset normalization"
-        : "Within-dataset groups; Kruskal-Wallis p in the figure subtitle; small groups hidden"
-    }, {
+    setStatus("df-plot-status", "");
+    const caption = view === "datasets"
+      ? "Boxes summarize datasets. Points show individual samples on the stored scale without cross-dataset normalization."
+      : "Boxes compare groups within the selected dataset. The subtitle reports the Kruskal–Wallis p-value and any excluded small groups.";
+    const plot = figures({ plot: data.plot }, { plot: caption }, {
       name: "DROMAS_drug_feature",
+      scrollLabel: "Response distribution chart",
       data: data.plot_data,
       file: format => api(`/api/drug_feature_plot?${key}&format=${format}`)
         .then(body => body.plot)
     });
+    el("df-plot").innerHTML =
+      `<p class="note df-plot-scroll-note">Scroll horizontally to see the full chart.</p>${plot}`;
   } catch (error) {
-    if (seq !== dfPlotSeq) return;
-    el("df-plot").innerHTML = "";
-    el("df-plot-status").textContent = `Could not load figure. ${error.message}`;
+    if (!signal.aborted) setStatus("df-plot-status", `Could not load figure. ${error.message}`, true);
+  } finally {
+    if (dfPlotRequest === controller) dfPlotRequest = null;
   }
 }
 
-el("df-plot-enabled").addEventListener("change", () => {
-  syncDfPlotControls();
-});
-
 for (const button of document.querySelectorAll("[data-df-view]")) {
   button.addEventListener("click", () => {
-    if (!dfPlotState || button.disabled) return;
-    syncDfViewButtons(button.dataset.dfView);
-    dfPlotState.view = button.dataset.dfView;
+    if (!dfResult || button.disabled) return;
+    dfResult.view = button.dataset.dfView;
+    syncDfViewButtons(dfResult.view);
     syncDfPlotProjects();
     loadDfPlot();
   });
 }
 el("df-plot-project").addEventListener("change", event => {
-  if (!dfPlotState) return;
-  dfPlotState.project = event.target.value;
+  if (!dfResult) return;
+  dfResult.plotProject = event.target.value;
   loadDfPlot();
 });
 
