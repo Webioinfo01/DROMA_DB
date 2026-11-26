@@ -12,7 +12,9 @@ plotMetaVolcano(
   labels = NULL,
   title = "Drug-omic screen",
   surface = c("light", "dark"),
-  use_q = FALSE
+  use_q = FALSE,
+  point_size = 2.3,
+  label_size = 3.4
 )
 }
 \arguments{
@@ -39,6 +41,12 @@ its own colour, so the reader can see it is not a hit).}
 with light marks, for a dark background).}
 
 \item{use_q}{Use \code{q_value} for the vertical axis and significance cutoff.}
+
+\item{point_size}{Size of a point, in mm. The browser figure keeps the
+default; a manuscript panel at 17 pt type and a wider page can raise it.}
+
+\item{label_size}{Size of a gene label, in mm. Same reasoning as
+\code{point_size}.}
 }
 \value{
 A ggplot object. Its data carries \code{q_value} (when the table has

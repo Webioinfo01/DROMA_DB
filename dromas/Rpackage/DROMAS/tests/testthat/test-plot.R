@@ -341,3 +341,38 @@ test_that("the pair API honours the surface parameter", {
   expect_equal(dim(img)[3], 4L)
   expect_lt(min(img[, , 4]), 1)
 })
+
+test_that("the volcano carries the mark sizes a page needs", {
+  # The browser draws at 7 x 5 in with the defaults; a manuscript panel at
+  # 17 pt type asks for bigger marks. The two sizes are the only marks a
+  # theme cannot reach, so they travel as arguments.
+  screen <- data.frame(
+    feature_id = c("EGFR", "CDH1", "ZEB1", "NS1"),
+    effect_size = c(-0.41, -0.28, 0.29, 0.02),
+    p_value = c(1e-6, 2e-4, 3e-4, 0.8),
+    stringsAsFactors = FALSE
+  )
+  p <- plotMetaVolcano(screen, effect_threshold = 0.2,
+                       point_size = 4.2, label_size = 4.6)
+  points <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && is.null(l$aes_params$shape)
+  }, p$layers)
+  expect_length(points, 1L)
+  expect_equal(points[[1]]$aes_params$size, 4.2)
+
+  repel <- Filter(function(l) inherits(l$geom, "GeomTextRepel"), p$layers)
+  expect_length(repel, 1L)
+  expect_equal(repel[[1]]$aes_params$size, 4.6)
+
+  # the ring around a labelled point grows with it, and the default keeps
+  # the browser's 3.6 mm
+  ring <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && identical(l$aes_params$shape, 21)
+  }, p$layers)
+  expect_equal(ring[[1]]$aes_params$size, 6.3)
+  plain <- plotMetaVolcano(screen)
+  plain_ring <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && identical(l$aes_params$shape, 21)
+  }, plain$layers)
+  expect_equal(plain_ring[[1]]$aes_params$size, 3.6)
+})

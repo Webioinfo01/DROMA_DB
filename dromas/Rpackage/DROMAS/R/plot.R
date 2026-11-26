@@ -683,13 +683,18 @@ createForestPlot <- function(x, meta = NULL,
 #' @param surface `"light"` (white card) or `"dark"` (transparent background
 #'   with light marks, for a dark background).
 #' @param use_q Use `q_value` for the vertical axis and significance cutoff.
+#' @param point_size Size of a point, in mm. The browser figure keeps the
+#'   default; a manuscript panel at 17 pt type and a wider page can raise it.
+#' @param label_size Size of a gene label, in mm. Same reasoning as
+#'   `point_size`.
 #' @return A ggplot object. Its data carries `q_value` (when the table has
 #'   one), the plotted value (`log_p` or `log_q`) and a `labelled` column.
 #' @export
 plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
                             label_top = 5, labels = NULL,
                             title = "Drug-omic screen",
-                            surface = c("light", "dark"), use_q = FALSE) {
+                            surface = c("light", "dark"), use_q = FALSE,
+                            point_size = 2.3, label_size = 3.4) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   event <- FALSE
@@ -745,7 +750,7 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   ggplot2::ggplot(df, ggplot2::aes(x = .data$effect_size,
                                    y = .data[[log_column]])) +
     ggplot2::geom_point(ggplot2::aes(colour = .data$group),
-                        alpha = 0.55, size = 2.3) +
+                        alpha = 0.55, size = point_size) +
     ggplot2::scale_colour_manual(
       values = c(Up = pal$up, Down = pal$down, NS = pal$ns),
       guide = "none") +
@@ -760,13 +765,14 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
     # direction.
     ggplot2::geom_point(
       data = labelled,
-      shape = 21, fill = NA, colour = pal$ring, stroke = 0.7, size = 3.6,
+      shape = 21, fill = NA, colour = pal$ring, stroke = 0.7,
+      size = max(3.6, point_size * 1.5),
       show.legend = FALSE
     ) +
     ggrepel::geom_text_repel(
       data = labelled,
       ggplot2::aes(label = .data$feature_id),
-      size = 3.4, colour = pal$text, seed = 1L, force = 8,
+      size = label_size, colour = pal$text, seed = 1L, force = 8,
       max.overlaps = 20, box.padding = 0.45, point.padding = 0.3,
       min.segment.length = 0.5, segment.colour = pal$muted,
       segment.size = 0.3) +
