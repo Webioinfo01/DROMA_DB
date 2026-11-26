@@ -20,7 +20,9 @@ exclusive with \code{max_features}), \code{top_n}, \code{label_top} (automatic l
 per direction, 0-10), \code{labels} (explicit feature ids to label instead,
 at most 20), \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}) and \code{plot_data}
 (default \code{TRUE}; set \code{FALSE} to skip the table behind the figure when
-the screen has tens of thousands of rows).}
+the screen has tens of thousands of rows). \code{p_threshold},
+\code{effect_threshold} and \code{use_q} flag hits and draw the volcano; they never
+change which items the screen tests.}
 }
 \value{
 A list with \code{project}, \code{omics_project} (the source of the feature

@@ -1433,7 +1433,9 @@ dromas_api_cross <- function(con, params) {
 #'   per direction, 0-10), `labels` (explicit feature ids to label instead,
 #'   at most 20), `format` (`"png"`, `"svg"` or `"pdf"`) and `plot_data`
 #'   (default `TRUE`; set `FALSE` to skip the table behind the figure when
-#'   the screen has tens of thousands of rows).
+#'   the screen has tens of thousands of rows). `p_threshold`,
+#'   `effect_threshold` and `use_q` flag hits and draw the volcano; they never
+#'   change which items the screen tests.
 #' @return A list with `project`, `omics_project` (the source of the feature
 #'   matrix), `data` (top hits), counts, `feature_match` (when `features` was
 #'   given: requested, matched and unmatched names), `n_labelled`,

@@ -877,22 +877,9 @@ function enrichSource(payload) {
   };
 }
 
-// Validate the form's bounds while allowing typed cutoffs between spinner steps.
-function validateScreenForm(form) {
-  const cutoffs = [...form.querySelectorAll("[data-threshold]")];
-  const steps = cutoffs.map(input => input.step);
-  cutoffs.forEach(input => { input.step = "any"; });
-  try {
-    return form.reportValidity();
-  } finally {
-    cutoffs.forEach((input, index) => { input.step = steps[index]; });
-  }
-}
-
-function syncScreenSettings(id, settings, view) {
-  el(`${id}-significance`).value = settings.use_q ? "q" : "p";
-  el(`${id}-p`).value = settings.p_threshold;
-  el(`${id}-effect`).value = settings.effect_threshold;
+// The cuts stay with the figure; only the label choice follows the panel
+// across screens (a gene list is often the point of the comparison).
+function syncLabelSettings(settings, view) {
   view.labelTop = settings.label_top;
   view.labels = settings.labels || [];
 }
@@ -916,13 +903,19 @@ function significanceReply(reply, settings) {
   return reply;
 }
 
-// The volcano's own settings: the two cuts the screen used and the labels it
-// drew. They sit beside the figure because that is where the reader asks
-// "what does this look like at a tighter cut?", and none of them changes a
-// correlation -- a threshold decides which tested rows are flagged, a label
-// decides which points are named -- so applying them is a redraw of the
-// answer, never a new experiment.
+// The volcano's own settings: the two cuts that flag hits and the labels it
+// draws. The screen tests every feature; these sit beside the figure because
+// that is where the reader asks "what does this look like at a tighter cut?",
+// and neither changes a correlation -- a threshold decides which tested rows
+// are flagged, a label decides which points are named -- so applying them is
+// a redraw of the answer, never a new experiment.
 const VOLCANO_LABEL_CAP = 20;
+// The cuts the figure's first draw starts from. The screen form does not set
+// them, so a screen always tests the same items whatever the reader chooses
+// later beside the figure.
+const SCREEN_PLOT_DEFAULTS = Object.freeze({
+  use_q: false, p_threshold: 0.05, effect_threshold: 0.2
+});
 
 function volcanoLabelList(text) {
   return [...new Set(String(text).split(/[\s,;]+/)
@@ -3124,9 +3117,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     omic_project: el("batch-omic-project").value,
     feature_type: el("batch-ftype").value,
     metric: el("batch-metric").value,
-    p_threshold: Number(el("batch-p").value),
-    use_q: el("batch-significance").value === "q",
-    effect_threshold: Number(el("batch-effect").value),
+    // The screen tests every item; these cuts only shape the figure and the
+    // hit counts, and the reader retunes them beside it.
+    ...SCREEN_PLOT_DEFAULTS,
     label_top: batchView.labelTop,
     min_samples: minSamples(el("batch-min-samples")),
     top_n: 25,
@@ -3220,7 +3213,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
         const next = significanceReply(await post("/api/batch", settings, signal), settings);
         signal.throwIfAborted();
         if (!body.isConnected) return;
-        syncScreenSettings("batch", settings, batchView);
+        syncLabelSettings(settings, batchView);
         draw(next, settings);
         setStatus("batch-status", statusLine(next));
       }, event));
@@ -3232,7 +3225,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   el("batch-omic-project").value && el("batch-ftype").value &&
   batchAnchorState.ok !== false &&
   (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()),
-  false, { validate: validateScreenForm });
+  false);
 
 // A result computed under another minimum-sample threshold must not stay on
 // screen, so every panel that sends the threshold resets when it changes.
@@ -3560,9 +3553,9 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     omic_projects: [...batchAdv.omicSet],
     feature_type: batchAdv.ftype.value,
     metric: batchAdv.metric.value,
-    p_threshold: Number(el("batch-adv-p").value),
-    use_q: el("batch-adv-significance").value === "q",
-    effect_threshold: Number(el("batch-adv-effect").value),
+    // The screen tests every item; these cuts only shape the pooled figure
+    // and the hit counts, and the reader retunes them beside it.
+    ...SCREEN_PLOT_DEFAULTS,
     label_top: batchAdvView.labelTop,
     min_samples: minSamples(el("batch-adv-min-samples")),
     top_n: 100,
@@ -3769,7 +3762,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         if (!body.isConnected) return;
         view = settings;
         state = { ...data, ...next };
-        syncScreenSettings("batch-adv", settings, batchAdvView);
+        syncLabelSettings(settings, batchAdvView);
         draw();
         setStatus("batch-adv-status", statusLine(state));
       }, event));
@@ -3779,7 +3772,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&
   (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()),
-  false, { stopLabel: "Stop screening", validate: validateScreenForm });
+  false, { stopLabel: "Stop screening" });
 
 watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
 

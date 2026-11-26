@@ -362,8 +362,6 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .group-title, .full-field, .group-note, .form-filters { grid-column: 1 / -1; }
 .group-field { min-width: 0; }
 .form-filters { column-gap: var(--column-gap); }
-/* both batch screens have exactly three settings: keep them on one row */
-.form-filters-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .form-anchor, .form-datasets {
   grid-column: 1 / -1;
 }

@@ -217,13 +217,18 @@ placeholder; the figure's Data (CSV) is still the full result.
 
 Cross adjusts the p-values across the studies that entered its pooled estimate
 using Benjamini–Hochberg. Batch adjusts across the tested items in the screen.
-Both table values are available for filtering and CSV export. The significance
-spinners move in 0.01 increments and accept typed cutoffs such as 0.005.
+Both table values are available for filtering and CSV export, and the
+significance filters move in 0.01 increments and accept typed cutoffs such as
+0.005.
 
-Plot settings use p by default. Selecting q updates the vertical axis, cutoff,
-hit counts and automatic labels together. Single dataset redraws from the API
-screen cache, and Advanced redraws from the pooled table the task kept. `Labels per side`
-annotates 0–10 extreme hits per direction (at most 20); naming genes instead
+The screen form only decides what is tested (feature limit, minimum samples).
+The significance and effect cutoffs belong to the figure, where they can be
+retuned without running the screen again. Plot settings start at p ≤ 0.05 and
+|effect| ≥ 0.2 and use p by default; selecting q updates the vertical axis,
+cutoff, hit counts and automatic labels together. Single dataset redraws from
+the API screen cache, and Advanced redraws from the pooled table the task
+kept. `Labels per side` annotates 0–10 extreme hits per direction (at most
+20); naming genes instead
 of the automatic tails replaces them, matched case-insensitively against the
 screened table, and a name the screen did not test is reported rather than
 silently dropped. What the figure annotates travels into its CSV as

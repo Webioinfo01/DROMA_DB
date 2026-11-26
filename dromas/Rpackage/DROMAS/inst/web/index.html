@@ -441,7 +441,7 @@
                 </div>
               </div>
             </div>
-            <div class="form-group form-filters form-filters-3" role="group" aria-labelledby="batch-group-settings">
+            <div class="form-group form-filters" role="group" aria-labelledby="batch-group-settings">
               <h3 class="group-title" id="batch-group-settings">Screen settings</h3>
               <div class="group-field feature-limit-field">
                 <label for="batch-max"><span id="batch-max-label">Feature limit</span> <span class="optional">Optional</span></label>
@@ -454,18 +454,6 @@
               <div class="group-field">
                 <label for="batch-min-samples">Minimum samples <span class="optional" id="batch-min-unit"></span></label>
                 <input id="batch-min-samples" type="number" value="3" min="3" step="1" required>
-              </div>
-              <div class="group-field">
-                <label for="batch-significance">Significance cutoff</label>
-                <div class="threshold-controls">
-                  <select id="batch-significance"><option value="p">p-value</option><option value="q">q-value</option></select>
-                  <span aria-hidden="true">≤</span>
-                  <input id="batch-p" aria-label="Maximum p- or q-value" type="number" value="0.05" step="0.01" min="0" max="1" data-threshold required>
-                </div>
-              </div>
-              <div class="group-field">
-                <label for="batch-effect">Minimum absolute effect</label>
-                <input id="batch-effect" type="number" value="0.2" step="0.05" min="0" max="1" data-threshold required>
               </div>
             </div>
           </div>
@@ -546,7 +534,7 @@
                 </div>
               </div>
             </div>
-            <div class="form-group form-filters form-filters-3" role="group" aria-labelledby="batch-adv-group-settings">
+            <div class="form-group form-filters" role="group" aria-labelledby="batch-adv-group-settings">
               <h3 class="group-title" id="batch-adv-group-settings">Screen settings</h3>
               <div class="group-field feature-limit-field">
                 <label for="batch-adv-max"><span id="batch-adv-max-label">Feature limit</span> <span class="optional">Optional</span></label>
@@ -559,18 +547,6 @@
               <div class="group-field">
                 <label for="batch-adv-min-samples">Minimum samples <span class="optional" id="batch-adv-min-unit">per dataset</span></label>
                 <input id="batch-adv-min-samples" type="number" value="3" min="3" step="1" required>
-              </div>
-              <div class="group-field">
-                <label for="batch-adv-significance">Significance cutoff</label>
-                <div class="threshold-controls">
-                  <select id="batch-adv-significance"><option value="p">p-value</option><option value="q">q-value</option></select>
-                  <span aria-hidden="true">≤</span>
-                  <input id="batch-adv-p" aria-label="Maximum p- or q-value" type="number" value="0.05" step="0.01" min="0" max="1" data-threshold required>
-                </div>
-              </div>
-              <div class="group-field">
-                <label for="batch-adv-effect">Minimum absolute effect</label>
-                <input id="batch-adv-effect" type="number" value="0.2" step="0.05" min="0" max="1" data-threshold required>
               </div>
             </div>
           </div>
