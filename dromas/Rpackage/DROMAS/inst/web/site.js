@@ -155,8 +155,12 @@ function delay(ms) {
 // one holding the process; this waits for that one and asks again, which is
 // what the synchronous endpoints did by blocking. A screen of the same
 // request returns the running task's id instead, so a reload joins the work.
+// A submit keeps asking for ten minutes: a cold screen is 20-50 s on a small
+// server, and a page that gave up at two reported "busy" while it was next
+// in line. This is the same patience DROMAS_MCP_QUEUE_WAIT gives the MCP
+// adapter (mcp/server.py).
 async function submitTask(body, onProgress, signal) {
-  const deadline = Date.now() + 120000;
+  const deadline = Date.now() + 600000;
   let lastMessage = "";
   for (;;) {
     // a stop asked for while waiting for a slot: nothing has run, so there is
