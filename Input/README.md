@@ -10,7 +10,7 @@
 ```
 Input/
 ├── droma.sqlite            2.5G  预训练+微调主库（GDSC2 细胞系 + 全部类器官/PDX 药敏与组学 + CMP_mRNA）
-├── ctrdb.sqlite            426M  验证：46 张队列表（表达，全部 log2）；响应标注在 droma 的 sample_anno
+├── ctrdb.sqlite            444M  验证：46 张队列表（表达，全部 log2；RNA-seq 为 log2(CPM+1)）；响应标注在 droma 的 sample_anno
 ├── raw/                     20G  验证原始数据（下载即得，不再变动）
 │   ├── TCGA_raw/                 10 项目 5,054 个 GDC STAR counts TSV
 │   ├── cbioportal_tcga/          临床 + 用药 + OS
@@ -373,8 +373,8 @@ GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺
 `TCGA_LGG` 55、`TCGA_PRAD` 21）。后三者不在 `processed/tcga/` 的 9 个瘤种里，无法使用。
 
 ⚠️ **pancreatic/Gemcitabine 那 46 例优先用 `processed/tcga/pancreatic`，而不是 `ctrdb.sqlite`**：
-`TCGA_PAAD` 现在已是 log2(count+1)（2026-11-24 转换），但它是**逐基因原始计数取对数**，
-没做 TPM 归一化，也没做基因聚合，与训练端的 log2(TPM+1) 不是同一测度。这 46 个样本**全部**已在
+`TCGA_PAAD` 现在已是 log2(CPM+1)（2026-11-26 转换），做了样本文库大小归一化，但仍是逐基因
+counts 深度归一化，没做 TPM 长度归一化，与训练端的 log2(TPM+1) 不是同一测度。这 46 个样本**全部**已在
 `processed/tcga/pancreatic` 里（log2(TPM+1)，178 患者）。正确做法：
 **表达用 `processed/tcga/pancreatic`，标签用 CTRDB 的 R/NR**——同为 RNA-seq，省一次域对齐。
 
@@ -391,11 +391,12 @@ GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺
 5. ⚠️ **`2-Fluoropyrimidine`（colon 24 条，R 12/NR 12）疑似误标**：化学上是嘧啶片段
    而非临床药名，可能是 5-FU 或卡培他滨的类名。用前必须回原文核对。
 
-**数值尺度（2026-11-24 起库内统一为 log2）**：`ctrdb.sqlite` 的 46 张表**全部以 log2 存储**，
-由 `scripts/ctrdb_log2.py` 一次性转换写入（原始库留底在 `others/backup/ctrdb_raw.sqlite`，
-不入 git）。转换前的来源尺度分四类——28 张已是 log2；15 张 RNA-seq 是原始整数计数
-（max 10⁵–10⁷）；`GSE5122` 是线性强度（中位 286）；`GSE9782` 是含负值的 MAS5 signal。
-`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，**不可用**，未转换。
+**数值尺度（2026-11-26 起 RNA-seq 为 log2(CPM+1)，其余仍为来源 log2）**：
+`ctrdb.sqlite` 的 46 张表**全部以 log2 存储**，由 `scripts/ctrdb_log2.py` 一次性转换写入
+（原始库留底在 `others/backup/ctrdb_raw.sqlite`，不入 git）。来源尺度分四类——28 张已是 log2；
+15 张 RNA-seq 是原始整数计数（max 10⁵–10⁷），现为 **`log2(CPM+1)`**（按样本文库大小归一化）；
+`GSE5122` 是线性强度（中位 286），现为 `log2(x+1)`；`GSE9782` 是含负值的 MAS5 signal，
+现为 `log2(max(x,1))`。`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，**不可用**，未转换。
 
 各表口径登记在包内清单 `dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`
 （`dromas_ctrdb_cohorts()` 读取），三列各管一件事：
@@ -403,38 +404,53 @@ GSE9782 的 478 条里地塞米松那 140 条（`CTR_Microarray_137`）整体缺
 | 列 | 含义 | 现值 |
 |---|---|---|
 | `source_scale` | 来源原本的尺度 | `log2` / `counts` / `linear` / `mas5` / `constant` |
-| `applied_rule` | 转换时施加的规则 | `identity`（28）/ `log2p1`（16）/ `log2clamp1`（1） |
+| `applied_rule` | 转换时施加的规则 | `identity`（29：28 张 log2 + 1 张常数表）/ `log2cpm1`（15）/ `log2p1`（1）/ `log2clamp1`（1） |
 | `log2_rule` | R 包读取时施加的规则 | **全部 `identity`**（已是 no-op） |
 
-同样的来源信息也写进了库内两张元数据表（`ctrdb_meta`、`ctrdb_cohorts`），
-所以直接用 sqlite3 打开也能查到每个队列的来源尺度，不必再翻清单。
+同样的来源信息也写进了库内两张元数据表（`ctrdb_meta`、`ctrdb_cohorts`；后者的列与清单一致），
+所以直接用 sqlite3 打开也能查到每个队列的来源尺度，不必再翻清单。`ctrdb_meta` 另记
+`rna_seq_normalization = log2(CPM+1)`。
 
-- **`log2p1` = `log2(max(x,0)+1)`**，可逆（`2^x − 1`）；**`log2clamp1` = `log2(max(x,1))`**，
-  **有损**：`GSE9782` 中 15,583 个小于 1 的值（含 README 旧版记的 0.96% 负值，以及 0–1 之间的正值）
-  全部压成 0，原值只在留底库里。
+- **`log2cpm1` = `log2(x / colsum(x) × 10⁶ + 1)`**：按**每个样本自己的文库大小**归一化，
+  去掉"测序深度深 = 表达高"的假信号。它不是同一样本内的单调变换，因此会改变逐队列的
+  Cliff's delta / Wilcoxon / AUROC 数字（GSE163882 的 CACNA1H×Paclitaxel 就变了）；
+  这是修缺陷，不是引入噪声。它**不能只从转换后的表反推回 counts**（缺文库大小），
+  原始 counts 在留底库里。
+- ⚠️ **低深度样本仍在库里**：GSE163882 有 23/221 个样本 total counts <1e6（最小 1.45×10⁴），
+  GSE196434 有 3/42、GSE186332 有 4/57、GSE122246 有 2/24。CPM 会把这些样本按 1e6 放大，
+  噪声也一起放大。做逐队列统计前建议按 `total counts ≥ 1e6`（或更严的 5e6）过滤，并在
+  clinical ledger 里记录剔除了谁；库本身保留全部样本，不静默删。
+- **`log2p1` = `log2(max(x,0)+1)`**（仅 `GSE5122`），可逆（`2^x − 1`）；
+  **`log2clamp1` = `log2(max(x,1))`**（仅 `GSE9782`），**有损**：15,583 个小于 1 的值
+  （其中负值 14,327 个，占 0.96%；其余是 0–1 之间的正值）全部压成 0，原值只在留底库里。
 - 逐基因猜尺度的旧实现（`max > 50`）已废弃：计数表里 32–74% 的基因会被漏掉，
   同一张表内一半 log2 一半原始计数。读数一律走 `dromas_load_patient_expression()`，
   返回值都是 log2；`log_transform = FALSE` 现在等价于 `TRUE`（规则为 identity）。
-- **验收**：新库按 `log_transform = FALSE` 读出的值与旧库按 `TRUE` 读出的值
-  在 45 张可用表上逐位相同（`identical()`，含 TCGA_PAAD 58,387×46 与 GSE9782 4,412×338 全矩阵），
-  所以任何已报告的数字都不变。
-- **数据只在 mac 本地**：`Input/ctrdb.sqlite` 已就地换成 log2 版（350M → 426M），
+- **验收**：`--verify` 按清单规则逐格重算，与写入文件比对。2026-11-26 重建后
+  46 张表 **53,127,950 个单元格全部一致**；28 张 `identity`、`GSE5122`、`GSE9782`
+  （以及不可用的 `GSE59515`）的值与旧库逐位相同，15 张 counts 表则按新规则改变（预期变化，不是回归）。
+- **数据只在 mac 本地**：`Input/ctrdb.sqlite` 已就地换成新库（350M → 444M），
   原始库留底在 `others/backup/ctrdb_raw.sqlite`，不需要任何服务器同步。
-  重建与验收：`python3 Input/scripts/ctrdb_log2.py --check`，再
-  `--out <新文件>`，最后 `--verify <新文件>`（逐格比对 5,312 万个单元格）。
+  重建与验收（从原始备份重建，**不要**拿已转换的库当输入）：
+  `python3 Input/scripts/ctrdb_log2.py --check --db Input/others/backup/ctrdb_raw.sqlite`，
+  再
+  `python3 Input/scripts/ctrdb_log2.py --db Input/others/backup/ctrdb_raw.sqlite --out <新文件>`，
+  最后
+  `python3 Input/scripts/ctrdb_log2.py --db Input/others/backup/ctrdb_raw.sqlite --verify <新文件>`。
   若哪天库被换回旧版，R 包按 `identity` 原样返回的就是未取 log 的原始计数，
   临床验证会静默出错——所以换算规则的唯一真实来源是 `ctrdb_meta` /
   `ctrdb_cohorts` 两张表，读库时先看一眼。
 
-**换算后仍有平台偏移**：RNA-seq 的 `log2(count+1)` 与微阵列的 log2 强度同量纲，
-但整体偏高约 1–3 个单位（GAPDH 微阵列中位 ~13、RNA-seq ~16.5）。逐队列统计
-（Cliff's delta / Wilcoxon / 逐队列 AUROC）不受单调变换影响。
+**换算后仍有平台偏移**：RNA-seq 的 `log2(CPM+1)` 与微阵列的 log2 强度同量纲，
+但整体偏高约 1–3 个单位（GAPDH 微阵列中位 ~13、RNA-seq ~16.5）。CPM 去掉的是样本间
+深度差，不是平台差；平台偏移仍在。逐队列统计（Cliff's delta / Wilcoxon / 逐队列 AUROC）
+仍是主口径，但要注意它们是**深度归一化之后**的统计量。
 
 **跨队列合并的口径（2026-11-22 起）**：合并证据一律走逐队列统计量的 meta——
 delta 用 `dromas_meta_condis`，AUROC 用 `dromas_meta_auc`（logit 尺度、REML、
 Hanley-McNeil SE）。**不再把各队列原始表达值拼成一条合并 ROC 当主指标**：
 队列响应率 14%–87%、平台还差 1–3 个单位，拼接值有相当一部分在测"样本来自
-哪个队列"（CACNA1H×Paclitaxel：拼接 0.669，meta 合并 0.612；Imatinib×ESR1：
+哪个队列"（CACNA1H×Paclitaxel：拼接 0.682，meta 合并 0.627；Imatinib×ESR1：
 拼接 0.549，meta 合并 0.655——两个方向都出现过）。拼接值保留在
 `merged_roc_auc`，仅供口径对照。
 

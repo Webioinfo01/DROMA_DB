@@ -1,37 +1,44 @@
 #!/usr/bin/env python3
-"""ctrdb_log2.py -- bring every CTRDB expression table onto the log2 scale.
+"""ctrdb_log2.py -- bring every CTRDB expression table onto a documented
+log2 scale.
 
 Why
 ---
-``Input/ctrdb.sqlite`` stored its 46 cohort tables on whatever scale the
-source used: 28 were already log2, 15 were raw RNA-seq counts, one was
-linear microarray intensity and one was MAS5 signal with negative values.
-The DROMAS package brought them to log2 at read time, from the per-cohort
-rules in ``dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv``.
-
-That put the same decision in two places (the file and the reader) and left
-the file unable to answer "is this logged?" on its own. This script applies
-the manifest rules once, into the database, so the stored value is the
-analysed value:
+``Input/ctrdb.sqlite`` stores 46 cohort tables that arrived on four different
+scales: 28 were already log2, 15 were raw RNA-seq counts, one was linear
+microarray intensity and one was MAS5 signal with negative values.  The
+manifest in ``dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`` records
+what each one was; this script applies that rule once, into the database, so
+the stored value is the analysed value:
 
     identity       already log2, copied as stored
-    log2p1         log2(max(x, 0) + 1)        raw counts, linear intensity
-    log2clamp1     log2(max(x, 1))            MAS5 signal (negatives -> 0)
+    log2p1         log2(max(x, 0) + 1)              linear intensity
+    log2clamp1     log2(max(x, 1))                  MAS5 (negatives -> 0)
+    log2cpm1       log2(x / colsum(x) * 1e6 + 1)    RNA-seq raw counts
 
-After it runs, every usable table is log2 and the loader's read-time rule
-becomes a no-op.
+``log2cpm1`` is the depth normalisation missing from a bare ``log2(x + 1)``:
+each sample is divided by its own library size before the log.  The gene
+length term of TPM is deliberately not applied here: these tables carry gene
+symbols only, and a per-gene length is a constant for the within-cohort,
+single-gene statistics these cohorts are used for.  TPM, when a model needs
+it, is derived separately from the counts.
 
-The manifest carries two rules per cohort. ``applied_rule`` is what this
+After the script runs, every usable table is log2 and the loader's read-time
+rule becomes a no-op.
+
+The manifest carries two rules per cohort.  ``applied_rule`` is what this
 script does to the source, and it is the only column read here: it stays
-``log2p1`` / ``log2clamp1`` after the conversion, so the file can be rebuilt
-from the backup. ``log2_rule`` is what the R loader applies, ``identity``
-everywhere once the file is log2.
+``log2cpm1`` / ``log2p1`` / ``log2clamp1`` after the conversion, so the file
+can be rebuilt from the backup.  ``log2_rule`` is what the R loader applies,
+``identity`` everywhere once the file is log2.
 
 What is lossy
 -------------
-``log2clamp1`` only. MAS5 values below 1 (GSE9782: 14,327 cells, 0.96%) all
-collapse to 0, so the source database is kept as the backup. ``log2p1`` is
-invertible (2**x - 1) and ``identity`` copies verbatim, NULLs included.
+``log2clamp1`` only.  MAS5 values below 1 (GSE9782: 15,583 cells, 1.045%,
+including 14,327 negatives) all collapse to 0, so the source database is kept
+as the backup.  ``log2p1`` is invertible from the table (2**x - 1).
+``log2cpm1`` is invertible only with the per-sample library size, which the
+converted table no longer carries; the raw counts survive in the backup.
 
 An unusable cohort (``usable = FALSE``, e.g. the constant table GSE59515) is
 copied as stored: the loader already refuses it, and logging a constant only
@@ -41,16 +48,27 @@ Safety
 ------
 * reads the source read-only and never writes to it;
 * builds a fresh output file, refuses to overwrite one that exists;
-* refuses to run twice (a table whose rule is log2p1 but whose values are
-  already log2 is stopped, so nothing is logged twice);
+* refuses to run twice (a table whose rule converts counts but whose values
+  already look logged is stopped, so nothing is logged twice);
 * ``--verify`` re-reads the output and compares every cell with what the
-  loader's rule produces from the source.
+  rule produces from the source.
 
 Usage
 -----
-    python3 Input/scripts/ctrdb_log2.py --check          # report, write nothing
-    python3 Input/scripts/ctrdb_log2.py --out Input/others/backup/ctrdb_log2.sqlite
-    python3 Input/scripts/ctrdb_log2.py --verify <built file>
+The canonical source is the untouched backup, not the already-converted
+``Input/ctrdb.sqlite``::
+
+    python3 Input/scripts/ctrdb_log2.py --check \
+        --db Input/others/backup/ctrdb_raw.sqlite
+    python3 Input/scripts/ctrdb_log2.py \
+        --db Input/others/backup/ctrdb_raw.sqlite \
+        --out Input/others/backup/ctrdb_converted.sqlite
+    python3 Input/scripts/ctrdb_log2.py \
+        --db Input/others/backup/ctrdb_raw.sqlite \
+        --verify Input/others/backup/ctrdb_converted.sqlite
+
+The file name is historical; the script now applies the manifest's whole
+stored-scale vocabulary, not just ``log2(x + 1)``.
 """
 
 from __future__ import annotations
@@ -65,14 +83,16 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DB = ROOT / "Input" / "ctrdb.sqlite"
+#: The canonical source is the untouched backup.  Pointing the build at the
+#: already-converted ``Input/ctrdb.sqlite`` is refused by the double-log guard.
+DEFAULT_DB = ROOT / "Input" / "others" / "backup" / "ctrdb_raw.sqlite"
 DEFAULT_MANIFEST = (ROOT / "dromas" / "Rpackage" / "DROMAS" / "inst" / "extdata"
                     / "ctrdb-cohorts.csv")
-DEFAULT_OUT = ROOT / "Input" / "others" / "backup" / "ctrdb_log2.sqlite"
+DEFAULT_OUT = ROOT / "Input" / "others" / "backup" / "ctrdb_converted.sqlite"
 
 #: Rules this script knows how to apply. Anything else is an error, never a
 #: guess -- guessing a scale per gene is the bug the manifest replaced.
-RULES = ("identity", "log2p1", "log2clamp1")
+RULES = ("identity", "log2p1", "log2clamp1", "log2cpm1")
 
 #: A table already on the log2 scale lies below this. Raw counts and linear
 #: intensities do not. Used only to stop a second conversion.
@@ -91,12 +111,19 @@ def quote(ident: str) -> str:
 # --------------------------------------------------------------------------
 
 def transform_values(values, rule: str) -> np.ndarray:
-    """Apply one manifest rule. None/NaN/inf stay None (stored as NULL).
+    """Apply one elementwise manifest rule to a 1-D sequence.
+
+    ``log2cpm1`` is not elementwise: it needs the per-sample library size, so
+    use :func:`transform_matrix` for it.  None/NaN/inf stay None (stored as
+    NULL).
 
     The arithmetic is written to match ``.dromas_apply_log2()`` in the R
     package exactly: ``log2(pmax(values, 0) + 1)`` and
     ``log2(pmax(values, 1))``.
     """
+    if rule == "log2cpm1":
+        raise ValueError("log2cpm1 needs a genes x samples matrix; "
+                         "use transform_matrix()")
     arr = np.array([np.nan if v is None else float(v) for v in values], dtype=float)
     out = np.full(arr.shape, np.nan)
     finite = np.isfinite(arr)
@@ -108,6 +135,32 @@ def transform_values(values, rule: str) -> np.ndarray:
         out[finite] = np.log2(np.maximum(arr[finite], 1))
     else:
         raise ValueError(f"unknown log2_rule: {rule!r}")
+    return out
+
+
+def transform_matrix(arr: np.ndarray, rule: str) -> np.ndarray:
+    """Apply one manifest rule to a genes x samples matrix.
+
+    ``log2cpm1`` divides each sample by its own library size (the column sum
+    of the stored counts) before the log, so depth is not read as expression.
+    The column sum is taken from the same table being converted, the same way
+    CPM is defined; no external annotation is involved.  NULL/NaN/inf stay
+    NaN, which ``to_cells()`` writes back as NULL.
+    """
+    arr = np.asarray(arr, dtype=float)
+    if arr.ndim != 2:
+        raise ValueError("transform_matrix expects a 2-D genes x samples array")
+    if rule != "log2cpm1":
+        return transform_values(arr.ravel(), rule).reshape(arr.shape)
+
+    finite = np.isfinite(arr)
+    totals = np.nansum(np.where(finite, arr, 0.0), axis=0)
+    if np.any(totals <= 0):
+        bad = int(np.sum(totals <= 0))
+        raise ValueError(f"log2cpm1: {bad} sample(s) have zero total counts")
+    out = np.full(arr.shape, np.nan)
+    cpm = arr / totals * 1e6
+    out[finite] = np.log2(np.maximum(cpm[finite], 0) + 1)
     return out
 
 
@@ -137,13 +190,27 @@ def load_table(con: sqlite3.Connection, table: str):
 
 
 def already_log2(rows) -> bool:
-    """True when every finite value is below LOG2_MAX. A raw count or linear
-    intensity table always has values far above it."""
+    """True when the table looks stored on the log2 scale.
+
+    Two signals together: every finite value is below ``LOG2_MAX`` and a
+    meaningful fraction of them is non-integer.  Raw counts are integer
+    valued; a converted table is not.  The integer test matters for the
+    ``log2cpm1`` rule: a sparse count table can stay below 30 and would
+    otherwise be mistaken for an already-converted one.  A small tolerance
+    absorbs the floating-point dust in the TCGA count tables, whose values
+    are integers that were written through a REAL column.
+    """
+    total = non_integer = 0
     for row in rows:
         for v in row[1:]:
-            if v is not None and np.isfinite(v) and abs(v) >= LOG2_MAX:
+            if v is None or not np.isfinite(v):
+                continue
+            if abs(v) >= LOG2_MAX:
                 return False
-    return True
+            total += 1
+            if abs(v - round(v)) > 1e-2:
+                non_integer += 1
+    return total > 0 and non_integer / total > 0.01
 
 
 def plan(con: sqlite3.Connection, manifest: list[dict]) -> list[dict]:
@@ -172,9 +239,10 @@ def plan(con: sqlite3.Connection, manifest: list[dict]) -> list[dict]:
             if already_log2(rows):
                 raise ValueError(
                     f"{row['table_name']}: applied_rule is {rule} but every value "
-                    f"is below {LOG2_MAX:g}, i.e. the table is already on the log2 "
-                    "scale. Refusing to convert it twice -- point --db at the "
-                    "original database (Input/others/backup/ctrdb_raw.sqlite).")
+                    f"is below {LOG2_MAX:g} and not integer-like, i.e. the table "
+                    "is already on the log2 scale. Refusing to convert it twice -- "
+                    "point --db at the original database "
+                    "(Input/others/backup/ctrdb_raw.sqlite).")
         out.append({**row, "convert": convert})
     return out
 
@@ -211,6 +279,7 @@ def write_meta(dst: sqlite3.Connection, manifest: list[dict], source: Path) -> N
     dst.execute(f"CREATE TABLE {META_TABLE} (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     dst.executemany(f"INSERT INTO {META_TABLE} VALUES (?, ?)", [
         ("expression_scale", "log2"),
+        ("rna_seq_normalization", "log2(CPM+1)"),
         ("unusable_tables", ",".join(r["table_name"] for r in manifest if not r["usable"])),
         ("source_database", source.name),
         ("built", dt.datetime.now().isoformat(timespec="seconds")),
@@ -220,11 +289,13 @@ def write_meta(dst: sqlite3.Connection, manifest: list[dict], source: Path) -> N
         f"CREATE TABLE {COHORT_TABLE} ("
         " cohort TEXT NOT NULL, table_name TEXT NOT NULL, platform TEXT,"
         " source_scale TEXT NOT NULL, applied_rule TEXT NOT NULL,"
-        " converted INTEGER NOT NULL, usable INTEGER NOT NULL, note TEXT,"
+        " log2_rule TEXT NOT NULL, converted INTEGER NOT NULL,"
+        " usable INTEGER NOT NULL, note TEXT,"
         " PRIMARY KEY (table_name))")
-    dst.executemany(f"INSERT INTO {COHORT_TABLE} VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
-        (r["cohort"], r["table_name"], r["platform"], r["source_scale"], r["applied_rule"],
-         int(r["convert"]), int(r["usable"]), r["note"] or None)
+    dst.executemany(f"INSERT INTO {COHORT_TABLE} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        (r["cohort"], r["table_name"], r["platform"], r["source_scale"],
+         r["applied_rule"], r["log2_rule"], int(r["convert"]), int(r["usable"]),
+         r["note"] or None)
         for r in manifest
     ])
 
@@ -244,10 +315,16 @@ def build(db: Path, manifest_path: Path, out: Path, check_only: bool) -> int:
         arr = np.array([[np.nan if v is None else float(v) for v in r[1:]] for r in rows])
         if row["applied_rule"] == "log2clamp1":
             lossy += int(np.sum(arr < 1))
-        new_max = float(np.nanmax(transform_values(arr.ravel(), row["applied_rule"])))
+        new = transform_matrix(arr, row["applied_rule"])
+        new_max = float(np.nanmax(new))
+        detail = ""
+        if row["applied_rule"] == "log2cpm1":
+            totals = np.nansum(arr, axis=0)
+            detail = (f"   library {np.median(totals):.3g} "
+                      f"[{totals.min():.3g}, {totals.max():.3g}]")
         print(f"  {row['table_name']:13s} {row['source_scale']:8s} -> log2   "
               f"{len(rows):6d} rows x {len(cols) - 1:3d} samples   "
-              f"max {np.nanmax(arr):>12.4g} -> {new_max:6.2f}")
+              f"max {np.nanmax(arr):>12.4g} -> {new_max:6.2f}{detail}")
     if lossy:
         print(f"  lossy: {lossy} cells below 1 collapse to 0 under log2clamp1 "
               f"(MAS5); keep {db} as the backup")
@@ -267,8 +344,10 @@ def build(db: Path, manifest_path: Path, out: Path, check_only: bool) -> int:
         for row in manifest:
             cols, rows = load_table(src, row["table_name"])
             if row["convert"]:
-                kept = [[r[0], *to_cells(transform_values(r[1:], row["applied_rule"]))]
-                        for r in rows]
+                arr = np.array([[np.nan if v is None else float(v) for v in r[1:]]
+                                for r in rows])
+                new = transform_matrix(arr, row["applied_rule"])
+                kept = [[r[0], *to_cells(new[i])] for i, r in enumerate(rows)]
             else:
                 kept = [list(r) for r in rows]
             # A converted table holds fractions, so the declared type has to
@@ -288,11 +367,13 @@ def build(db: Path, manifest_path: Path, out: Path, check_only: bool) -> int:
 
 
 def verify(db: Path, manifest_path: Path, built: Path) -> int:
-    """Compare the built file with the loader's rule applied to the source.
+    """Compare the built file with the manifest rule applied to the source.
 
-    This is the acceptance test: every cell of every table must equal what
-    ``dromas_load_patient_expression(log_transform = TRUE)`` computes today,
-    so no reported number can move when the file is swapped in.
+    This is the acceptance test: every cell of every table must equal what the
+    rule produces from the source, so the file matches its manifest exactly.
+    It checks the rule, not the old file: after a rule changes (e.g.
+    ``log2p1`` -> ``log2cpm1``) the old values are expected to differ, and
+    only this comparison is meaningful.
     """
     src = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     src.text_factory = lambda b: b.decode("utf-8", "replace")
@@ -313,15 +394,18 @@ def verify(db: Path, manifest_path: Path, built: Path) -> int:
         if row["convert"] and set(types.values()) != {"TEXT", "REAL"}:
             print(f"  {row['table_name']}: converted columns must be REAL, got {set(types.values())}")
             bad += 1
-        for ra, rb in zip(rows_a, rows_b):
+        arr = np.array([[np.nan if v is None else float(v) for v in r[1:]]
+                        for r in rows_a])
+        want = transform_matrix(arr, row["applied_rule"] if row["usable"] else "identity")
+        have = np.array([[np.nan if v is None else float(v) for v in r[1:]]
+                         for r in rows_b])
+        for ra, rb, wa, ha in zip(rows_a, rows_b, want, have):
             if ra[0] != rb[0]:
                 bad += 1
                 continue
-            want = transform_values(ra[1:], row["applied_rule"] if row["usable"] else "identity")
-            have = np.array([np.nan if v is None else float(v) for v in rb[1:]], dtype=float)
-            cells += len(want)
+            cells += len(wa)
             # NaN == NaN is the intended "both NULL" case
-            diff = ~((want == have) | (np.isnan(want) & np.isnan(have)))
+            diff = ~((wa == ha) | (np.isnan(wa) & np.isnan(ha)))
             bad += int(np.sum(diff))
     got.close()
     src.close()

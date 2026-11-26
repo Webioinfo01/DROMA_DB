@@ -314,8 +314,8 @@ test_that("dromas_api_clinical() returns the pooled and per-cohort figures", {
   expect_identical(res$status, "ok")
   # headline is the meta-pooled per-cohort AUC; the raw pool stays available
   # as merged_roc_auc and is cohort-confounded
-  expect_lt(abs(res$roc_auc - 0.612), 0.02)
-  expect_lt(abs(res$merged_roc_auc - 0.669), 0.01)
+  expect_lt(abs(res$roc_auc - 0.627), 0.02)
+  expect_lt(abs(res$merged_roc_auc - 0.682), 0.01)
   expect_identical(res$roc_auc, res$auc_meta$effect_size)
   # Paclitaxel breast cohorts lose no labelled samples: the ledger is empty
   expect_identical(length(res$sample_ledger), 0L)

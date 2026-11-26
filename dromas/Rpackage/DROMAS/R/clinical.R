@@ -55,8 +55,8 @@ dromas_clinical_samples <- function(con, drug, tumor_type = "all",
 #' CTRDB cohort manifest
 #'
 #' One row per expression table in `ctrdb.sqlite`: the platform, the scale
-#' the source used, the rule that was applied to bring it to log2, and the
-#' rule the loader applies now.
+#' the source used, the rule that was applied to bring it to a documented
+#' log2 scale, and the rule the loader applies now.
 #'
 #' The manifest ships with the package (`inst/extdata/ctrdb-cohorts.csv`)
 #' instead of living only in the database: it records a decision about the
@@ -72,13 +72,18 @@ dromas_clinical_samples <- function(con, drug, tumor_type = "all",
 #' - `source_scale`: what the source used (`counts`, `linear`, `mas5`,
 #'   `log2`, `constant`);
 #' - `applied_rule`: the rule that was applied to it -- `identity` for the
-#'   28 tables that were already log2, `log2p1` (`log2(x + 1)`) for raw
-#'   counts and linear intensities, `log2clamp1` (`log2(pmax(x, 1))`) for
-#'   MAS5 signal that carries negatives.
+#'   28 tables that were already log2 (and the unusable constant table,
+#'   copied as stored), `log2cpm1`
+#'   (`log2(x / colsum(x) * 1e6 + 1)`) for the 15 RNA-seq count tables,
+#'   `log2p1` (`log2(x + 1)`) for the one linear-intensity table, and
+#'   `log2clamp1` (`log2(pmax(x, 1))`) for MAS5 signal that carries
+#'   negatives.
 #'
 #' `log2clamp1` is the one lossy rule: every value below 1 collapses to 0
-#' (GSE9782: 15,583 cells). The unclamped values survive only in the
-#' backup `Input/others/backup/ctrdb_raw.sqlite`.
+#' (GSE9782: 15,583 cells). `log2cpm1` is reversible only with the
+#' per-sample library size, which the converted table no longer carries; the
+#' untouched counts survive in the backup
+#' `Input/others/backup/ctrdb_raw.sqlite`.
 #'
 #' @param ctrdb Optional connection to `ctrdb.sqlite`. When supplied the
 #'   manifest is annotated with `present` (the table exists) and
@@ -183,13 +188,16 @@ dromas_ctrdb_cohort_info <- function(con, ctrdb) {
 #' Display label for a CTRDB cohort's stored scale
 #'
 #' Maps the manifest's (`source_scale`, `applied_rule`) pair to the label the
-#' two databases share: `log2(count+1)` is the CTRDB counterpart of
-#' `log2(TPM+1)` because both are written as "what is stored, as a formula".
+#' two databases share, written as "what is stored, as a formula". A pair
+#' outside the vocabulary is an error, never a guess.
 #' @noRd
 .dromas_ctrdb_scale_label <- function(source_scale, applied_rule) {
   key <- paste(source_scale, applied_rule, sep = "/")
   labels <- c(
     "log2/identity" = "log2 microarray",
+    "counts/log2cpm1" = "log2(CPM+1)",
+    # legacy: before 2026-11-26 the count tables were stored as
+    # log2(count+1); kept so an old manifest is labelled, not guessed
     "counts/log2p1" = "log2(count+1)",
     "linear/log2p1" = "log2(intensity+1)",
     "mas5/log2clamp1" = "log2(max(MAS5,1))",
@@ -221,6 +229,11 @@ dromas_ctrdb_cohort_info <- function(con, ctrdb) {
 }
 
 #' Apply one manifest log2 rule
+#'
+#' `log2cpm1` is deliberately absent: it needs the library size of the whole
+#' table, and the loader may be asked for a few features only. The file is
+#' built on that scale once (`Input/scripts/ctrdb_log2.py`) and the loader's
+#' rule is `identity`.
 #' @noRd
 .dromas_apply_log2 <- function(values, rule) {
   switch(
@@ -235,13 +248,12 @@ dromas_ctrdb_cohort_info <- function(con, ctrdb) {
 #' Load one feature for one CTRDB cohort, on the log2 scale
 #'
 #' Reads the rows for `features` and returns a feature-by-sample matrix. The
-#' file is log2 by construction, so the values are already comparable across
-#' the 46 cohorts and this is a plain read. `log_transform` applies the
-#' cohort's `log2_rule` from [dromas_ctrdb_cohorts()], which is `identity`
-#' for every cohort today; it is kept so the call that produced every
-#' reported number before the file was converted still reads the same, and so
-#' a rebuilt file that is not yet converted cannot be read untransformed by
-#' mistake.
+#' file is log2 by construction, so no per-feature scale guess is needed;
+#' the cohorts still differ by platform, which is why cross-cohort evidence
+#' is a per-cohort statistic rather than a pooled matrix. `log_transform`
+#' applies the cohort's `log2_rule` from [dromas_ctrdb_cohorts()], which is
+#' `identity` for every cohort today; it is kept so a rebuilt file that is
+#' not yet converted cannot be read untransformed by mistake.
 #'
 #' @param ctrdb A read-only connection to `ctrdb.sqlite`.
 #' @param patient_id Cohort id (uses the table name with `-` replaced by `_`).

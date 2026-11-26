@@ -61,17 +61,18 @@ test_that("analyzeClinicalDrugResponse() reproduces the manuscript gold standard
   expect_gt(res$data$auc[res$data$cohort == "GSE163882"], 0.5)
 
   # Per-cohort deltas are the manuscript's; the pooled interval uses the
-  # validated rank variance now, so the pooled numbers moved from the
-  # reference's (1 - delta^2) form (-0.242, p = 0.027) to these.
-  expect_lt(abs(res$meta$effect_size + 0.230), 0.01)
-  expect_lt(abs(res$meta$p_value - 0.034), 0.005)
+  # validated rank variance now.  The 2026-11-26 depth normalisation changed
+  # the RNA-seq branch (GSE163882 delta -0.135 -> -0.210); GSE194040 is
+  # microarray and did not move.
+  expect_lt(abs(res$meta$effect_size + 0.260), 0.01)
+  expect_lt(res$meta$p_value, 0.001)
   expect_identical(res$meta$n_datasets, 2L)
   # headline discrimination: meta-pooled per-cohort AUC, not the raw pool.
-  # The raw pool (0.6693) partly ranks by cohort: the cohorts differ in both
+  # The raw pool still partly ranks by cohort: the cohorts differ in both
   # response rate (36% vs 17%) and expression scale.
-  expect_lt(abs(res$roc_auc - 0.612), 0.02)
+  expect_lt(abs(res$roc_auc - 0.627), 0.02)
   expect_identical(res$roc_auc, res$auc_meta$effect_size)
-  expect_lt(abs(res$merged_roc_auc - 0.669), 0.01)
+  expect_lt(abs(res$merged_roc_auc - 0.682), 0.01)
   expect_false(is.null(res$auc_meta$ci_lower))
   expect_null(res$plots)
 })
@@ -112,7 +113,7 @@ test_that("batchFindClinicalSigResponse() screens several genes", {
   cacna1h <- res[res$feature_id == "CACNA1H", ]
   expect_identical(cacna1h$n_cohorts, 2L)
   expect_identical(cacna1h$direction, "negative")
-  expect_lt(abs(cacna1h$p_value - 0.027), 0.01)
+  expect_lt(cacna1h$p_value, 0.001)
   expect_gt(cacna1h$auc, 0.5)
   expect_lt(cacna1h$auc, 0.7)
 })
@@ -168,11 +169,12 @@ test_that("the manifest rule is fixed per cohort, not guessed per feature", {
   ctrdb <- dromas_connect(dromas_ctrdb_db())
   on.exit(dromas_disconnect(ctrdb), add = TRUE)
 
-  # A1CF in GSE163882 tops out at 10 raw counts, so the old `max > 50`
-  # heuristic left it on the count scale while other genes in the same table
-  # were logged. The manifest rule applies to the table.
+  # A1CF in GSE163882 is low-expressed; under log2(CPM+1) its maximum is
+  # 3.72, still below 4. The point is that the manifest rule applies to the
+  # table, not to a per-feature guess: the old `max > 50` heuristic left this
+  # gene on the count scale while other genes in the same table were logged.
   low <- dromas_load_patient_expression(ctrdb, "GSE163882", "A1CF")
-  expect_lt(max(low), 4)  # log2(10 + 1) = 3.46
+  expect_lt(max(low), 4)
   expect_gt(max(low), 0)
 
   # The rule is a no-op on the log2 file: the stored values are returned
@@ -201,7 +203,11 @@ test_that("ctrdb.sqlite stores every usable cohort on the log2 scale", {
   # value, which is what lets the database answer "is this logged?" alone.
   manifest <- dromas_ctrdb_cohorts(ctrdb)
   expect_true(all(manifest$log2_rule[manifest$usable] == "identity"))
-  expect_true(all(manifest$stored_scale[manifest$usable] == "log2"))
+  labels <- DROMAS:::.dromas_ctrdb_scale_label(
+    manifest$source_scale[manifest$usable],
+    manifest$applied_rule[manifest$usable]
+  )
+  expect_true(all(grepl("^log2", labels)))
 
   # and the values themselves agree: nothing left on the count scale
   for (i in which(manifest$usable)) {
@@ -228,16 +234,19 @@ test_that("the file records where each cohort came from", {
   tally <- table(converted$source_scale)
   expect_identical(names(tally), c("counts", "linear", "mas5"))
   expect_identical(unname(as.integer(tally)), c(15L, 1L, 1L))
-  # log2p1 and log2clamp1 are the two rules that were applied
-  expect_setequal(provenance$log2_rule[provenance$converted == 1L],
-                  c("log2p1", "log2clamp1"))
+  # log2cpm1, log2p1 and log2clamp1 are the rules that were applied
+  expect_setequal(provenance$applied_rule[provenance$converted == 1L],
+                  c("log2cpm1", "log2p1", "log2clamp1"))
+  expect_true(all(provenance$log2_rule == "identity"))
   # the manifest repeats the same facts, so the two cannot drift apart
   m <- manifest[match(provenance$table_name, manifest$table_name), ]
   expect_identical(m$source_scale, provenance$source_scale)
-  expect_identical(m$applied_rule, provenance$log2_rule)
+  expect_identical(m$applied_rule, provenance$applied_rule)
 
   meta <- DBI::dbReadTable(ctrdb, "ctrdb_meta")
   expect_identical(meta$value[meta$key == "expression_scale"], "log2")
+  expect_identical(meta$value[meta$key == "rna_seq_normalization"],
+                   "log2(CPM+1)")
 })
 
 test_that("dromas_ctrdb_cohort_info() states one row of facts per cohort", {
@@ -279,7 +288,7 @@ test_that("dromas_ctrdb_cohort_info() states one row of facts per cohort", {
 
   # the scale label names the measure the way log2(TPM+1) does, so both
   # databases speak the same vocabulary
-  expect_identical(row("TCGA_PAAD")$scale, "log2(count+1)")
+  expect_identical(row("TCGA_PAAD")$scale, "log2(CPM+1)")
   expect_identical(row("GSE5122")$scale, "log2(intensity+1)")
   expect_identical(row("GSE9782")$scale, "log2(max(MAS5,1))")
   expect_identical(row("E-MEXP-433")$scale, "log2 microarray")
@@ -310,7 +319,7 @@ test_that("dromas_ctrdb_cohort_info() keeps the manifest's provenance", {
   # the 15 count cohorts carry their processing in the label
   counts <- info[info$source_scale == "counts", ]
   expect_identical(nrow(counts), 15L)
-  expect_true(all(counts$scale == "log2(count+1)"))
+  expect_true(all(counts$scale == "log2(CPM+1)"))
 })
 
 test_that("dromas_ctrdb_matrix() mirrors dromas_load_matrix()", {

@@ -27,11 +27,10 @@ Numeric matrix (features x samples).
 }
 \description{
 Reads the rows for \code{features} and returns a feature-by-sample matrix. The
-file is log2 by construction, so the values are already comparable across
-the 46 cohorts and this is a plain read. \code{log_transform} applies the
-cohort's \code{log2_rule} from \code{\link[=dromas_ctrdb_cohorts]{dromas_ctrdb_cohorts()}}, which is \code{identity}
-for every cohort today; it is kept so the call that produced every
-reported number before the file was converted still reads the same, and so
-a rebuilt file that is not yet converted cannot be read untransformed by
-mistake.
+file is log2 by construction, so no per-feature scale guess is needed;
+the cohorts still differ by platform, which is why cross-cohort evidence
+is a per-cohort statistic rather than a pooled matrix. \code{log_transform}
+applies the cohort's \code{log2_rule} from \code{\link[=dromas_ctrdb_cohorts]{dromas_ctrdb_cohorts()}}, which is
+\code{identity} for every cohort today; it is kept so a rebuilt file that is
+not yet converted cannot be read untransformed by mistake.
 }

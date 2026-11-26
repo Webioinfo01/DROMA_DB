@@ -72,6 +72,23 @@ def test_log2p1_matches_the_r_rule(ctrdb_log2):
     assert got.tolist() == [0.0, 1.0, 2.0, np.log2(11), np.log2(1001)]
 
 
+def test_log2cpm1_normalises_each_sample_by_its_own_library_size(ctrdb_log2):
+    """log2(x / colsum(x) * 1e6 + 1): the depth normalisation for RNA-seq
+    counts.  The same count in a deeper sample must give the smaller value."""
+    arr = np.array([[0, 1, 3], [10, 1000, 6399328]], dtype=float)
+    got = ctrdb_log2.transform_matrix(arr, "log2cpm1")
+    want = np.log2(arr / arr.sum(axis=0) * 1e6 + 1)
+    assert np.allclose(got, want)
+    # a count of 1 in a 1,001-read library is a higher CPM than a count of 3
+    # in a 6.4M-read library; a raw count comparison would say the opposite
+    assert got[0, 1] > got[0, 2]
+
+
+def test_log2cpm1_refuses_zero_total_samples(ctrdb_log2):
+    with pytest.raises(ValueError, match="zero total counts"):
+        ctrdb_log2.transform_matrix(np.zeros((2, 2)), "log2cpm1")
+
+
 def test_log2p1_marks_null_as_nan_and_to_cells_turns_it_back_into_null(ctrdb_log2):
     """A NULL must survive the round trip. transform_values works in numpy,
     where missing is NaN; to_cells is the database boundary, where missing
@@ -133,13 +150,16 @@ def test_the_build_follows_applied_rule_even_when_log2_rule_is_identity(ctrdb_lo
     not be used to rebuild the file from the backup.
     """
     db = tmp_path / "c.sqlite"
-    make_db(db, {"GSE2": ("INTEGER", "A", [(0, 1000)])}).close()
+    make_db(db, {"GSE2": ("INTEGER", "A", [(5, 1000), (5, 0)])}).close()
     csv = write_manifest(tmp_path / "c.csv",
-                         "GSE2,GSE2,RNAseq,counts,log2p1,identity,TRUE,")
+                         "GSE2,GSE2,RNAseq,counts,log2cpm1,identity,TRUE,")
     out = tmp_path / "o.sqlite"
     assert ctrdb_log2.main(["--db", str(db), "--manifest", str(csv),
                             "--out", str(out)]) == 0
-    assert read_all(sqlite3.connect(out), "GSE2")[0][1:] == (0.0, pytest.approx(np.log2(1001)))
+    # column totals are 10 and 1000; the first row becomes
+    # log2(5/10*1e6 + 1) and log2(1000/1000*1e6 + 1)
+    got = read_all(sqlite3.connect(out), "GSE2")[0][1:]
+    assert got == (pytest.approx(np.log2(500001)), pytest.approx(np.log2(1000001)))
 
 
 def test_every_database_table_must_be_in_the_manifest(ctrdb_log2, tmp_path):
@@ -168,13 +188,25 @@ def test_table_already_on_the_log2_scale_is_refused(ctrdb_log2, tmp_path):
                             "--out", str(tmp_path / "o.sqlite"), "--check"]) == 1
 
 
+def test_a_sparse_already_logged_table_is_refused_under_cpm_too(ctrdb_log2, tmp_path):
+    """The double-conversion guard must not rely on max > 30 alone: a sparse
+    count table can sit below it.  The non-integer test is what catches a
+    stored log2 table here."""
+    db = tmp_path / "c.sqlite"
+    make_db(db, {"GSE2": ("REAL", "A", [(0.0, 2.3, 5.7)])}).close()
+    csv = write_manifest(tmp_path / "c.csv",
+                         "GSE2,GSE2,RNAseq,counts,log2cpm1,identity,TRUE,")
+    assert ctrdb_log2.main(["--db", str(db), "--manifest", str(csv),
+                            "--out", str(tmp_path / "o.sqlite"), "--check"]) == 1
+
+
 # --------------------------------------------------------------------------
 # whole-database conversion
 # --------------------------------------------------------------------------
 
 MANIFEST_ROWS = (
     "GSE_ARRAY,GSE_ARRAY,Microarray,log2,identity,identity,TRUE,",
-    "GSE_COUNT,GSE_COUNT,RNAseq,counts,log2p1,identity,TRUE,",
+    "GSE_COUNT,GSE_COUNT,RNAseq,counts,log2cpm1,identity,TRUE,",
     "GSE_MAS5,GSE_MAS5,Microarray,mas5,log2clamp1,identity,TRUE,",
     "GSE_CONST,GSE_CONST,Microarray,constant,identity,identity,FALSE,degenerate table",
 )
@@ -206,12 +238,16 @@ def converted(tmp_path, ctrdb_log2):
     return sqlite3.connect(out), db
 
 
-def test_counts_table_becomes_log2_and_its_column_type_becomes_real(converted):
+def test_counts_table_becomes_log2_cpm_and_its_column_type_becomes_real(converted):
     con, _ = converted
     rows = read_all(con, "GSE_COUNT")
-    assert rows[0][1:] == (0.0, 1.0, 2.0)
-    assert rows[1][1] == pytest.approx(np.log2(11))
-    assert rows[1][3] == pytest.approx(np.log2(6399328 + 1))
+    # library sizes are 10, 1001 and 6,399,331
+    assert rows[0][1] == 0.0
+    assert rows[0][2] == pytest.approx(9.96578573)
+    assert rows[0][3] == pytest.approx(0.55463699)
+    assert rows[1][1] == pytest.approx(19.93157001)
+    assert rows[1][2] == pytest.approx(19.93012804)
+    assert rows[1][3] == pytest.approx(19.93156934)
     types = {c[1]: c[2] for c in con.execute("PRAGMA table_info(GSE_COUNT)")}
     assert set(types.values()) == {"TEXT", "REAL"}, types
 
@@ -273,10 +309,13 @@ def test_meta_table_states_the_stored_scale_and_the_applied_rule(converted):
     assert meta["unusable_tables"] == "GSE_CONST"
     rows = {r[0]: r for r in con.execute(
         "SELECT table_name, source_scale, applied_rule, converted FROM ctrdb_cohorts")}
-    assert rows["GSE_COUNT"][1:] == ("counts", "log2p1", 1)
+    assert rows["GSE_COUNT"][1:] == ("counts", "log2cpm1", 1)
     assert rows["GSE_MAS5"][1:] == ("mas5", "log2clamp1", 1)
     assert rows["GSE_ARRAY"][1:] == ("log2", "identity", 0)
     assert rows["GSE_CONST"][1:] == ("constant", "identity", 0)
+    rules = dict(con.execute(
+        "SELECT table_name, log2_rule FROM ctrdb_cohorts").fetchall())
+    assert set(rules.values()) == {"identity"}
 
 
 def test_check_writes_nothing(ctrdb_log2, tmp_path):

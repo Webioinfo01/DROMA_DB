@@ -374,8 +374,9 @@ def list_projects() -> list[TextContent]:
     must not be pooled with a log2(TPM+1) one. For CTRDB, `ctrdb_scales`
     tallies its 46 cohorts by the scale they came from and names the ones
     not used; `cohorts` lists each cohort with its tumor type, treatment,
-    sample and response counts and scale ('log2(count+1)' and friends are
-    the CTRDB counterparts of 'log2(TPM+1)').
+    sample and response counts and scale ('log2(CPM+1)' for RNA-seq counts;
+    microarray cohorts keep their platform log2, so the label is what is
+    stored, not a promise that the cohorts are directly poolable).
 
     `project` is the id every other tool takes; `label` is the name to show
     a reader. The three CMP datasets are one merged Cell Model Passports

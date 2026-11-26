@@ -48,7 +48,7 @@ so nothing is web-only or MCP-only:
 | Inventory: projects, metrics, feature types | Data browser tab | `dromas_api_projects()` / `dromas_api_metrics()` | `GET /api/projects`, `/api/metrics` | `list_projects`, `list_metrics` |
 | Dataset display name (the three CMP projects read `CMP (Broad)` / `CMP (Sanger)` / `CMP (PDO)`; the id stays the wire format, and either spelling works as input) | every dataset name in a table, a dropdown or a figure | `dromas_project_label()` / `dromas_project_labels()` | `project_label` in `GET /api/projects` | `label` in `list_projects` |
 | Stored scale of every omics table (log2(TPM+1) / z-score / 0-1 fraction / log2 ratio / microarray), CTRDB cohort tally included | Dataset inventory "Omics data" column, written as `mRNA expression (z-score)` | `dromas_feature_scale("LICOB_mRNA_zscore")` | `feature_scales` in `GET /api/projects` | `feature_scales` in `list_projects` |
-| CTRDB cohorts listed beside the model datasets (tumor type, treatment, samples, R/NR counts, per-cohort scale like `log2(count+1)`) | Dataset inventory "Clinical cohorts (CTRDB)" section, one row per cohort | `dromas_ctrdb_cohort_info(con, ctrdb)` | `cohorts` in `GET /api/projects` | `cohorts` in `list_projects` |
+| CTRDB cohorts listed beside the model datasets (tumor type, treatment, samples, R/NR counts, per-cohort scale like `log2(CPM+1)`) | Dataset inventory "Clinical cohorts (CTRDB)" section, one row per cohort | `dromas_ctrdb_cohort_info(con, ctrdb)` | `cohorts` in `GET /api/projects` | `cohorts` in `list_projects` |
 | Gene-set collections (built-in MSigDB, pasted genes, uploaded or pasted GMT) | Gene set picker + Add dialog (Paste genes / Upload GMT / Paste GMT) + Manage | `dromas_geneset_collections()` / `dromas_geneset_create()` | `GET/POST/DELETE /api/genesets` | `list_gene_sets`, `gene_set_genes`, `save_gene_set` |
 | Pathway scores as a feature type (GSVA) | Feature type "Pathway score (GSVA)" + collection select | `dromas_gsva_scores()` | `feature_type="pathway"` on pair/cross/batch endpoints | `gene_set_collection` on the analysis tools |
 | Enrichment: ORA (both / up / down) + pre-ranked GSEA on screen results | "Gene set enrichment" block in Batch results; single-panel signed plots (Up red / Down blue); PNG / SVG / PDF / CSV figure export | `dromas_enrich(ora_direction = )` + `plotEnrichGsea()` / `plotEnrichOra()` | `POST /api/enrich` (`ora_direction=`, `format=`) | `enrich` (`ora_direction=`) |
@@ -417,20 +417,25 @@ Every analysis endpoint returns data plus base64 PNG figures:
 
 ## Golden anchors
 
-On `data/snapshots/droma_v1.0.0.sqlite` (`metric = "auc"`):
+On `data/snapshots/droma_v1.0.0.sqlite` + the current `Input/ctrdb.sqlite`
+(`metric = "auc"`):
 
 | Check | Value |
 |---|---|
 | CACNA1H × Paclitaxel, CCLE | rho 0.1063, p 0.0216, n 467 |
 | CACNA1H × Paclitaxel, GDSC2 | rho −0.0079, p 0.829, n 750 |
 | Clinical, GSE194040 | Cliff's delta −0.354, p 0.00197, n 179 |
-| Clinical, breast cohorts pooled | delta −0.242, p 0.0273, k 2 |
-| Clinical ROC AUC | 0.669 |
+| Clinical, breast cohorts pooled (meta) | delta −0.260, p 0.000142, k 2 |
+| Clinical ROC AUC (meta / merged) | 0.627 / 0.682 |
 | CCLE Paclitaxel screen | 18,879 features, 8,149 at p < 0.05 |
 
-The clinical numbers reproduce the manuscript exactly. The manuscript's
-preclinical `−0.333 / 29 datasets` came from a different (priority-table)
-pipeline on an older snapshot and is not asserted; see the MANIFEST notes.
+The preclinical rows reproduce the manuscript exactly. The clinical rows are
+the current package's numbers: the 2026-11-26 `log2(CPM+1)` rebuild moved the
+RNA-seq cohort (GSE163882), and therefore the pooled estimates; GSE194040 is
+microarray and did not move. The manuscript's pre-CPM pooled values were
+delta −0.242, p 0.0273 and merged ROC 0.669. The manuscript's preclinical
+`−0.333 / 29 datasets` came from a different (priority-table) pipeline on an
+older snapshot and is not asserted; see the MANIFEST notes.
 
 ## CMP expression projects
 

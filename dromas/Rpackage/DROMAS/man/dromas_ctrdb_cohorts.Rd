@@ -18,8 +18,8 @@ A data.frame with \code{cohort}, \code{table_name}, \code{platform},
 }
 \description{
 One row per expression table in \code{ctrdb.sqlite}: the platform, the scale
-the source used, the rule that was applied to bring it to log2, and the
-rule the loader applies now.
+the source used, the rule that was applied to bring it to a documented
+log2 scale, and the rule the loader applies now.
 }
 \details{
 The manifest ships with the package (\code{inst/extdata/ctrdb-cohorts.csv})
@@ -36,12 +36,17 @@ the values:
 \item \code{source_scale}: what the source used (\code{counts}, \code{linear}, \code{mas5},
 \code{log2}, \code{constant});
 \item \code{applied_rule}: the rule that was applied to it -- \code{identity} for the
-28 tables that were already log2, \code{log2p1} (\code{log2(x + 1)}) for raw
-counts and linear intensities, \code{log2clamp1} (\code{log2(pmax(x, 1))}) for
-MAS5 signal that carries negatives.
+28 tables that were already log2 (and the unusable constant table,
+copied as stored), \code{log2cpm1}
+(\code{log2(x / colsum(x) * 1e6 + 1)}) for the 15 RNA-seq count tables,
+\code{log2p1} (\code{log2(x + 1)}) for the one linear-intensity table, and
+\code{log2clamp1} (\code{log2(pmax(x, 1))}) for MAS5 signal that carries
+negatives.
 }
 
 \code{log2clamp1} is the one lossy rule: every value below 1 collapses to 0
-(GSE9782: 15,583 cells). The unclamped values survive only in the
-backup \code{Input/others/backup/ctrdb_raw.sqlite}.
+(GSE9782: 15,583 cells). \code{log2cpm1} is reversible only with the
+per-sample library size, which the converted table no longer carries; the
+untouched counts survive in the backup
+\code{Input/others/backup/ctrdb_raw.sqlite}.
 }
