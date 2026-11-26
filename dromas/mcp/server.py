@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +108,63 @@ def _decode(response: httpx.Response) -> dict:
     return body
 
 
+# How long to wait for a slot behind another user's screen, and how often to
+# ask. The API runs one screen at a time; a submit that arrives while another
+# runs is refused with 409 and the id of the one holding the process.
+QUEUE_WAIT = float(os.environ.get("DROMAS_MCP_QUEUE_WAIT", "600"))
+POLL_SECONDS = 0.5
+
+
+def _run_task(kind: str, params: dict[str, Any], format: str | None = None) -> dict:
+    """Run a screen as a task and return what the synchronous endpoint would.
+
+    The synchronous endpoint holds the R process for the whole screen, so a
+    second caller only sees a call that does not answer. A task is submitted
+    and polled instead, which lets this caller tell a queue from a run, and
+    lets a request for a screen that is already running attach to it instead
+    of computing it again. `params` is sent as given: the API recognises a
+    running twin by comparing it field for field with the task's own.
+
+    Raises ToolError when the task fails, is cancelled, or the queue does not
+    move within QUEUE_WAIT seconds.
+    """
+    deadline = time.monotonic() + QUEUE_WAIT
+    waited = False
+    while True:
+        try:
+            task_id = _post("/api/tasks", {"kind": kind, "params": params})["task_id"]
+            break
+        except ToolError as exc:
+            # _decode() has already turned the 409 body into its message,
+            # which names the screen holding the process.
+            if "already running" not in str(exc):
+                raise
+            if time.monotonic() > deadline:
+                raise ToolError(
+                    f"Waited {int(QUEUE_WAIT)} s for the running screen to finish "
+                    f"and gave up: {exc}"
+                ) from exc
+            if not waited:
+                print(f"DROMAS MCP: {exc}; waiting for it", file=sys.stderr)
+                waited = True
+            time.sleep(POLL_SECONDS)
+
+    while True:
+        state = _get(f"/api/tasks/{task_id}")
+        status = state.get("status")
+        if status in ("done", "cancelled"):
+            break
+        if status in ("error", "missing"):
+            raise ToolError(state.get("message") or f"The screen {status}.")
+        time.sleep(POLL_SECONDS)
+
+    query = {"format": format} if format else None
+    result = _get(f"/api/tasks/{task_id}/result", query)
+    if status == "cancelled" or result.get("status") == "cancelled":
+        raise ToolError("The screen was stopped before it finished.")
+    return result
+
+
 def _text(payload: Any) -> TextContent:
     return TextContent(
         type="text",
@@ -150,9 +209,7 @@ import shutil
 import signal
 import socket
 import subprocess
-import sys
 import tempfile
-import time as _time
 
 
 def _free_port() -> int:
@@ -244,7 +301,7 @@ class _LocalApi:
                     return self.base
             except httpx.HTTPError:
                 pass
-            _time.sleep(0.5)
+            time.sleep(0.5)
         self.stop()
         raise RuntimeError("plumber did not become healthy within 60 s:\n"
                            + self._log_tail())
@@ -1076,7 +1133,10 @@ def batch_screen_advanced(
         payload["features"] = list(features)
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
-    data = _post("/api/batch_advanced", payload)
+    # A task, not the synchronous call: the same body and the same answer,
+    # but a second caller is told a screen is running instead of waiting on a
+    # call that says nothing, and the same screen is not computed twice.
+    data = _run_task("advanced", payload, format="png")
     summary = {
         "direction": data.get("direction", direction),
         "metric": data["metric"],
