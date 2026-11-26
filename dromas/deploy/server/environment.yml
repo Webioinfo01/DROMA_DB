@@ -15,7 +15,8 @@
 #
 # Two R packages cannot be the mac's exact version: conda-forge has no build
 # of r-matrix 1.7_3 or r-boot 1.3_31 for R 4.5, so the environment takes the
-# nearest (1.7_5, 1.3_32). Both are patch releases, and the package never
+# nearest (1.7_4, 1.3_32). r-matrix 1.7_4 is not a choice: lme4's R 4.5 build
+# pins that exact build. Both are patch releases, and the package never
 # reaches them anyway: it pools with meta::metagen() (inverse variance), not
 # the lme4 path that imports Matrix and boot.
 #
@@ -72,7 +73,7 @@ dependencies:
   - r-magrittr=2.0.4
   - r-mass=7.3_65
   - r-mathjaxr=1.8_0
-  - r-matrix=1.7_5
+  - r-matrix=1.7_4
   - r-memoise=2.0.1
   - r-meta=8.2_1
   - r-metadat=1.4_0
