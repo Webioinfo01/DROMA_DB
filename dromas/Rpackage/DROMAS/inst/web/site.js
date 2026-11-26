@@ -906,19 +906,26 @@ function significanceReply(reply, settings) {
 // ---- The rows a result table can show -------------------------------------
 //
 // A screen produces one table of tested rows, and several questions about
-// it: what was tested, what passed the screen's thresholds (the points the
+// it: what was tested, what passed the figure's thresholds (the points the
 // volcano colours), and what each enrichment test took in. The views name
 // those row sets, so the figures and the table cannot drift apart.
+//
+// The selector lists the four row sets a reader picks between. The two
+// enrichment inputs are reached from their cards' "View input": they are not
+// a choice of filter but a look at what a test used, and ORA input equals
+// Hits until a side is chosen.
 const SCREEN_VIEWS = [
   { key: "all", label: "All tested" },
   { key: "hits", label: "Hits" },
   { key: "up", label: "Up hits" },
-  { key: "down", label: "Down hits" },
-  { key: "ora", label: "ORA input" },
-  { key: "gsea", label: "GSEA input" }
+  { key: "down", label: "Down hits" }
 ];
+const SCREEN_INPUT_VIEWS = {
+  ora: "ORA input",
+  gsea: "GSEA input"
+};
 
-// The rows the screen's thresholds flag: the same rule the volcano colours
+// The rows the figure's thresholds flag: the same rule the volcano colours
 // with, and the same one the enrichment block counts.
 function screenHits(rows, settings) {
   const column = settings.use_q ? "q_value" : "p_value";
@@ -965,25 +972,47 @@ function screenViewCount(key, rows, settings, direction) {
   return screenViewRows(key, rows, settings, direction).length;
 }
 
+// The default order of a view. Significance is the natural order of "all
+// tested" and "hits"; a view that is already one side of the screen is read
+// by the strength of the effect, which is what puts a row in it. The GSEA
+// input is the ranking itself.
+function screenViewSort(key) {
+  if (key === "gsea") return null;
+  if (key === "up") return { key: "effect_size", dir: "desc" };
+  if (key === "down") return { key: "effect_size", dir: "asc" };
+  return "significance";
+}
+
 // The result table of a screen: a view selector above it and the table
 // itself. The selector sits outside the table because a view is not a
 // filter -- it replaces the rows the table holds.
 function screenResultTable(options) {
   const { rows, settings, view, direction, columns, label, filename, rowAction,
           searchKeys, onView } = options;
+  const input = SCREEN_INPUT_VIEWS[view];
   const host = document.createElement("div");
   host.className = "screen-results";
   const id = `screen-view-${++plotViewerCount}`;
   const bar = document.createElement("div");
   bar.className = "table-views";
-  bar.innerHTML = `<label for="${id}">Show</label><select id="${id}">${
-    SCREEN_VIEWS.map(entry => {
-      const count = screenViewCount(entry.key, rows, settings, direction);
-      const name = entry.label + (count ? ` (${fmt(count)})` : "");
-      return `<option value="${esc(entry.key)}"${entry.key === view ? " selected" : ""}>${esc(name)}</option>`;
-    }).join("")}</select>`;
-  bar.querySelector("select").addEventListener("change", event =>
+  // In an enrichment input the selector is replaced by a note on where the
+  // rows came from and the way back: two "All tested" side by side (the
+  // selected option and the back button) read as two different things.
+  const counts = key => {
+    const count = screenViewCount(key, rows, settings, direction);
+    return count ? ` (${fmt(count)})` : "";
+  };
+  bar.innerHTML = input
+    ? `<label for="${id}">Show</label><input id="${id}" class="table-views-input" value="${esc(input)}" readonly aria-readonly="true">` +
+      `<button class="text-button" type="button" data-screen-back>Back to All tested</button>`
+    : `<label for="${id}">Show</label><select id="${id}">${
+      SCREEN_VIEWS.map(entry =>
+        `<option value="${esc(entry.key)}"${entry.key === view ? " selected" : ""}>${esc(entry.label + counts(entry.key))}</option>`
+      ).join("")}</select>`;
+  bar.querySelector("select")?.addEventListener("change", event =>
     onView(event.target.value));
+  bar.querySelector("[data-screen-back]")?.addEventListener("click", () =>
+    onView("all"));
   host.append(bar);
   const shown = screenViewRows(view, rows, settings, direction);
   if (!shown.length) {
@@ -996,8 +1025,10 @@ function screenResultTable(options) {
   // The table is the point of the panel: it starts open, so a Show switch
   // or a "View input" click is immediately visible instead of folding rows
   // into a closed drawer.
+  const sort = screenViewSort(view);
   const table = pagedDetails(shown, columns, label, 10, filename, rowAction, {
-    sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
+    sort: sort === "significance"
+      ? { key: settings.use_q ? "q_value" : "p_value", dir: "asc" } : sort,
     search: {
       keys: searchKeys,
       placeholder: `Search the ${fmt(shown.length)} rows shown`

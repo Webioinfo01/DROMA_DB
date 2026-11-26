@@ -743,6 +743,20 @@ td.action { white-space: nowrap; text-align: right; }
   padding: 5px 9px;
   font-size: 0.9rem;
 }
+/* An enrichment input is not in the selector: "View input" replaces the
+   selector with the input's name and the way back to the whole table. The
+   field is read-only and styled like the select beside it, so the bar keeps
+   its height and alignment. */
+.table-views-input {
+  width: auto;
+  min-height: 36px;
+  padding: 5px 9px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  background: var(--bg);
+  cursor: default;
+}
+.table-views .text-button { min-height: 0; font-size: 0.85rem; }
 .table-toolbar .table-check {
   flex-direction: row;
   align-items: center;
