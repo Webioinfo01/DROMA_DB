@@ -3,8 +3,8 @@
 # The clinical layer has no AUC / IC50 choice: response is a binary label
 # ("Response" / "Non_response") recorded in `sample_anno`. Each CTRDB cohort
 # ("PatientID") is one expression table in `ctrdb.sqlite`; cohorts are pooled
-# with Cliff's delta (response vs non-response) and the same inverse-variance
-# meta-analysis used by the reference implementation.
+# with Cliff's delta (response vs non-response) and the same random-effects
+# model as the event screens (REML tau2 on the tie-corrected rank variance).
 
 #' CTRDB cohorts profiled for a drug
 #'

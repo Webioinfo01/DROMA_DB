@@ -96,19 +96,25 @@ dromas_event_feature_samples <- function(con, table, feature) {
   rows <- DBI::dbGetQuery(con, paste0(
     "SELECT ", col, " AS feature_id, samples FROM ", source, " WHERE ", where
   ))
-  ids <- unique(rows$feature_id)
-  ids <- ids[!is.na(ids) & nzchar(ids)]
+  feature_ids <- unique(rows$feature_id)
+  feature_ids <- feature_ids[!is.na(feature_ids) & nzchar(feature_ids)]
   if (!is.null(features) && length(features)) {
-    ids <- .dromas_match_ids(ids, features)$matched
-    if (!length(ids)) stop("Feature not found in ", table, ": ",
-                           paste(utils::head(features, 5L), collapse = ", "), call. = FALSE)
+    feature_ids <- .dromas_match_ids(feature_ids, features)$matched
+    if (!length(feature_ids)) stop("Feature not found in ", table, ": ",
+                                   paste(utils::head(features, 5L), collapse = ", "), call. = FALSE)
   }
-  i <- match(rows$feature_id, ids)
+  # One row per identifier: the library stores a gene under more than one
+  # spelling (C1ORF220 and C1orf220), and two rows for one feature would be
+  # pooled as two independent studies of the same samples. Duplicate
+  # coordinates collapse to a recorded event, never to a count of two.
+  feature_ids <- feature_ids[!duplicated(tolower(feature_ids))]
+  i <- match(tolower(rows$feature_id), tolower(feature_ids))
   j <- match(rows$samples, samples)
   keep <- !is.na(i) & !is.na(j)
   out <- Matrix::sparseMatrix(i = i[keep], j = j[keep],
-                              dims = c(length(ids), length(samples)),
-                              dimnames = list(ids, samples))
+                              dims = c(length(feature_ids), length(samples)),
+                              dimnames = list(feature_ids, samples),
+                              use.last.ij = TRUE)
   if (.dromas_matrix_cache_enabled()) .dromas_matrix_cache_put(key, out)
   out
 }
@@ -245,6 +251,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
       n_event = r$n_event,
       n_no_event = r$n_no_event,
       n_excluded = r$n_excluded,
+      ties = r$ties,
       stringsAsFactors = FALSE
     )
   }))
@@ -310,6 +317,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
 
   test <- suppressWarnings(stats::wilcox.test(event_values, no_values))
   delta <- suppressWarnings(effsize::cliff.delta(event_values, no_values))
+  counts <- table(c(event_values, no_values))
 
   project_info <- dromas_project_info(con, project)
   list(
@@ -323,6 +331,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
     n_event = length(event_values),
     n_no_event = length(no_values),
     n_excluded = excluded,
+    ties = sum(counts^3 - counts),
     event_values = unname(event_values),
     no_values = unname(no_values),
     drug = drug, feature = feature, metric = metric,

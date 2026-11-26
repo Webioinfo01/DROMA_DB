@@ -1594,6 +1594,7 @@ dromas_api_batch <- function(con, params) {
     labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = utils::head(res$data, top_n),
+    reason = res$reason,
     plots = list(volcano = rendered[[format]]),
     plot_data = if (include_data) {
       list(volcano = plot_data)
@@ -1610,11 +1611,13 @@ dromas_api_batch <- function(con, params) {
 #'   (default `TRUE`) controls whether the table behind the volcano travels
 #'   with the response.
 #' @return A list with `data` (one pooled row per screened feature, capped at
-#'   `top_n`), `studies` (the per-dataset statistics those rows were pooled
-#'   from, capped the same way), `summary`, `skipped`, `overlap` (dataset
-#'   pairs that shared response samples; only one study per shared sample set
-#'   is pooled, and `studies$used` marks the rows that entered the pool), a
-#'   volcano image of all retained hits and `plot_data` (the table behind it).
+#'   `top_n`), `single` (one row per item that only one dataset could test,
+#'   capped the same way), `studies` (the per-dataset statistics those rows
+#'   were pooled from, capped the same way), `summary`, `skipped`, `overlap`
+#'   (dataset pairs that shared response samples; only one study per shared
+#'   sample set is pooled, and `studies$used` marks the rows that entered the
+#'   pool), a volcano image of all retained hits and `plot_data` (the table
+#'   behind it). `n_features` counts `data`, `n_single` counts `single`.
 #' @export
 dromas_api_batch_advanced <- function(con, params) {
   params <- .dromas_resolve_project_params(params)
@@ -1662,6 +1665,7 @@ dromas_api_batch_advanced <- function(con, params) {
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   plot_data <- if (is.null(volcano)) NULL else dromas_plot_data(volcano)
   shown <- utils::head(res$data, top_n)
+  single <- utils::head(res$single, top_n)
   significant <- getSignificantFeatures(
     res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
   )
@@ -1689,6 +1693,7 @@ dromas_api_batch_advanced <- function(con, params) {
     metric = res$metric,
     metric_info = res$metric_info,
     n_features = nrow(res$data),
+    n_single = nrow(res$single),
     n_combinations = nrow(res$summary),
     n_significant = n_significant,
     n_significant_positive = n_significant_positive,
@@ -1700,6 +1705,7 @@ dromas_api_batch_advanced <- function(con, params) {
     overlap = res$overlap,
     feature_match = .dromas_feature_match_json(res$feature_match),
     data = shown,
+    single = single,
     studies = studies,
     plots = list(volcano = dromas_to_base64(volcano, format = format,
                                             width = 8, height = 5.5)),

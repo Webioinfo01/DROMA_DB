@@ -749,6 +749,7 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
       rows[[combo$key]]$n1 <- rows[[combo$key]]$n_event <- stat$n1
       rows[[combo$key]]$n2 <- rows[[combo$key]]$n_no_event <- stat$n2
       rows[[combo$key]]$n_excluded <- stat$excluded
+      rows[[combo$key]]$ties <- stat$ties
       pairs[[combo$key]] <- list(
         project = combo$drug_project, omics_project = combo$omic_project,
         dataset_type = combo$dataset_type, table = combo$table,

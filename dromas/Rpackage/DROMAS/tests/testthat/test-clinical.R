@@ -60,9 +60,11 @@ test_that("analyzeClinicalDrugResponse() reproduces the manuscript gold standard
   expect_gt(gse194040$auc, 0.6)
   expect_gt(res$data$auc[res$data$cohort == "GSE163882"], 0.5)
 
-  # manuscript: pooled effect -0.242, p = 0.027; deltas unchanged
-  expect_lt(abs(res$meta$effect_size + 0.242), 0.01)
-  expect_lt(abs(res$meta$p_value - 0.027), 0.005)
+  # Per-cohort deltas are the manuscript's; the pooled interval uses the
+  # validated rank variance now, so the pooled numbers moved from the
+  # reference's (1 - delta^2) form (-0.242, p = 0.027) to these.
+  expect_lt(abs(res$meta$effect_size + 0.230), 0.01)
+  expect_lt(abs(res$meta$p_value - 0.034), 0.005)
   expect_identical(res$meta$n_datasets, 2L)
   # headline discrimination: meta-pooled per-cohort AUC, not the raw pool.
   # The raw pool (0.6693) partly ranks by cohort: the cohorts differ in both

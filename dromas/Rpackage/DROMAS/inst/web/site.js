@@ -1909,7 +1909,7 @@ function refreshCrossSelection() {
   setStatus("cross-status", message);
 }
 
-function refreshCrossDatasets() {
+function refreshCrossDatasets(refill = true) {
   closeCrossDrug();
   closeCrossFeature();
   for (const side of crossSides) {
@@ -1921,7 +1921,7 @@ function refreshCrossDatasets() {
   el("cross-dataset-count").textContent =
     `${fmt(crossState.drug.size)} drug · ${fmt(crossState.omic.size)} omics` +
     ` · ${metricLabel(crossMetric.value)}`;
-  refreshCrossAnchor(true);
+  refreshCrossAnchor(refill);
   refreshCrossSelection();
 }
 
@@ -1945,7 +1945,7 @@ function renderCrossChips(side) {
   }));
 }
 
-function syncCrossChips(pairs) {
+function syncCrossChips(pairs, refill = true) {
   const previousPairs = crossState.available;
   crossState.available = pairs.filter(pair => crossTumor.value === "all" ||
     pair.tumor_types.includes(crossTumor.value));
@@ -1958,10 +1958,10 @@ function syncCrossChips(pairs) {
     crossState[side] = new Set(allSelected || (previous.size && !stillSelected.length) ? names : stillSelected);
     renderCrossChips(side);
   }
-  refreshCrossDatasets();
+  refreshCrossDatasets(refill);
 }
 
-function syncCrossFields() {
+function syncCrossFields(refill = true) {
   const previousType = crossType.value;
   const pairs = pairsForModel(crossModel.value, screenPairs);
   const metric = crossMetric.value || "auc";
@@ -1975,7 +1975,7 @@ function syncCrossFields() {
   const tumors = new Set(eligible.flatMap(pair => pair.tumor_types));
   syncSelect(crossTumor, ["all", ...Array.from(tumors).sort()],
     crossTumor.value, "all", tumorLabel);
-  syncCrossChips(eligible);
+  syncCrossChips(eligible, refill);
   syncCollectionVisibility("cross", crossType.value === "pathway");
   syncSampleUnit("cross", crossType.value);
 }
@@ -1984,7 +1984,10 @@ crossMetric.addEventListener("change", syncCrossFields);
 crossModel.addEventListener("change", syncCrossFields);
 crossType.addEventListener("change", () => {
   crossFeature.value = "";
-  syncCrossFields();
+  // A feature type is a vocabulary (a gene, a site, a fusion pair). Keep the
+  // field empty so the reader picks from what the new type measures instead of
+  // having an unrelated name substituted.
+  syncCrossFields(false);
 });
 el("cross-collection").addEventListener("change", () => {
   // Collection names do not carry over: clear the anchor and re-scope both
@@ -3063,13 +3066,16 @@ el("batch-metric").addEventListener("change", () => {
 // Switching to pathway scores changes what the Feature field can hold: a
 // pathway set is not a gene. Start the anchor empty, reveal the collection
 // picker, and validate against that collection instead of carrying the old
-// value over. The Pair and Cross panels behave the same way.
+// value over. The Pair and Cross panels behave the same way. A feature type
+// is a vocabulary (a gene, a site, a fusion pair), so a drug screen never
+// keeps the old name; it also never jumps to an unrelated one, which is what
+// an automatic pick would do. The drug anchor is unaffected.
 el("batch-ftype").addEventListener("change", async () => {
   batchFeature.value = "";
   syncSampleUnit("batch", el("batch-ftype").value, "");
   await syncCollectionVisibility("batch", el("batch-ftype").value === "pathway");
   featureScopeChanged("batch");
-  refreshBatchAnchor(true);
+  refreshBatchAnchor(batchDirectionValue() === "features");
 });
 el("batch-collection").addEventListener("change", () => {
   batchFeature.value = "";
@@ -3138,10 +3144,16 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     ` · response ${esc(projectLabel(data.project))}, ${esc(metricLabel(data.metric))}` +
     ` · omics ${esc(projectLabel(data.omics_project))}, ${esc(featureLabel(data.feature_type))}</p>`;
   const unit = features ? "features" : "drugs";
+  // An empty screen rarely means "nothing is significant": it means the anchor
+  // or the table could not produce a test. Say which, with the counts the
+  // engine already computed.
+  const emptyReason = data.reason || `No ${unit} could be tested.`;
   return {
-    status: `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`,
+    status: data.n_features
+      ? `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`
+      : emptyReason,
     content: provenance +
-      (data.data.length ? "" : `<p class="note">No ${unit} could be tested.</p>`),
+      (data.data.length ? "" : `<p class="note">${esc(emptyReason)}</p>`),
     // plots first, then the collapsible hit table, matching the Cross panel
     mount(result) {
       // The settings are the form's own values, shown again where the reader
@@ -3302,7 +3314,7 @@ function renderBatchAdvChips(side) {
   }));
 }
 
-function refreshBatchAdvDatasets() {
+function refreshBatchAdvDatasets(refill = true) {
   closeAdvDrug();
   closeAdvFeature();
   for (const side of batchAdv.sides) {
@@ -3315,7 +3327,7 @@ function refreshBatchAdvDatasets() {
   el("batch-adv-dataset-count").textContent =
     `${fmt(batchAdv.drugSet.size)} drug · ${fmt(batchAdv.omicSet.size)} omics` +
     ` · ${metricLabel(batchAdv.metric.value)}`;
-  refreshBatchAdvAnchor(true);
+  refreshBatchAdvAnchor(refill);
   refreshBatchAdvStatus();
   syncCollectionVisibility("batch-adv", batchAdv.ftype.value === "pathway");
   featureScopeChanged("batch-adv");
@@ -3430,7 +3442,7 @@ function refreshCrossAnchor(refill = false) {
 // Carry the user's selection over instead of resetting it: keep the names that
 // survive, fall back to all when none survive, and keep an explicit empty
 // selection empty. The Cross panel already behaves this way.
-function syncBatchAdvChips(pairs) {
+function syncBatchAdvChips(pairs, refill = true) {
   const previousPairs = batchAdv.available;
   batchAdv.available = pairs;
   for (const side of batchAdv.sides) {
@@ -3444,10 +3456,10 @@ function syncBatchAdvChips(pairs) {
     for (const name of next) set.add(name);
     renderBatchAdvChips(side);
   }
-  refreshBatchAdvDatasets();
+  refreshBatchAdvDatasets(refill);
 }
 
-function syncBatchAdvFields() {
+function syncBatchAdvFields(refill = true) {
   const previousType = batchAdv.ftype.value;
   const pairs = screenPairs;
   const metric = batchAdv.metric.value || "auc";
@@ -3458,7 +3470,7 @@ function syncBatchAdvFields() {
   fillSelect(batchAdv.metric, pairChoices(pairs, "metric"), metric, metricLabel);
   if (previousType && previousType !== batchAdv.ftype.value) batchAdv.feature.value = "";
   const eligible = withMetric.filter(pair => pair.feature_type === batchAdv.ftype.value);
-  syncBatchAdvChips(eligible);
+  syncBatchAdvChips(eligible, refill);
   syncSampleUnit("batch-adv", batchAdv.ftype.value);
 }
 
@@ -3466,7 +3478,9 @@ batchAdv.direction.addEventListener("change", syncBatchAdvAnchor);
 batchAdv.metric.addEventListener("change", syncBatchAdvFields);
 batchAdv.ftype.addEventListener("change", () => {
   batchAdv.feature.value = "";
-  syncBatchAdvFields();
+  // Do not refill the anchor: the new type is a different vocabulary, and an
+  // automatic pick would silently substitute a name the reader never chose.
+  syncBatchAdvFields(false);
   featureScopeChanged("batch-adv");
 });
 el("batch-adv-collection").addEventListener("change", () => {
@@ -3534,16 +3548,26 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   }
   const event = isEventType(data.feature_type);
   const unit = features ? "features" : "drugs";
-  const statusLine = state =>
-    `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
-    (state.data.length < state.n_features
-      ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
-    (state.stopped
-      ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
-      : "") +
-    (state.overlap?.length
-      ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`
-      : "");
+  const statusLine = state => {
+    const singles = state.n_single
+      ? ` ${fmt(state.n_single)} more ${state.n_single === 1 ? "was" : "were"} tested in a single dataset.`
+      : "";
+    if (!state.n_features) {
+      return state.n_single
+        ? `No ${unit} were measured in two datasets.${singles}`
+        : `No ${unit} could be pooled. See the skipped combinations below.`;
+    }
+    return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
+      (state.data.length < state.n_features
+        ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
+      singles +
+      (state.stopped
+        ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
+        : "") +
+      (state.overlap?.length
+        ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`
+        : "");
+  };
 
   // The live view behind the settings strip, the downloads and the
   // enrichment block. A retune moves only these values: the pooled table the
@@ -3575,10 +3599,17 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     status: statusLine(data),
     content: (data.data.length
       ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown · one pooled row per ${features ? "feature" : "drug"}</span></p>`
-      : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`),
+      : (data.n_single
+        ? `<p class="note">No ${unit} were measured in two datasets. Showing the single-dataset results.</p>`
+        : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`)),
     // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
       let state = data;
+      // Which slice of the result is open. A single dataset's test and a
+      // pooled estimate are not comparable, so they are not ranked together;
+      // the pooled view opens first and a screen with nothing pooled opens on
+      // the single-dataset rows.
+      let viewMode = state.data.length ? "pooled" : "single";
       const body = document.createElement("div");
       const draw = () => {
         body.replaceChildren();
@@ -3600,7 +3631,46 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
               : post("/api/batch_advanced", { ...current(), format })
                 .then(body => body.plots)
           } });
-        if (state.data.length) {
+        const singleRows = state.single || [];
+        if (state.data.length && singleRows.length) {
+          // Two slices of one table. Both q-values come from the same BH pass
+          // over the two, so switching views never changes a q.
+          const strip = document.createElement("div");
+          strip.className = "plot-switch";
+          strip.setAttribute("role", "group");
+          strip.setAttribute("aria-label", "Result view");
+          for (const [mode, label, count] of [
+            ["pooled", "Pooled", state.data.length],
+            ["single", "Single dataset", singleRows.length]
+          ]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "button secondary";
+            button.textContent = `${label} (${fmt(count)})`;
+            button.setAttribute("aria-pressed", String(viewMode === mode));
+            button.addEventListener("click", () => { viewMode = mode; draw(); });
+            strip.append(button);
+          }
+          body.append(strip);
+        }
+        if (viewMode === "single" && singleRows.length) {
+          body.append(pagedDetails(singleRows, [
+            { key: "feature_id", label: features ? "Feature" : "Drug" },
+            { key: "study", label: "Dataset combination" },
+            { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
+            { key: "p_value", label: "p-value" },
+            { key: "q_value", label: "q-value" },
+            ...(event ? [
+              { key: "n_event", label: "Recorded" },
+              { key: "n_no_event", label: "No record" },
+              { key: "n_excluded", label: "Excluded" }
+            ] : [{ key: "n_samples", label: "Samples" }])
+          ], "Single-dataset results", 10, "DROMAS_batch_advanced_single", {
+            header: "Pair analysis",
+            label: "Inspect →",
+            onClick: hit => openAdvancedHitInCross(payload, hit, features)
+          }));
+        } else if (state.data.length) {
           const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
           body.append(pagedDetails(state.data, [
             { key: "feature_id", label: features ? "Feature" : "Drug" },
@@ -3632,7 +3702,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       // The two cuts and the labels only decide which pooled rows are flagged
       // or named, so the task answers with a redrawn figure and recomputed
       // counts instead of running the screen a second time.
-      if (data.n_features) result.append(volcanoSettings(view, async (values, report) => {
+  if (data.n_features) result.append(volcanoSettings(view, async (values, report) => {
         Object.assign(view, values);
         const next = data.task_id
           ? await api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=png&${query()}`)

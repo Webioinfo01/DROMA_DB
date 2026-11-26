@@ -217,10 +217,14 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 #'   mutually exclusive with `max_features`) or `max_features`.
 #' @return A list with one row per screened feature in `data` (pooled
 #'   `effect_size`, `p_value`, `q_value`, `n_datasets`, `i2`, ...),
-#'   per-combination statistics in `studies` (with `used` marking the rows
-#'   that entered the pool), one row per analysed dataset pair in `summary`,
-#'   `skipped`, and `overlap` (pairs of combinations that shared response
-#'   samples and were therefore not pooled as independent studies).
+#'   one row per item that only one dataset could test in `single` (that
+#'   study's own effect and test, with `study`, `n_samples` and, for events,
+#'   `n_event` / `n_no_event` / `n_excluded`), per-combination statistics in
+#'   `studies` (with `used` marking the rows that entered the pool), one row
+#'   per analysed dataset pair in `summary`, `skipped`, and `overlap` (pairs of
+#'   combinations that shared response samples and were therefore not pooled as
+#'   independent studies). `q_value` in `data` and `single` comes from one BH
+#'   correction over both, so an item's q does not move between the two views.
 #' @export
 batchScreenAdvanced <- function(con, params) {
   plan <- .dromas_advanced_plan(con, params)
@@ -531,6 +535,9 @@ batchScreenAdvanced <- function(con, params) {
 
   summary <- .dromas_advanced_summary(stats)
   independent <- .dromas_advanced_independent(setup$combos, stats, by_response = event)
+  single <- .dromas_advanced_empty()
+  single$study <- character(0)
+  single$n_samples <- integer(0)
   if (!nrow(stats)) {
     data <- .dromas_advanced_empty()
   } else {
@@ -540,33 +547,41 @@ batchScreenAdvanced <- function(con, params) {
       independent$used <- seq_len(nrow(stats)) %in% used
     }
     stats_used <- stats[used, , drop = FALSE]
-    data <- if (event) .dromas_meta_condis_many(stats_used) else dromas_meta_concon_many(stats_used)
-    # With several combinations, a feature screened in only one has no pooled
-    # estimate to compare with the others (its p is a single-dataset p); it is
-    # dropped rather than ranked against true pooled rows. A feature screened
-    # in two combinations that share samples is kept: it was screened twice,
-    # but only one study may be pooled (see .dromas_advanced_independent()).
-    if (nrow(summary) >= 2L) {
-      screened <- table(stats$feature_id)
-      data <- data[data$feature_id %in% names(screened)[screened >= 2L], ,
-                   drop = FALSE]
-    }
-    if (nrow(data)) {
-      data$q_value <- stats::p.adjust(data$p_value, method = adjust_method)
-      # total complete pairs behind the pooled estimate, summed over the
-      # studies that were actually pooled
+    all <- if (event) .dromas_meta_condis_many(stats_used) else dromas_meta_concon_many(stats_used)
+    if (nrow(all)) {
+      # total complete pairs behind the estimate, summed over the studies that
+      # were actually pooled (a single-study row reports its own n)
       totals <- tapply(stats_used$n, stats_used$feature_id, sum)
-      data$n_total <- as.integer(totals[data$feature_id])
-      data <- data[, c("feature_id", "effect_size", "p_value", "q_value",
-                       "n_datasets", "n_total", "ci_lower", "ci_upper",
-                       "pi_lower", "pi_upper", "tau2", "i2", "method",
-                       "direction")]
+      all$n_total <- as.integer(totals[all$feature_id])
+      # One BH pass over every tested item. The pooled and single-dataset
+      # views are slices of the same table, so a row's q does not change when
+      # the reader switches views or turns a page.
+      all$q_value <- stats::p.adjust(all$p_value, method = adjust_method)
+      all <- all[, c("feature_id", "effect_size", "p_value", "q_value",
+                     "n_datasets", "n_total", "ci_lower", "ci_upper",
+                     "pi_lower", "pi_upper", "tau2", "i2", "method",
+                     "direction")]
+      # The number of studies that survived the overlap rule decides how the
+      # item is reported: two or more are pooled, one keeps its own test.
+      # Dropping the one-study items hid most of a mutation-site screen (2,705
+      # of 4,812 testable sites) with nothing on the page saying so.
+      data <- all[all$n_datasets > 1L, , drop = FALSE]
+      single <- all[all$n_datasets == 1L, , drop = FALSE]
+      one <- match(single$feature_id, stats_used$feature_id)
+      single$study <- stats_used$study[one]
+      single$n_samples <- as.integer(stats_used$n[one])
+      if (event) {
+        single$n_event <- stats_used$n1[one]
+        single$n_no_event <- stats_used$n2[one]
+        single$n_excluded <- stats_used$excluded[one]
+      }
     } else {
       data <- .dromas_advanced_empty()
     }
   }
   rownames(data) <- NULL
-  out <- list(direction = direction, data = data,
+  rownames(single) <- NULL
+  out <- list(direction = direction, data = data, single = single,
               studies = cbind(stats, used = independent$used),
               summary = summary, skipped = skipped,
               overlap = independent$overlap,

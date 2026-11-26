@@ -46,6 +46,12 @@ event_screen_db <- function(env = parent.frame()) {
     c("E1", "E1", "E3", "E4", "E6", "E1", event_samples, event_samples),
     c(rep("TP53", 5), "Rare", rep("All", 9), rep("Noise", 9)), "features"
   ))
+  # A site-like item with three carriers, one of which DrugB cannot measure:
+  # testable in DrugA only, so an advanced screen reports it as one study.
+  DBI::dbWriteTable(con, "EventA_mutation_gene",
+                    data.frame(samples = c("E1", "E2", "E9"),
+                               features = rep("Partial", 3)),
+                    append = TRUE)
   DBI::dbWriteTable(con, "EventB_mutation_gene", events(
     event_samples, c("tp53", "tp53", "tp53", rep("Other", 5), "tp53"), "feature_id"
   ))
@@ -150,6 +156,126 @@ test_that("event screens report sparse groups and recognize both event column na
   match <- dromas_api_feature_match(con, list(projects = c("EventA", "EventB"),
                                             names = "tp53", feature_type = "mutation_gene"))
   expect_equal(match$names[[1]]$n_datasets, 2L)
+})
+
+test_that("event pooling uses the tie-corrected null variance and stays finite", {
+  variance <- function(n1, n2, ties = 0) {
+    total <- n1 + n2
+    (total + 1 - ties / (total * (total - 1))) / (3 * n1 * n2)
+  }
+  # Equal effects: no between-study variance, so the pooled SE is the
+  # inverse-variance sum of the per-study variances.
+  st <- data.frame(study = c("A", "B"), effect = c(.4, .4), p = c(.2, .2),
+                   n1 = c(4, 10), n2 = c(6, 30), ties = c(0, 24))
+  out <- dromas_meta_condis(st)
+  expect_equal(out$tau2, 0)
+  se <- sqrt(1 / (1 / variance(4, 6) + 1 / variance(10, 30, 24)))
+  expect_equal(out$ci_upper - out$ci_lower, 2 * qnorm(.975) * se)
+
+  # Two completely separated 3 v 3 studies: the old (1 - delta^2) variance was
+  # zero here and the fit produced p = 1e-33. The null variance keeps the
+  # weight finite, and 0.005 is the value the stratified test gives.
+  sep <- data.frame(study = c("A", "B"), effect = c(1, 1), p = c(.1, .1),
+                    n1 = c(3, 3), n2 = c(3, 3))
+  out <- dromas_meta_condis(sep)
+  expect_equal(out$effect_size, 1)
+  expect_equal(out$p_value, 2 * pnorm(-1 / sqrt(variance(3, 3) / 2)))
+  expect_gt(out$p_value, 1e-3)
+})
+
+test_that("advanced screens keep single-dataset items in their own view", {
+  con <- event_screen_db()
+  # Two response datasets test TP53 twice; Partial is measurable in DrugA only
+  # (DrugB has no value for one of its carriers).
+  screen <- batchScreenAdvanced(con, list(
+    drug_projects = c("DrugA", "DrugB"), omic_projects = "EventA",
+    drug = "Drug One", feature_type = "mutation_gene"
+  ))
+  expect_true("TP53" %in% screen$data$feature_id)
+  expect_true(all(screen$data$n_datasets >= 2L))
+  expect_identical(screen$single$feature_id, "Partial")
+  expect_identical(screen$single$study, "DrugA \u00d7 EventA")
+  expect_identical(screen$single$n_datasets, 1L)
+  expect_identical(screen$single$method, "single")
+  expect_equal(c(screen$single$n_event, screen$single$n_no_event), c(3L, 5L))
+  # q comes from one BH pass over the two views, so it does not move with the
+  # view the page shows.
+  q <- stats::p.adjust(c(screen$data$p_value, screen$single$p_value), "BH")
+  names(q) <- c(screen$data$feature_id, screen$single$feature_id)
+  expect_equal(screen$data$q_value, unname(q[screen$data$feature_id]))
+  expect_equal(screen$single$q_value, unname(q[screen$single$feature_id]))
+
+  # One response dataset and two event datasets: every item rests on the same
+  # response samples, so the overlap rule leaves one study each and the whole
+  # screen is single-dataset.
+  only_single <- batchScreenAdvanced(con, list(
+    drug_projects = "DrugA", omic_projects = c("EventA", "EventB"),
+    drug = "Drug One", feature_type = "mutation_gene"
+  ))
+  expect_equal(nrow(only_single$data), 0L)
+  expect_setequal(only_single$single$feature_id, c("TP53", "Other", "Partial"))
+  api <- dromas_api_batch_advanced(con, list(
+    drug_projects = "DrugA", omic_projects = c("EventA", "EventB"),
+    drug = "Drug One", feature_type = "mutation_gene"
+  ))
+  expect_identical(api$n_features, 0L)
+  expect_identical(api$n_single, 3L)
+  expect_equal(nrow(api$single), 3L)
+  expect_null(api$plots$volcano)
+})
+
+test_that("a feature stored under two spellings is one study, not two", {
+  con <- DBI::dbConnect(RSQLite::SQLite(), withr::local_tempfile())
+  withr::defer(DBI::dbDisconnect(con))
+  samples <- paste0("D", seq_len(10))
+  DBI::dbWriteTable(con, "projects", data.frame(
+    project_name = c("DrugA", "EventA"), dataset_type = "CellLine",
+    sample_count = 10L, data_types = c("drug_auc", "mutation_gene"),
+    drug_count = c(1L, 0L)
+  ))
+  DBI::dbWriteTable(con, "sample_anno", data.frame(
+    ProjectID = rep(c("DrugA", "EventA"), each = 10),
+    SampleID = rep(samples, 2),
+    HarmonizedIdentifier = rep(paste0("S", seq_len(10)), 2),
+    AlternateName = "", TumorType = "Lung"
+  ))
+  drug <- data.frame(feature_id = "Drug One", stringsAsFactors = FALSE)
+  for (value in list(c(.9, .7, .6, .2, .3, .4, .5, .1, .8, .35))) {
+    for (i in seq_along(samples)) drug[[samples[[i]]]] <- value[[i]]
+  }
+  DBI::dbWriteTable(con, "DrugA_drug_auc", drug)
+  DBI::dbWriteTable(con, "EventA_mutation_gene", data.frame(
+    samples = c("D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10"),
+    features = c("BRCA1", "BRCA1", "BRCA1", "brca1",
+                 rep("Other", 6))
+  ))
+  screen <- batchScreenAdvanced(con, list(
+    drug_projects = "DrugA", omic_projects = "EventA",
+    drug = "Drug One", feature_type = "mutation_gene"
+  ))
+  row <- screen$studies[tolower(screen$studies$feature_id) == "brca1", ]
+  expect_equal(nrow(row), 1L)
+  expect_identical(row$feature_id, "BRCA1")
+  expect_equal(c(row$n1, row$n2), c(4L, 6L))
+  expect_equal(nrow(screen$single), 2L)
+})
+
+test_that("a single-dataset event screen says which group is too small", {
+  con <- event_screen_db()
+  out <- dromas_api_batch(con, list(
+    mode = "drugs", drug_project = "DrugA", omic_project = "EventA",
+    feature = "Rare", feature_type = "mutation_gene"
+  ))
+  expect_identical(out$status, "ok")
+  expect_equal(nrow(out$data), 0L)
+  expect_match(out$reason, "Only 1 recorded and 8 no-record samples")
+  expect_match(out$reason, "min_samples = 3 per group")
+
+  features <- dromas_api_batch(con, list(
+    project = "DrugA", drug_project = "DrugA", omic_project = "EventA",
+    drug = "Drug One", feature_type = "mutation_gene", features = "Rare"
+  ))
+  expect_match(features$reason, "No feature had at least 3 recorded")
 })
 
 test_that("event pooling stays defined for complete separation", {

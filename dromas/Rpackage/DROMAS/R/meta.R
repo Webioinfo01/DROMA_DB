@@ -397,13 +397,20 @@ dromas_meta_auc <- function(stats) {
 
 #' Pool per-dataset Cliff's delta values (continuous vs discrete)
 #'
-#' Random-effects REML pooling with Wald intervals. A single study keeps its
-#' Wilcoxon p-value. The sampling variance of a completely separated group is
-#' zero under this estimator; it is counted at the closest non-perfect delta
-#' instead, so such a study keeps a small weight rather than failing the fit.
+#' Random-effects REML pooling with Wald intervals. Each study's sampling
+#' variance is the tie-corrected null variance of its rank-sum statistic
+#' mapped to Cliff's delta,
+#' `(n1 + n2 + 1 - ties / ((n1 + n2) * (n1 + n2 - 1))) / (3 * n1 * n2)`,
+#' with `ties` the sum of `t^3 - t` over the tied groups. This is the variance
+#' the stratified rank test uses: it does not shrink as `|delta|` approaches
+#' 1, so a completely separated study keeps a finite weight instead of taking
+#' over the pool, and it stays finite at a delta of exactly +/-1. Coverage is
+#' slightly conservative for large effects, which is the safe direction.
+#' A single study keeps its Wilcoxon p-value.
 #'
 #' @param stats A data.frame with columns `study`, `effect` (Cliff's delta),
-#'   `p`, `n1` and `n2`.
+#'   `p`, `n1` and `n2`, and optionally `ties` (the sum of `t^3 - t` over the
+#'   tied groups; a missing column is read as no ties).
 #' @return A one-row data.frame with the estimate, interval, heterogeneity and
 #'   number of studies used.
 #' @export
@@ -447,13 +454,16 @@ dromas_meta_condis <- function(stats) {
     coords <- cbind(fit_idx, cols)
     effects <- variances <- matrix(NA_real_, length(multi), max(k[multi]))
     effects[coords] <- row_stats$effect
-    # Complete separation gives a zero variance under the (1 - delta^2) form.
-    # Count the closest non-perfect delta instead, so a separated group keeps
-    # a small weight instead of taking over the pool (or failing the fit).
-    delta <- pmin(abs(row_stats$effect),
-                  1 - 1 / (as.double(row_stats$n1) * row_stats$n2))
-    variances[coords] <- (1 - delta^2) * (row_stats$n1 + row_stats$n2 + 1) /
-      (12 * row_stats$n1 * row_stats$n2)
+    # The null variance of the rank-sum statistic, mapped to Cliff's delta.
+    # It does not depend on the observed delta, so the weights cannot reward a
+    # study for a large |delta| (the (1 - delta^2) form did: with two studies
+    # it made the pooled test reject 6-8% of true nulls at n1 = 3, n2 = 30).
+    # It is also finite at |delta| = 1, where any variance read off the
+    # observed dominance matrix is zero.
+    n_total <- as.double(row_stats$n1) + row_stats$n2
+    ties <- if (is.null(row_stats$ties)) 0 else row_stats$ties
+    variances[coords] <- (n_total + 1 - ties / (n_total * (n_total - 1))) /
+      (3 * as.double(row_stats$n1) * row_stats$n2)
     tau2 <- .dromas_reml_tau2(effects, variances)
     w <- 1 / (variances + tau2)
     total <- rowSums(w, na.rm = TRUE)

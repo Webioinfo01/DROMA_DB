@@ -15,11 +15,13 @@ with the response.}
 }
 \value{
 A list with \code{data} (one pooled row per screened feature, capped at
-\code{top_n}), \code{studies} (the per-dataset statistics those rows were pooled
-from, capped the same way), \code{summary}, \code{skipped}, \code{overlap} (dataset
-pairs that shared response samples; only one study per shared sample set
-is pooled, and \code{studies$used} marks the rows that entered the pool), a
-volcano image of all retained hits and \code{plot_data} (the table behind it).
+\code{top_n}), \code{single} (one row per item that only one dataset could test,
+capped the same way), \code{studies} (the per-dataset statistics those rows
+were pooled from, capped the same way), \code{summary}, \code{skipped}, \code{overlap}
+(dataset pairs that shared response samples; only one study per shared
+sample set is pooled, and \code{studies$used} marks the rows that entered the
+pool), a volcano image of all retained hits and \code{plot_data} (the table
+behind it). \code{n_features} counts \code{data}, \code{n_single} counts \code{single}.
 }
 \description{
 POST /api/batch_advanced handler

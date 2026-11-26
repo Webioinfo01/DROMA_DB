@@ -31,6 +31,30 @@
   combo <- setup$combos[[1]]
   if (!is.null(combo$problem)) stop(combo$problem, call. = FALSE)
   stats <- .dromas_cross_stats(setup)
+  reason <- NULL
+  if (!nrow(stats)) {
+    # Say why nothing was testable. In a drug screen the anchor is one event,
+    # so its two group sizes are known and the reader can act on them; in a
+    # feature screen every row has its own split, so only the rule is stated.
+    if (identical(direction, "drugs") && !is.null(feature)) {
+      recorded <- as.logical(
+        setup$anchor_sources[[combo$anchor_project]]$values[combo[["b"]]]
+      )
+      n_event <- sum(recorded, na.rm = TRUE)
+      n_no_event <- sum(!recorded, na.rm = TRUE)
+      reason <- if (min(n_event, n_no_event) < min_samples) {
+        sprintf("Only %d recorded and %d no-record samples (min_samples = %d per group)",
+                n_event, n_no_event, as.integer(min_samples))
+      } else {
+        "No drug had enough measured values in both groups with varying response"
+      }
+    } else {
+      reason <- sprintf(
+        "No feature had at least %d recorded and %d no-record samples with varying drug response",
+        as.integer(min_samples), as.integer(min_samples)
+      )
+    }
+  }
   data <- data.frame(
     feature_id = stats$feature_id, effect_size = stats$effect, p_value = stats$p,
     q_value = stats::p.adjust(stats$p, method = adjust_method), n_samples = stats$n,
@@ -46,7 +70,7 @@
        drug = drug, feature = feature, feature_type = feature_type, metric = metric,
        metric_info = dromas_metric_info(metric), data = data,
        significant = getSignificantFeatures(data, p_threshold, effect_threshold),
-       feature_match = feature_match)
+       feature_match = feature_match, reason = reason)
 }
 
 .dromas_event_screen_prepare <- function(setup, combo, block_rows) {
@@ -124,7 +148,7 @@
     study = combo$key, drug_project = combo$drug_project,
     omics_project = combo$omic_project, dataset_type = combo$dataset_type,
     feature_id = rownames(block)[keep], effect = 2 * u / pairs - 1,
-    p = p, n = n, n1 = n1, n2 = n2, excluded = excluded,
+    p = p, n = n, n1 = n1, n2 = n2, excluded = excluded, ties = ties,
     stringsAsFactors = FALSE
   )
 }

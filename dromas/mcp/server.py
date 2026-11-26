@@ -1077,8 +1077,11 @@ def batch_screen_advanced(
     Both directions support continuous features and recorded events. Each item
     pools the per-combination Spearman correlations or Cliff's deltas using
     the same model as `cross_dataset_pair`. Results include the pooled effect,
-    p-value, BH q-value, study count, I2 and total sample count. `skipped` gives
-    the reasons for unusable combinations. `overlap` lists combinations that
+    p-value, BH q-value, study count, I2 and total sample count. An item that
+    only one dataset could test (after the overlap rule) is not pooled: it is
+    returned in `single_hits` with that dataset's own effect, p-value and
+    group sizes, and both views share one BH correction. `skipped` gives the
+    reasons for unusable combinations. `overlap` lists combinations that
     shared response samples.
 
     Args:
@@ -1153,6 +1156,8 @@ def batch_screen_advanced(
         "labels_unmatched": data.get("labels_unmatched"),
         "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
+        "n_single": data.get("n_single", 0),
+        "single_hits": data.get("single", []),
         "datasets": data.get("summary", []),
         "overlap": data.get("overlap", []),
         "skipped": data.get("skipped", []),
