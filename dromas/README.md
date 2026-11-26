@@ -168,6 +168,10 @@ Advanced asks for the dataset sets first too: the metric and feature type
 decide which datasets can take part, the chips narrow that set, and the anchor
 is then searched inside the selection. Changing the metric or feature type
 keeps the selected datasets that survive instead of resetting the selection.
+A feature type is a different vocabulary, though (a gene, a site, a fusion
+pair), so changing it clears the feature anchor instead of carrying an
+unrelated name over; the Cross and Advanced run lines then ask for a feature
+before the run can start.
 
 Advanced and Cross keep the anchor the reader wrote, as the single screen
 does: when the selected datasets do not measure it, the field says so and

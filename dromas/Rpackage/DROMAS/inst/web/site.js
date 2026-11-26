@@ -1898,13 +1898,26 @@ function refreshCrossSelection() {
   const event = isEventType(crossType.value);
   const threshold = minSamples(el("cross-min-samples")) * (event ? 2 : 1);
   const matched = countCompatibleCrossPairs(threshold);
-  let message = "Select at least one dataset on each side.";
-  if (total) {
-    message = matched
-      ? `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.`
-      : `None of the ${fmt(total)} selected combinations reaches ` +
-        `${fmt(threshold)} matched samples. The run will report them as skipped.`;
-    if (matched && event) message += " The test checks the minimum in each event group.";
+  const drug = crossDrug.value.trim();
+  const feature = crossFeature.value.trim();
+  let message;
+  if (!total) {
+    message = "Select at least one dataset on each side.";
+  } else if (!drug || !feature) {
+    // The count below describes the datasets, not the run: changing the
+    // feature type clears its field, so without this line the note reads as
+    // "ready" while the button stays disabled for a missing anchor.
+    message = !drug && !feature
+      ? "Choose a drug and a feature to run the comparison."
+      : !drug
+        ? "Choose a drug to run the comparison."
+        : "Choose a feature to run the comparison.";
+  } else if (!matched) {
+    message = `None of the ${fmt(total)} selected combinations reaches ` +
+      `${fmt(threshold)} matched samples. The run will report them as skipped.`;
+  } else {
+    message = `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.` +
+      (event ? " The test checks the minimum in each event group." : "");
   }
   setStatus("cross-status", message);
 }
@@ -3286,9 +3299,18 @@ function refreshBatchAdvStatus() {
   batchAdvAnalysis.reset();
   const total = batchAdv.drugSet.size * batchAdv.omicSet.size;
   const matched = countBatchAdvPairs();
+  // The run button also needs an anchor; changing the feature type clears the
+  // feature field, and an empty status left the reader with a disabled button
+  // and no reason for it.
+  const features = batchAdvFeatures();
+  const anchor = (features ? batchAdv.drug : batchAdv.feature).value.trim();
   let message = "Select at least one dataset on each side.";
   if (total && !matched) {
     message = "The selected datasets share no screenable combination for the current metric and feature type.";
+  } else if (total && !anchor) {
+    message = features
+      ? "Choose a drug to screen the features against."
+      : "Choose a feature to screen the drugs against.";
   } else if (total) {
     message = "";
   }
