@@ -3356,8 +3356,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     // Every tested row travels with the answer: the table's search and its
     // CSV then cover the whole screen, not a preview of it.
     top_n: 0,
-    // The volcano draws every hit; shipping all of them would triple the
-    // page payload. The CSV download re-requests them on demand.
+    // The figure's own table would repeat the rows `data` already carries
+    // with the coordinates the volcano plots, so it is fetched when a
+    // download needs it.
     plot_data: false,
     geneset_collection: el("batch-ftype").value === "pathway"
       ? currentCollection("batch") : undefined

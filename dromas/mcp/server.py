@@ -1014,7 +1014,8 @@ def batch_screen(
             dataset measures travel back in `feature_match.unmatched` and are
             not screened. Mutually exclusive with max_features.
         min_samples: minimum matched samples per test, or per event group (default 3).
-        top_n: number of top rows to include in the textual summary.
+        top_n: number of top rows to include in the summary. 0 returns every
+            tested row, so a search over the result covers the whole screen.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
         gene_set_collection: collection id used when feature_type="pathway";
@@ -1133,7 +1134,8 @@ def batch_screen_advanced(
             ids were found and which were found nowhere. Mutually exclusive
             with max_features.
         min_samples: minimum samples per test, or per event group (default 3).
-        top_n: number of top pooled rows to include in the textual summary.
+        top_n: number of top pooled rows to include in the summary. 0 returns
+            every pooled row.
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
         censor_filter: "all" (default) or "measured" (log10_ic50 only for event screens).
