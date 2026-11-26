@@ -199,7 +199,24 @@ test_that("enrichment plots return ggplot objects", {
   expect_s3_class(plotEnrichGsea(empty), "ggplot")
 })
 
-test_that("ORA plots both directions as facets", {
+point_layer <- function(p) {
+  which(vapply(p$layers, function(layer) {
+    inherits(layer$geom, "GeomPoint")
+  }, logical(1)))[[1]]
+}
+
+test_that("enrichment subtitle keeps the counts off the collection line", {
+  x <- list(
+    data = data.frame(set = c("SET_A", "SET_B")),
+    meta = list(collection = "c2.cp.kegg_legacy.v2026.1.Hs",
+                direction = "both")
+  )
+  subtitle <- DROMAS:::.dromas_enrich_subtitle(x, 2)
+  expect_match(subtitle, "\n", fixed = TRUE)
+  expect_match(subtitle, "2 shown", fixed = TRUE)
+})
+
+test_that("ORA plots both directions in one panel, down left of zero", {
   skip_if_not_installed("clusterProfiler")
   genes <- local_enrich_collection()
   both <- dromas_enrich(local_ranking(genes), collection = "test.v1.0",
@@ -207,10 +224,37 @@ test_that("ORA plots both directions as facets", {
                         effect_threshold = 0.2)
   p <- plotEnrichOra(both$ora)
   expect_s3_class(p, "ggplot")
-  expect_s3_class(p$facet, "FacetWrap")
-  # one direction stays a single panel
+  expect_s3_class(p$facet, "FacetNull")
+  drawn <- ggplot2::layer_data(p, point_layer(p))
+  down <- p$data$direction == "negative"
+  expect_true(all(drawn$x[down] < 0))
+  expect_true(all(drawn$x[!down] > 0))
+  expect_true(all(p$data$signed_ratio[down] < 0))
+  expect_true(all(p$data$signed_ratio[!down] > 0))
+  pal <- DROMAS:::.dromas_surface("light")
+  expect_setequal(unique(drawn$colour), c(pal$up, pal$down))
+
+  # one direction keeps its colour and stays a single panel
   one <- dromas_enrich(local_ranking(genes), collection = "test.v1.0",
                        method = "ora", ora_direction = "positive",
                        p_threshold = 0.05, effect_threshold = 0.2)
-  expect_s3_class(plotEnrichOra(one$ora)$facet, "FacetNull")
+  single <- plotEnrichOra(one$ora)
+  expect_s3_class(single$facet, "FacetNull")
+  expect_equal(unique(ggplot2::layer_data(single, point_layer(single))$colour),
+               pal$up)
+})
+
+test_that("GSEA colours sets by the sign of NES", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  gsea <- dromas_enrich_gsea(local_ranking(genes), "test.v1.0")
+  p <- plotEnrichGsea(gsea)
+  expect_s3_class(p$facet, "FacetNull")
+  # Rows follow NES so the red and the blue block do not interleave.
+  expect_equal(p$data$nes, sort(p$data$nes, decreasing = TRUE))
+  drawn <- ggplot2::layer_data(p, point_layer(p))
+  pal <- DROMAS:::.dromas_surface("light")
+  expect_true(all(drawn$colour[drawn$x > 0] == pal$up))
+  expect_true(all(drawn$colour[drawn$x < 0] == pal$down))
+  expect_setequal(unique(drawn$colour), c(pal$up, pal$down))
 })

@@ -278,8 +278,10 @@ dromas_api_enrich <- function(con, params) {
   }
   ora_multi <- !is.null(res$ora) && "direction" %in% names(res$ora$data) &&
     length(unique(res$ora$data$direction)) > 1L
-  ora_width <- if (isTRUE(ora_multi)) 9.5 else 7
-  ora_height <- if (isTRUE(ora_multi)) 5.5 else 5
+  # One panel holds up to two blocks of max_sets rows, so the two-direction
+  # figure needs more height than a single-direction one.
+  ora_width <- 7
+  ora_height <- if (isTRUE(ora_multi)) 7 else 5
 
   plots <- list()
   plot_data <- list()

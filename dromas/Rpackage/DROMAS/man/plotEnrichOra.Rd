@@ -15,7 +15,8 @@ plotEnrichOra(x, max_sets = 20L)
 ggplot.
 }
 \description{
-When the table carries both effect directions the plot facets them; each
-direction is corrected on its own, so the FDR column is comparable only
-inside a facet.
+When the table carries both effect directions the plot draws them in one
+panel: down sets get negative gene ratios on the left (blue), up sets
+positive ratios on the right (red). Each direction is corrected on its
+own, so FDR is comparable only within a direction.
 }

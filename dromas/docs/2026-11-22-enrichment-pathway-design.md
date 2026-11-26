@@ -450,8 +450,10 @@ Feature       [ Search gene sets (EMT, apoptosis…) ]
   `getSignificantFeatures()` 推导命中（p 值默认，`use_q` 可选），不再有
   screen 用 p、list 用 q 的两套规则。
 - **图与全站一致。** `plotEnrichGsea()` / `plotEnrichOra()` 改用
-  `.dromas_theme()` 与 `-log10(FDR)` sequential 色标；ORA 双方向按
-  direction facet。`/api/enrich` 支持 `format`（png/svg/pdf）与
+  `.dromas_theme()`。`/api/enrich` 支持 `format`（png/svg/pdf）与
   `plot_data`，web 用 `figures()` 出 PNG / SVG / PDF / CSV 按钮。
+- **2026-11-26 图改版。** ORA 双方向不再 facet：单面板 x 轴用有符号
+  gene ratio（down 负 / 左，up 正 / 右）；GSEA 点色按 NES 符号。两图统一
+  Up 红 `#B23A48`、Down 蓝 `#2C6E9B`，透明度编码 `-log10 FDR`。
 - **MCP** `enrich(ora_direction=)` 与 API 同值；粘贴 `genes` 无符号，
   只接受 `both`。

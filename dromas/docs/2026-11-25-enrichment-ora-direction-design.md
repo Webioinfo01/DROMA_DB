@@ -304,7 +304,7 @@ ora_direction: str = "both"   # "both" | "positive" | "negative"
 
 | 文件 | 改动 |
 |---|---|
-| `R/enrich.R` | `ora_direction`、`use_q`、命中口径统一、图主题与 facet |
+| `R/enrich.R` | `ora_direction`、`use_q`、命中口径统一、图主题与单面板有符号图 |
 | `R/api-enrich.R` | `ora_direction`、`format`、`plot_data`、screen 来源去重 |
 | `R/api.R` | batch / batch_advanced 两个方向计数 |
 | `inst/web/site.js` | ORA 方向控件、计数、图卡与下载、Direction 列 |
@@ -317,8 +317,8 @@ ora_direction: str = "both"   # "both" | "positive" | "negative"
 
 ## 14. 实现补记（2026-11-25）
 
-- ORA 双方向的 facet 标签取 `Up` / `Down`，方向解释放进图 caption；
-  长集合名在轴上截断，表格与 CSV 保留原始 id。
+- ORA 双方向的方向解释放进图 caption；长集合名在轴上截断，表格与 CSV
+  保留原始 id。
 - `meta.ora$n_genes` = 本次请求实际参与 ORA 的命中数：`both` 为
   up + down，单方向为该方向命中数；另给 `n_genes_positive` /
   `n_genes_negative`。
@@ -331,3 +331,15 @@ ora_direction: str = "both"   # "both" | "positive" | "negative"
   API 返回 `variable names are limited to 10000 bytes`（本次实测复现并修复）。
 - `use_q` 只对 list 来源显式暴露；screen 来源保持筛选页的 p 值口径，
   保证 ORA 命中数与批量结果的 `n_significant` 一致。
+
+## 15. 2026-11-26 图改版：有符号单面板
+
+- ORA 双方向不再 `facet_wrap`：单面板，x = 有符号 gene ratio（down 取负，
+  落在 0 左侧；up 取正，落在右侧）。同集合两方向都显著时保留两行，用
+  虚线分隔两个方向块。`plot_data` 增加 `signed_ratio`，`ratio` 仍为原值。
+- GSEA 行按 NES 降序，红色块在上、蓝色块在下；点色按 NES 符号。
+- 两图统一 Up 红 `#B23A48`、Down 蓝 `#2C6E9B`（来自
+  `.dromas_surface("light")` 的 `up` / `down`）；`-log10 FDR` 改由点
+  透明度编码，不再占色标。单方向 ORA 保留对应颜色但不出图例。
+- subtitle 把 collection 与计数拆成两行，避免 7 英寸画布裁切；
+  ORA 双方向图尺寸改为 7×7。

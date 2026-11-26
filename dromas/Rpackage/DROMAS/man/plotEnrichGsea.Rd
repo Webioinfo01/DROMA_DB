@@ -15,5 +15,6 @@ plotEnrichGsea(x, max_sets = 20L)
 ggplot.
 }
 \description{
-Lollipop of GSEA normalized enrichment scores
+Sets with a positive NES are red (resistance end), negative NES blue
+(sensitivity end).
 }

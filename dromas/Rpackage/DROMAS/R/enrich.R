@@ -344,7 +344,9 @@ dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
   df <- df[is.finite(df$significance), , drop = FALSE]
   if (!nrow(df)) return(NULL)
 
-  multi <- "direction" %in% names(df) &&
+  has_direction <- "direction" %in% names(df) &&
+    any(!is.na(df$direction))
+  multi <- has_direction &&
     length(unique(df$direction[!is.na(df$direction)])) > 1L
   if (multi) {
     parts <- lapply(split(df, df$direction), function(part) {
@@ -364,6 +366,14 @@ dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
     df <- utils::head(df[order(df$p_adjust), , drop = FALSE], max_sets)
     label <- .dromas_enrich_short_set(df$set)
     df$row <- factor(label, levels = rev(unique(label)))
+    if (has_direction) {
+      # A single-direction table still carries its sign, so the figure can
+      # keep the up/down colour of the full comparison.
+      df$direction_label <- factor(
+        ifelse(df$direction == "positive", "Up", "Down"),
+        levels = c("Up", "Down")
+      )
+    }
   }
   df
 }
@@ -377,12 +387,17 @@ dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
   meta <- x$meta
   if (is.null(meta)) meta <- list()
   tested <- if (!is.null(x$data)) nrow(x$data) else 0L
-  bits <- c(if (!is.null(meta$collection)) meta$collection,
-            paste0(tested, " gene sets tested"))
+  counts <- paste0(tested, " gene sets tested")
   if (identical(meta$direction, "both")) {
-    bits <- c(bits, paste0(shown, " shown"))
+    counts <- paste0(counts, " \u00b7 ", shown, " shown")
   }
-  paste(bits, collapse = " \u00b7 ")
+  # Collection ids are long; keeping the counts on their own line stops the
+  # subtitle from running past the panel on a 7-inch figure.
+  if (is.null(meta$collection)) {
+    counts
+  } else {
+    paste(meta$collection, counts, sep = "\n")
+  }
 }
 
 .dromas_enrich_empty <- function() {
@@ -391,6 +406,9 @@ dromas_enrich <- function(ranking = NULL, genes = NULL, universe = NULL,
 }
 
 #' Lollipop of GSEA normalized enrichment scores
+#'
+#' Sets with a positive NES are red (resistance end), negative NES blue
+#' (sensitivity end).
 #'
 #' @param x Result of [dromas_enrich_gsea()].
 #' @param max_sets Rows to draw.
@@ -402,15 +420,31 @@ plotEnrichGsea <- function(x, max_sets = 20L) {
     return(.dromas_enrich_empty())
   }
   df <- df[is.finite(df$nes), , drop = FALSE]
+  # Rank by NES so the positive and the negative block stay together; the
+  # colour then reads as one block each instead of an interleaved mix.
+  df <- df[order(-df$nes), , drop = FALSE]
+  df$row <- factor(as.character(df$row),
+                   levels = rev(as.character(df$row)))
+  df$direction_label <- factor(
+    ifelse(df$nes >= 0, "Up", "Down"),
+    levels = c("Up", "Down")
+  )
   pal <- .dromas_surface("light")
+  directions <- unique(as.character(df$direction_label))
   ggplot2::ggplot(df, ggplot2::aes(x = nes, y = row)) +
     ggplot2::geom_vline(xintercept = 0, colour = pal$grid) +
     ggplot2::geom_segment(ggplot2::aes(x = 0, xend = nes, yend = row),
                           colour = "grey65") +
     ggplot2::geom_point(ggplot2::aes(size = set_size,
-                                     colour = significance)) +
-    ggplot2::scale_colour_gradient(low = "grey78", high = pal$accent,
-                                   name = expression(-log[10] ~ FDR)) +
+                                     colour = direction_label,
+                                     alpha = significance)) +
+    ggplot2::scale_colour_manual(
+      values = c(Up = pal$up, Down = pal$down),
+      breaks = intersect(c("Up", "Down"), directions),
+      name = NULL,
+      guide = if (length(directions) > 1L) "legend" else "none"
+    ) +
+    ggplot2::scale_alpha_continuous(range = c(0.4, 1), guide = "none") +
     ggplot2::scale_size_area(max_size = 5, name = "Set size") +
     ggplot2::labs(
       x = "Normalized enrichment score (NES)",
@@ -418,16 +452,17 @@ plotEnrichGsea <- function(x, max_sets = 20L) {
       title = "GSEA",
       subtitle = .dromas_enrich_subtitle(x, nrow(df)),
       caption = paste("Positive NES = enriched at the resistant end",
-                      "(higher response).")
+                      "(higher response).\nOpacity = -log10 FDR.")
     ) +
     .dromas_theme()
 }
 
 #' Dot plot of ORA results
 #'
-#' When the table carries both effect directions the plot facets them; each
-#' direction is corrected on its own, so the FDR column is comparable only
-#' inside a facet.
+#' When the table carries both effect directions the plot draws them in one
+#' panel: down sets get negative gene ratios on the left (blue), up sets
+#' positive ratios on the right (red). Each direction is corrected on its
+#' own, so FDR is comparable only within a direction.
 #'
 #' @param x Result of [dromas_enrich_ora()].
 #' @param max_sets Rows to draw per direction.
@@ -439,30 +474,54 @@ plotEnrichOra <- function(x, max_sets = 20L) {
   df$ratio <- df$n_overlap / pmax(df$set_size, 1L)
   df <- df[is.finite(df$ratio), , drop = FALSE]
   if (!nrow(df)) return(.dromas_enrich_empty())
+  has_direction <- "direction_label" %in% names(df)
+  if (has_direction) {
+    df$signed_ratio <- ifelse(df$direction == "negative",
+                              -df$ratio, df$ratio)
+  } else {
+    df$signed_ratio <- df$ratio
+    df$direction_label <- factor("All")
+  }
   pal <- .dromas_surface("light")
-  multi <- "direction_label" %in% names(df) &&
-    length(unique(df$direction_label)) > 1L
-  p <- ggplot2::ggplot(df, ggplot2::aes(x = ratio, y = row)) +
+  directions <- intersect(c("Up", "Down"),
+                          as.character(df$direction_label))
+  multi <- length(directions) > 1L
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = signed_ratio, y = row)) +
+    ggplot2::geom_vline(xintercept = 0, colour = pal$grid) +
     ggplot2::geom_point(ggplot2::aes(size = n_overlap,
-                                     colour = significance)) +
-    ggplot2::scale_colour_gradient(low = "grey78", high = pal$accent,
-                                   name = expression(-log[10] ~ FDR)) +
+                                     colour = direction_label,
+                                     alpha = significance)) +
+    ggplot2::scale_colour_manual(
+      values = c(Up = pal$up, Down = pal$down, All = pal$accent),
+      breaks = directions,
+      name = NULL,
+      guide = if (multi) "legend" else "none"
+    ) +
+    ggplot2::scale_alpha_continuous(range = c(0.4, 1), guide = "none") +
     ggplot2::scale_size_area(max_size = 5, name = "Genes") +
     ggplot2::labs(
-      x = "Gene ratio",
+      x = if (has_direction) "Gene ratio (- down / + up)" else "Gene ratio",
       y = NULL,
       title = "ORA",
       subtitle = .dromas_enrich_subtitle(x, nrow(df)),
-      caption = paste(
-        "Up = higher feature goes with higher response (resistance);",
-        "down = sensitivity.\nFDR is Benjamini-Hochberg within each direction."
-      )
+      caption = if (has_direction) {
+        paste0(
+          "Up = higher feature goes with higher response (resistance);\n",
+          "down = sensitivity. FDR is Benjamini-Hochberg\n",
+          "within each direction; opacity = -log10 FDR."
+        )
+      } else {
+        "FDR is Benjamini-Hochberg; opacity = -log10 FDR."
+      }
     ) +
     .dromas_theme()
   if (multi) {
+    # Keep the two directions in separate blocks; the separator marks where
+    # one ends and the other begins.
+    n_down <- sum(df$direction == "negative")
     p <- p +
-      ggplot2::facet_wrap(~direction_label, nrow = 1, scales = "free_y",
-                          drop = TRUE) +
+      ggplot2::geom_hline(yintercept = n_down + 0.5, colour = "grey70",
+                          linewidth = 0.3, linetype = "dashed") +
       ggplot2::scale_y_discrete(labels = .dromas_enrich_row_labels)
   }
   p
