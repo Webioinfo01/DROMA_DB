@@ -315,6 +315,10 @@ checkout, naming the missing functions and the install command. The MCP local
 mode follows the same rule: it runs the checkout's `inst/api/plumber.R` when
 the adapter sits next to one.
 
+R code is loaded once, at startup; the web assets are read from disk on every
+request. After changing R, restart the API, or the page will show the new
+controls while the old engine answers them.
+
 Docker: see `deploy/README.md` (`docker compose up -d --build`).
 
 ### Seeing a web or code change immediately

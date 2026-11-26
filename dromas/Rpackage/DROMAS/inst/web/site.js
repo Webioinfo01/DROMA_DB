@@ -906,6 +906,16 @@ function significanceFilter({ p = "p_value", q = "q_value", useQ = false } = {})
   };
 }
 
+// An API that predates the p/q switch ignores `use_q` and answers with p.
+// Showing that answer under a q heading would make the caption describe a
+// figure the server never drew, so refuse the reply and say what to do.
+function significanceReply(reply, settings) {
+  if (Boolean(reply.use_q) !== Boolean(settings.use_q)) {
+    throw new Error("The API answered without the p/q choice, so the figure would not match it. Restart the API to run the current code.");
+  }
+  return reply;
+}
+
 // The volcano's own settings: the two cuts the screen used and the labels it
 // drew. They sit beside the figure because that is where the reader asks
 // "what does this look like at a tighter cut?", and none of them changes a
@@ -3133,7 +3143,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   } else if (maxRaw) {
     payload.max_features = Number(maxRaw);
   }
-  const data = await post("/api/batch", payload, signal);
+  const data = significanceReply(await post("/api/batch", payload, signal), payload);
   const event = isEventType(data.feature_type);
   // Echo the exact combination that ran: the anchor is the one value a reader
   // cannot recover from the table alone.
@@ -3207,7 +3217,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
       };
       if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
         const settings = { ...payload, ...values };
-        const next = await post("/api/batch", settings, signal);
+        const next = significanceReply(await post("/api/batch", settings, signal), settings);
         signal.throwIfAborted();
         if (!body.isConnected) return;
         syncScreenSettings("batch", settings, batchView);
@@ -3567,8 +3577,8 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   } else if (maxRaw) {
     payload.max_features = Number(maxRaw);
   }
-  const data = await runTask("advanced", payload, signal,
-    state => setTaskStatus("batch-adv-status", state));
+  const data = significanceReply(await runTask("advanced", payload, signal,
+    state => setTaskStatus("batch-adv-status", state)), payload);
   if (data.empty) {
     return { status: "Stopped before any dataset combination was computed.", content: "" };
   }
@@ -3596,8 +3606,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         : "");
   };
 
-  const getResult = (settings, extra, signal) => {
-    if (!data.task_id) return post("/api/batch_advanced", { ...settings, ...extra }, signal);
+  const paramsFor = (settings, extra) => {
     const params = new URLSearchParams({
       use_q: settings.use_q,
       p_threshold: settings.p_threshold,
@@ -3606,7 +3615,13 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       ...extra
     });
     if (settings.labels?.length) params.set("labels", settings.labels.join(","));
-    return api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?${params}`, { signal });
+    return params;
+  };
+  const getResult = async (settings, extra, signal) => {
+    const reply = data.task_id
+      ? await api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?${paramsFor(settings, extra)}`, { signal })
+      : await post("/api/batch_advanced", { ...settings, ...extra }, signal);
+    return significanceReply(reply, settings);
   };
 
   return {
