@@ -4415,7 +4415,7 @@ const dfTumor = el("df-tumor");
 // metric switch re-resolves instead of trusting stale state.
 const dfMetricValue = () => dfMetric.value || "auc";
 let dfDrugPicked = null;
-let dfDrugChecking = false;
+let dfRequest = null;
 
 async function searchDrugCatalog(query, metric, limit, signal) {
   const params = new URLSearchParams({ metric: metric || "auc", limit });
@@ -4438,13 +4438,19 @@ const closeDfDrug = wireSuggestions(dfDrug,
       searchDrugCatalog("", dfMetricValue(), suggestionDefaultLimit, signal),
     empty: "Type a drug name to search across all datasets.",
     browse: { label: "Browse all drugs", run: query => browseDrugFeature(query) },
-    onPick: value => { dfDrugPicked = { name: value, metric: dfMetricValue() }; }
+    onPick: value => {
+      const metric = dfMetricValue();
+      if (dfDrugPicked?.name !== value || dfDrugPicked?.metric !== metric) {
+        resetDrugFeature();
+      }
+      dfDrugPicked = { name: value, metric };
+    }
   });
 
 // Exact, case-insensitive match of typed text against the metric's catalogue.
-async function resolveDrug(text, metric) {
+async function resolveDrug(text, metric, signal) {
   const params = new URLSearchParams({ q: text, metric, limit: 50 });
-  const data = await api(`/api/drugs?${params}`);
+  const data = await api(`/api/drugs?${params}`, { signal });
   const hit = (data.drugs || []).find(entry =>
     entry.drug.toLowerCase() === text.toLowerCase());
   return hit ? hit.drug : null;
@@ -4458,8 +4464,8 @@ function browseDrugFeature(initialQuery = "") {
       dfDrug.value = value;
       dfDrugPicked = { name: value, metric: dfMetricValue() };
       closeDfDrug();
-      dfDrug.dispatchEvent(new Event("change", { bubbles: true }));
-      runDrugFeature();
+      resetDrugFeature();
+      submitDrugFeature();
     }, initialQuery);
 }
 el("df-browse-drugs").addEventListener("click", () => browseDrugFeature());
@@ -4521,33 +4527,27 @@ function downloadText(filename, text, type = "text/csv;charset=utf-8") {
   URL.revokeObjectURL(url);
 }
 
-async function runDrugFeature(signal) {
-  const drug = dfDrug.value.trim();
-  if (!drug) return;
-  // Freeze the submitted query: the table and the figure both answer this
-  // request, even if a form control changes while it is in flight.
-  const query = {
-    drug,
-    metric: dfMetric.value || "auc",
-    data_type: dfModel.value || "all",
-    tumor_type: dfTumor.value || "all"
-  };
-  const seq = ++dfRunSeq;
+async function runDrugFeature(query, signal) {
   setStatus("df-status", "Loading response values…");
-  el("df-run").disabled = true;
   try {
     const params = new URLSearchParams(query);
     const data = await api(`/api/drug_feature?${params}`, { signal });
-    if (seq !== dfRunSeq) return;
+    if (signal.aborted) return;
     setStatus("df-status", "");
     renderDrugFeature(data, query);
   } catch (error) {
-    if (seq !== dfRunSeq) return;
+    if (signal.aborted) return;
     setStatus("df-status", `Could not load response values. ${error.message}`, true);
     clearDrugFeature();
-  } finally {
-    if (seq === dfRunSeq) el("df-run").disabled = false;
   }
+}
+
+function resetDrugFeature() {
+  dfRequest?.abort();
+  dfRequest = null;
+  clearDrugFeature();
+  setStatus("df-status", "");
+  el("df-run").disabled = !dfDrug.value.trim();
 }
 
 function clearDrugFeature() {
@@ -4591,7 +4591,8 @@ function renderDrugFeature(data, query) {
     n_samples: d.n_samples,
     n_measured: d.n_measured
   }));
-  let html = `<h3>${esc(drug)} across ${fmt(data.n_datasets)} datasets</h3>`;
+  const scope = data.n_datasets === 1 ? "in 1 dataset" : `across ${fmt(data.n_datasets)} datasets`;
+  let html = `<h2 tabindex="-1">${esc(drug)} ${scope}</h2>`;
   // The numbers above depend on the metric and the filters, so say which
   // ones the answer is about.
   html += `<p class="note">${esc([
@@ -4607,12 +4608,13 @@ function renderDrugFeature(data, query) {
     { key: "n_samples", label: "Samples" }
   ], "Response by dataset", "No datasets measured this drug.",
   `DROMAS_${safe(drug)}_response_summary`);
-  el("df-summary").innerHTML = html;
+  const summaryResult = el("df-summary");
+  summaryResult.innerHTML = html;
 
   const result = el("drugfeature-result");
   let details = "";
-  for (const d of data.datasets) {
-    details += `<details class="disclosure df-detail"><summary><span>${esc(d.project)} response values</span><span class="disclosure-count">${fmt(d.n_measured)} of ${fmt(d.n_samples)} measured</span></summary>`;
+  for (const [index, d] of data.datasets.entries()) {
+    details += `<details class="disclosure df-detail"${index === 0 ? " open" : ""}><summary><span>${esc(projectLabel(d.project))} response values</span><span class="disclosure-count">${fmt(d.n_measured)} of ${fmt(d.n_samples)} measured</span></summary>`;
     details += `<div class="df-detail-body" data-df-body="${esc(d.project)}">`;
     details += `<div class="table-actions df-detail-actions">`;
     details += `<button class="button secondary" type="button" data-df-pair="${esc(d.project)}">Open in Pair analysis &rarr;</button></div>`;
@@ -4666,8 +4668,7 @@ function renderDrugFeature(data, query) {
     });
   });
 
-  // The distribution figure answers the frozen query, not whatever the form
-  // happens to say by the time the response arrives.
+  // Use the submitted filters for the figure and its downloads.
   dfPlotState = {
     query: { ...query, drug },
     datasets: data.datasets,
@@ -4679,10 +4680,13 @@ function renderDrugFeature(data, query) {
   syncDfPlotProjects();
   el("df-plot-block").hidden = false;
   syncDfPlotControls();
+  if (!summaryResult.closest("[hidden]") && picker.root.hidden) {
+    summaryResult.querySelector("h2").focus({ preventScroll: true });
+    summaryResult.scrollIntoView({ block: "start" });
+  }
 }
 
 let dfPlotState = null;
-let dfRunSeq = 0;
 const dfPlotCache = new Map();
 let dfPlotSeq = 0;
 
@@ -4765,12 +4769,10 @@ function cancelDfPlot() {
 }
 
 function resetDfPlot() {
-  dfPlotSeq += 1;
+  cancelDfPlot();
   dfPlotState = null;
   el("df-plot-block").hidden = true;
   el("df-plot-controls").hidden = true;
-  el("df-plot").innerHTML = "";
-  el("df-plot-status").textContent = "";
   syncDfViewButtons("datasets");
 }
 
@@ -4875,49 +4877,59 @@ function offerMetricSwitch(text, altName, altMetric) {
     dfMetric.value = altMetric;
     dfDrug.value = altName;
     dfDrugPicked = { name: altName, metric: altMetric };
-    setStatus("df-status", "");
-    runDrugFeature();
+    closeDfDrug();
+    submitDrugFeature();
   });
   status.append(button);
 }
 
 async function submitDrugFeature() {
   const text = dfDrug.value.trim();
-  if (!text || dfDrugChecking) return;
+  if (!text || dfRequest) return;
   const metric = dfMetricValue();
-  if (dfDrugPicked && dfDrugPicked.name === text && dfDrugPicked.metric === metric) {
-    runDrugFeature();
-    return;
-  }
-  dfDrugChecking = true;
+  const query = {
+    drug: text,
+    metric,
+    data_type: dfModel.value || "all",
+    tumor_type: dfTumor.value || "all"
+  };
+  const controller = new AbortController();
+  const { signal } = controller;
+  dfRequest = controller;
   el("df-run").disabled = true;
-  setStatus("df-status", "Checking the drug name…");
-  let started = false;
+  clearDrugFeature();
   try {
-    const canonical = await resolveDrug(text, metric);
-    if (canonical) {
+    if (dfDrugPicked?.name !== text || dfDrugPicked?.metric !== metric) {
+      setStatus("df-status", "Checking the drug name…");
+      const canonical = await resolveDrug(text, metric, signal);
+      if (signal.aborted) return;
+      if (!canonical) {
+        const altMetric = metric === "auc" ? "log10_ic50" : "auc";
+        const altName = await resolveDrug(text, altMetric, signal);
+        if (signal.aborted) return;
+        if (altName) {
+          offerMetricSwitch(text, altName, altMetric);
+        } else {
+          setStatus("df-status", `No dataset measures "${text}". Pick a drug from the list.`);
+          dfDrug.focus();
+          dfDrug.click();
+        }
+        return;
+      }
       dfDrug.value = canonical;
       dfDrugPicked = { name: canonical, metric };
-      setStatus("df-status", "");
-      started = true;
-      runDrugFeature();
-      return;
+      query.drug = canonical;
     }
-    const altMetric = metric === "auc" ? "log10_ic50" : "auc";
-    const altName = await resolveDrug(text, altMetric);
-    if (altName) {
-      offerMetricSwitch(text, altName, altMetric);
-      return;
-    }
-    setStatus("df-status",
-      `No dataset measures "${text}". Pick a drug from the list.`);
-    dfDrug.focus();
-    dfDrug.click();
+    await runDrugFeature(query, signal);
   } catch (error) {
-    setStatus("df-status", `Could not check the drug name. ${error.message}`, true);
+    if (!signal.aborted) {
+      setStatus("df-status", `Could not check the drug name. ${error.message}`, true);
+    }
   } finally {
-    dfDrugChecking = false;
-    if (!started) el("df-run").disabled = !dfDrug.value.trim();
+    if (dfRequest === controller) {
+      dfRequest = null;
+      el("df-run").disabled = !dfDrug.value.trim();
+    }
   }
 }
 
@@ -4926,9 +4938,13 @@ el("drugfeature-form").addEventListener("submit", event => {
   submitDrugFeature();
 });
 dfDrug.addEventListener("input", () => {
-  el("df-run").disabled = !dfDrug.value.trim();
-  if (dfDrugPicked && dfDrug.value !== dfDrugPicked.name) dfDrugPicked = null;
+  if (dfDrugPicked && dfDrug.value.trim() !== dfDrugPicked.name) dfDrugPicked = null;
+  resetDrugFeature();
 });
+dfMetric.addEventListener("change", closeDfDrug);
+for (const select of [dfMetric, dfModel, dfTumor]) {
+  select.addEventListener("change", resetDrugFeature);
+}
 
 // ---- Browse Data: samples / drugs annotation tables ----
 

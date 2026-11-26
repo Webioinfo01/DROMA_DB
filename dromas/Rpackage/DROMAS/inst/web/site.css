@@ -787,7 +787,7 @@ td.action { white-space: nowrap; text-align: right; }
 }
 .df-plot-switch-row .plot-switch { margin-top: 0; }
 .df-details { margin-top: 26px; }
-.df-details-title { font-size: clamp(1.2rem, 1.8vw, 1.5rem); margin-bottom: 10px; }
+.df-details-title { font-size: clamp(1.2rem, 1.8vw, 1.5rem); }
 .df-plot-project {
   display: flex;
   align-items: center;
@@ -798,7 +798,7 @@ td.action { white-space: nowrap; text-align: right; }
   #landscape-plots { grid-template-columns: minmax(0, 1fr); }
 }
 
-.pair-results, .batch-results { scroll-margin-top: 24px; }
+.pair-results, .batch-results, #df-summary { scroll-margin-top: 24px; }
 .pair-results .figures, .batch-results .figures {
   grid-template-columns: minmax(0, 1fr);
   max-width: 52rem;

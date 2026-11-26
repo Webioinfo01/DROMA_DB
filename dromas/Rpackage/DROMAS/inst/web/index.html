@@ -202,13 +202,10 @@
         </form>
         <div class="results" id="df-summary"></div>
         <div class="df-plot" id="df-plot-block" hidden>
-          <div class="view-figure-head">
-            <h2>Response distribution</h2>
-            <label class="df-plot-toggle" for="df-plot-enabled">
-              <input type="checkbox" id="df-plot-enabled">
-              Plot response distribution
-            </label>
-          </div>
+          <label class="df-plot-toggle" for="df-plot-enabled">
+            <input type="checkbox" id="df-plot-enabled" aria-controls="df-plot-controls">
+            Show response distribution
+          </label>
           <div id="df-plot-controls" hidden>
             <div class="df-plot-switch-row">
               <div class="plot-switch" role="group" aria-label="Distribution views">
@@ -227,7 +224,7 @@
           </div>
         </div>
         <div class="results df-details" id="df-details" hidden>
-          <h2 class="df-details-title">Response values</h2>
+          <h3 class="df-details-title">Sample response values</h3>
           <div id="drugfeature-result"></div>
         </div>
       </section>
