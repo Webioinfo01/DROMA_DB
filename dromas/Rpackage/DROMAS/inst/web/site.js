@@ -1006,7 +1006,10 @@ function screenResultTable(options) {
     host.append(note);
     return host;
   }
-  host.append(pagedDetails(shown, columns, label, 10, filename, rowAction, {
+  // The table is the point of the panel: it starts open, so a Show switch
+  // or a "View input" click is immediately visible instead of folding rows
+  // into a closed drawer.
+  const table = pagedDetails(shown, columns, label, 10, filename, rowAction, {
     sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
     search: {
       keys: searchKeys,
@@ -1021,7 +1024,9 @@ function screenResultTable(options) {
       },
       significanceFilter({ useQ: settings.use_q })
     ]
-  }));
+  });
+  table.open = true;
+  host.append(table);
   return host;
 }
 
@@ -3742,7 +3747,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     // An item that only one combination could test is not ranked against the
     // pooled estimates; it is counted here, so nothing is silently dropped.
     const singles = state.n_single
-      ? ` ${fmt(state.n_single)} ${unit} could only be tested in one dataset combination and are not pooled.`
+      ? ` ${fmt(state.n_single)} ${state.n_single === 1 ? unit.replace(/s$/, "") : unit} could only be tested in one dataset combination and ${state.n_single === 1 ? "is" : "are"} not pooled.`
       : "";
     if (!state.n_features) {
       return state.n_single
