@@ -4591,10 +4591,7 @@ function renderDrugFeature(data, query) {
     n_samples: d.n_samples,
     n_measured: d.n_measured
   }));
-  const scope = data.n_datasets === 1 ? "in 1 dataset" : `across ${fmt(data.n_datasets)} datasets`;
-  let html = `<h2 tabindex="-1">${esc(drug)} ${scope}</h2>`;
-  // The numbers above depend on the metric and the filters, so say which
-  // ones the answer is about.
+  let html = `<h2 tabindex="-1">${esc(drug)} response by dataset</h2>`;
   html += `<p class="note">${esc([
     metricLabel(query.metric),
     query.data_type === "all" ? "all model types" : modelLabel(query.data_type),
@@ -4608,6 +4605,7 @@ function renderDrugFeature(data, query) {
     { key: "n_samples", label: "Samples" }
   ], "Response by dataset", "No datasets measured this drug.",
   `DROMAS_${safe(drug)}_response_summary`);
+  html += `<p class="note">${fmt(summary.length)} ${summary.length === 1 ? "dataset" : "datasets"}</p>`;
   const summaryResult = el("df-summary");
   summaryResult.innerHTML = html;
 
