@@ -12,9 +12,11 @@
 #
 # Every service runs under a small restart loop: an exit is appended to its
 # log and the service comes back after 3 s, so a crash shows up on the panel
-# instead of silently disappearing. PIDs live in scratch/run/, logs in
-# scratch/logs/. This is a development helper; the deployment path is
-# dromas/deploy/.
+# instead of silently disappearing. The api additionally watches the R source
+# it loads at boot: a saved function restarts the process by itself, because
+# `pkgload::load_all()` runs once and a live process keeps the old code.
+# PIDs live in scratch/run/, logs in scratch/logs/. This is a development
+# helper; the deployment path is dromas/deploy/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -58,6 +60,45 @@ service_argv() {
   esac
 }
 
+# Paths the api reads once, at boot. Web assets are not here: the page and
+# its asset hashes are read per request, so editing them needs no restart.
+api_watch_paths() {
+  printf '%s\0' \
+    "$ROOT/dromas/Rpackage/DROMAS/R" \
+    "$ROOT/dromas/Rpackage/DROMAS/inst/api" \
+    "$ROOT/dromas/Rpackage/DROMAS/DESCRIPTION" \
+    "$ROOT/dromas/Rpackage/DROMAS/NAMESPACE"
+}
+
+# Did a file the api loaded at boot change after the stamp was taken?
+api_sources_newer() {
+  local stamp="$1" path
+  while IFS= read -r -d '' path; do
+    if [[ -d "$path" ]]; then
+      [[ -n "$(find "$path" -type f -newer "$stamp" -print 2>/dev/null)" ]] &&
+        return 0
+    elif [[ "$path" -nt "$stamp" ]]; then
+      return 0
+    fi
+  done < <(api_watch_paths)
+  return 1
+}
+
+# Stop the api when its source changes; the supervisor's loop starts it again
+# with the new code. Without this, `pkgload::load_all()` would keep serving
+# the functions the process booted with until someone killed it by hand.
+watch_api_sources() {
+  local child="$1" stamp="$2"
+  while kill -0 "$child" 2>/dev/null; do
+    if api_sources_newer "$stamp"; then
+      echo "[dev-stack] api source changed; restarting api" >> "$LOG/api.log"
+      kill "$child" 2>/dev/null
+      return 0
+    fi
+    sleep 1
+  done
+}
+
 # Internal: one supervisor per service, started detached from `start`.
 if [[ "${1:-}" == "__supervise" ]]; then
   name="$2"
@@ -69,11 +110,23 @@ if [[ "${1:-}" == "__supervise" ]]; then
   # restart it.
   set -m
   while : ; do
+    # The stamp marks what the child loaded; an edit after it restarts the
+    # child instead of leaving the old functions live.
+    touch "$RUN/$name.stamp"
     "${SERVICE_ARGV[@]}" >> "$LOG/$name.log" 2>&1 &
     child=$!
     echo "$child" > "$RUN/$name.pid"
+    watcher=""
+    if [[ "$name" == "api" ]]; then
+      watch_api_sources "$child" "$RUN/$name.stamp" &
+      watcher=$!
+    fi
     wait "$child"
     rc=$?
+    if [[ -n "$watcher" ]]; then
+      kill "$watcher" 2>/dev/null
+      wait "$watcher" 2>/dev/null
+    fi
     echo "[dev-stack] $name exited rc=$rc at $(date '+%F %T')" >> "$LOG/$name.log"
     sleep 3
   done

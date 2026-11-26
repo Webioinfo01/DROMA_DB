@@ -119,8 +119,13 @@ dromas/scripts/dev-stack.sh stop
 ```
 
 PIDs go to `scratch/run/`, logs to `scratch/logs/`; ports can be overridden
-with `DROMAS_PORT`, `DROMAS_MCP_PORT` and `DROMAS_PANEL_PORT`. The individual
-commands, for a setup outside this checkout:
+with `DROMAS_PORT`, `DROMAS_MCP_PORT` and `DROMAS_PANEL_PORT`. The api also
+watches the R source it loads at boot: saving a file under `R/` or
+`inst/api/` (or `DESCRIPTION` / `NAMESPACE`) restarts the process within a
+second or two, so the next request runs the new code. Web assets are read per
+request and need only a page reload; either way, a restart drops the tasks
+and screen caches the process held, so re-run the screen after a change. The
+individual commands, for a setup outside this checkout:
 
 ```bash
 # API
