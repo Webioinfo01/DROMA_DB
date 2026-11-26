@@ -15,8 +15,8 @@
 #' @param metric `"auc"` (default) or `"log10_ic50"`.
 #' @param min_samples Minimum complete pairs per feature. For events this is
 #'   the minimum number of samples in each group (at least three).
-#' @param p_threshold Nominal p-value cutoff used by
-#'   [getSignificantFeatures()].
+#' @param p_threshold Significance cutoff used by [getSignificantFeatures()].
+#' @param use_q Apply `p_threshold` to the adjusted `q_value` column.
 #' @param effect_threshold Minimum absolute effect size used by
 #'   [getSignificantFeatures()].
 #' @param adjust_method Multiple-testing correction passed to
@@ -46,7 +46,7 @@ batchFindSignificantFeatures <- function(con, project, drug,
                                          max_features = NULL,
                                          censor_filter = c("all", "measured"),
                                          geneset_collection = NULL,
-                                         features = NULL) {
+                                         features = NULL, use_q = FALSE) {
   censor_filter <- match.arg(censor_filter)
   if (length(project) != 1L) {
     stop("batchFindSignificantFeatures() screens one project per call",
@@ -61,7 +61,8 @@ batchFindSignificantFeatures <- function(con, project, drug,
       con, "features", project, project, drug = drug, feature_type = feature_type,
       metric = metric, min_samples = min_samples, p_threshold = p_threshold,
       effect_threshold = effect_threshold, adjust_method = adjust_method,
-      max_features = max_features, censor_filter = censor_filter, features = features
+      max_features = max_features, censor_filter = censor_filter,
+      features = features, use_q = use_q
     )
     res$project <- project
     return(c(res, list(plots = NULL)))
@@ -148,7 +149,8 @@ batchFindSignificantFeatures <- function(con, project, drug,
     metric_info = info,
     data = data,
     significant = getSignificantFeatures(
-      data, p_threshold = p_threshold, effect_threshold = effect_threshold
+      data, p_threshold = p_threshold, effect_threshold = effect_threshold,
+      use_q = use_q
     ),
     feature_match = feature_match,
     plots = NULL
@@ -159,9 +161,9 @@ batchFindSignificantFeatures <- function(con, project, drug,
 #'
 #' @param data A data.frame returned in `$data` by
 #'   [batchFindSignificantFeatures()], or the result list itself.
-#' @param p_threshold Nominal p-value cutoff (`NULL` disables).
+#' @param p_threshold Significance cutoff (`NULL` disables).
 #' @param effect_threshold Minimum absolute effect size (`NULL` disables).
-#' @param use_q Use the BH-adjusted `q_value` instead of `p_value`.
+#' @param use_q Apply `p_threshold` to the adjusted `q_value` column.
 #' @param n_samples_min Minimum number of paired samples.
 #' @return The filtered data.frame.
 #' @export
@@ -178,6 +180,9 @@ getSignificantFeatures <- function(data, p_threshold = 0.05,
   keep <- rep(TRUE, nrow(data))
   if (!is.null(p_threshold)) {
     column <- if (isTRUE(use_q)) "q_value" else "p_value"
+    if (isTRUE(use_q) && !column %in% names(data)) {
+      stop("use_q = TRUE needs a q_value column", call. = FALSE)
+    }
     keep <- keep & !is.na(data[[column]]) & data[[column]] <= p_threshold
   }
   if (!is.null(effect_threshold)) {

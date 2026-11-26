@@ -869,6 +869,7 @@ function enrichSource(payload) {
     feature_type: payload.feature_type,
     metric: payload.metric,
     p_threshold: payload.p_threshold,
+    use_q: payload.use_q,
     effect_threshold: payload.effect_threshold,
     min_samples: payload.min_samples,
     max_features: payload.max_features,
@@ -876,42 +877,33 @@ function enrichSource(payload) {
   };
 }
 
-// ---- Thresholds: the dial -------------------------------------------------
-//
-// The p-value and effect-size fields are dials. Their spin buttons move in
-// useful steps -- 0.01 for a p-value, 0.05 for an effect size -- because the
-// default step of a number field is one whole unit, which would carry a 0.05
-// p-value straight past every cut worth looking at.
-//
-// The number itself stays free: 0.005 is a real p-value, and a value that
-// sits off the step grid must not stop the run. So the step sets the spinner
-// only; a value the grid does not fit relaxes the field's step, and the
-// browser is then asked whether the value fits rather than whether it sits on
-// a grid of our choosing.
-const thresholdDials = new Map();
+// Validate the form's bounds while allowing typed cutoffs between spinner steps.
+function validateScreenForm(form) {
+  const cutoffs = [...form.querySelectorAll("[data-threshold]")];
+  const steps = cutoffs.map(input => input.step);
+  cutoffs.forEach(input => { input.step = "any"; });
+  try {
+    return form.reportValidity();
+  } finally {
+    cutoffs.forEach((input, index) => { input.step = steps[index]; });
+  }
+}
 
-function dialStep(input, step) {
-  const sync = () => {
-    if (input.step !== step) input.step = step;          // try the fine grid
-    if (input.validity.stepMismatch) input.step = "any"; // off the grid: let it through
+function syncScreenSettings(id, settings, view) {
+  el(`${id}-significance`).value = settings.use_q ? "q" : "p";
+  el(`${id}-p`).value = settings.p_threshold;
+  el(`${id}-effect`).value = settings.effect_threshold;
+  view.labelTop = settings.label_top;
+  view.labels = settings.labels || [];
+}
+
+function significanceFilter({ p = "p_value", q = "q_value", useQ = false } = {}) {
+  return {
+    key: "significance", label: "Significance", type: "number",
+    min: 0, max: 1, step: "0.01", placeholder: "Any",
+    columns: [{ key: p, label: "p-value" }, { key: q, label: "q-value" }],
+    defaultColumn: useQ ? q : p
   };
-  input.addEventListener("input", sync);
-  input.addEventListener("change", sync);
-  sync();
-  return sync;
-}
-
-// The two screen forms carry the same thresholds, and the strip beside the
-// figure writes its values back into them -- so a value that arrives off the
-// step grid has to be relaxed in the form too, or the run is refused.
-for (const [id, step] of [["batch-p", "0.01"], ["batch-adv-p", "0.01"],
-                          ["batch-effect", "0.05"], ["batch-adv-effect", "0.05"]]) {
-  const input = el(id);
-  thresholdDials.set(input, dialStep(input, step));
-}
-
-function syncDials() {
-  for (const sync of thresholdDials.values()) sync();
 }
 
 // The volcano's own settings: the two cuts the screen used and the labels it
@@ -927,25 +919,33 @@ function volcanoLabelList(text) {
     .map(name => name.trim()).filter(Boolean))];
 }
 
-function volcanoSettings(state, apply, event = false) {
+function volcanoSettings(settings, apply, event = false) {
   const strip = document.createElement("div");
   strip.className = "plot-settings";
   const effect = event ? "delta" : "rho";
+  const id = `plot-significance-${++plotViewerCount}`;
   strip.innerHTML = `
     <p class="plot-settings-title">Plot settings</p>
-    <label>Maximum p-value
-      <input type="number" data-setting="p" step="0.01" min="0" max="1" value="${esc(state.p)}"></label>
+    <div class="plot-threshold">
+      <label for="${id}">Significance cutoff</label>
+      <div class="threshold-controls">
+        <select id="${id}" data-setting="statistic">
+          <option value="p">p-value</option>
+          <option value="q"${settings.use_q ? " selected" : ""}>q-value</option>
+        </select>
+        <span aria-hidden="true">≤</span>
+        <input type="number" data-setting="p" aria-label="Maximum p- or q-value" step="0.01" min="0" max="1" value="${esc(settings.p_threshold)}">
+      </div>
+    </div>
     <label>Minimum |${effect}|
-      <input type="number" data-setting="effect" step="0.05" min="0" max="1" value="${esc(state.effect)}"></label>
+      <input type="number" data-setting="effect" step="0.05" min="0" max="1" value="${esc(settings.effect_threshold)}"></label>
     <label>Labels per side
-      <input type="number" data-setting="labelTop" step="1" min="0" max="10" value="${esc(state.labelTop)}"></label>
+      <input type="number" data-setting="labelTop" step="1" min="0" max="10" value="${esc(settings.label_top)}"></label>
     <label>Label items
-      <input type="text" data-setting="labels" placeholder="Blank: the extreme hits; up to 20" value="${esc((state.labels || []).join(", "))}"></label>
+      <input type="text" data-setting="labels" placeholder="Automatic if blank" value="${esc((settings.labels || []).join(", "))}"></label>
     <span class="plot-settings-status" role="status"></span>`;
   const field = name => strip.querySelector(`[data-setting="${name}"]`);
   const message = strip.querySelector(".plot-settings-status");
-  dialStep(field("p"), "0.01");
-  dialStep(field("effect"), "0.05");
   const show = (text, isError = false) => {
     message.textContent = text;
     message.classList.toggle("error", isError);
@@ -960,12 +960,12 @@ function volcanoSettings(state, apply, event = false) {
   labelsField.addEventListener("input", syncCount);
   syncCount();
   const read = () => {
-    const p = Number(field("p").value);
-    const effect = Number(field("effect").value);
-    const labelTop = Number(field("labelTop").value);
+    const p = field("p").valueAsNumber;
+    const effect = field("effect").valueAsNumber;
+    const labelTop = field("labelTop").valueAsNumber;
     const labels = volcanoLabelList(labelsField.value);
-    if (!Number.isFinite(p) || p <= 0 || p > 1) {
-      throw new Error("Maximum p-value must be above 0 (the axis is −log10 p) and at most 1.");
+    if (!Number.isFinite(p) || p < 0 || p > 1) {
+      throw new Error("Significance cutoff must be between 0 and 1.");
     }
     if (!Number.isFinite(effect) || effect < 0 || effect > 1) {
       throw new Error("Minimum absolute effect must be between 0 and 1.");
@@ -974,11 +974,15 @@ function volcanoSettings(state, apply, event = false) {
       throw new Error("Labels per side must be a whole number from 0 to 10.");
     }
     if (labels.length > VOLCANO_LABEL_CAP) {
-      throw new Error(`At most ${VOLCANO_LABEL_CAP} genes can be labelled.`);
+      throw new Error(`At most ${VOLCANO_LABEL_CAP} items can be labelled.`);
     }
-    return { p, effect, labelTop, labels };
+    return { use_q: field("statistic").value === "q", p_threshold: p,
+             effect_threshold: effect, label_top: labelTop,
+             labels: labels.length ? labels : undefined };
   };
+  let pending;
   strip.addEventListener("change", async () => {
+    pending?.abort();
     let values;
     try {
       values = read();
@@ -986,11 +990,16 @@ function volcanoSettings(state, apply, event = false) {
       show(error.message, true);
       return;
     }
+    const request = new AbortController();
+    pending = request;
     show("Updating…");
     try {
-      await apply(values, show);
+      await apply(values, request.signal);
+      if (!request.signal.aborted) show("");
     } catch (error) {
-      show(error.message, true);
+      if (!request.signal.aborted) show(error.message, true);
+    } finally {
+      if (pending === request) pending = null;
     }
   });
   return strip;
@@ -1147,7 +1156,7 @@ function enrichBlock(payload, data) {
                           { value: "negative", label: "Down" }]
               }] : []),
               { key: "p_adjust", label: "FDR ≤", type: "number",
-                min: 0, max: 1, placeholder: "e.g. 0.05" }
+                min: 0, max: 1, step: "0.01", placeholder: "e.g. 0.05" }
             ]
           };
           // The row belongs to the collection this result came from, not to
@@ -2217,6 +2226,7 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
         { key: "dataset_type", label: "Model type" },
         { key: "effect", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
         { key: "p", label: "p-value" },
+        { key: "q", label: "q-value" },
         ...(event ? [
           { key: "n_event", label: "Recorded" },
           { key: "n_no_event", label: "No record" },
@@ -2233,8 +2243,7 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
             options: [{ value: "positive", label: "Up" },
                       { value: "negative", label: "Down" }]
           },
-          { key: "p", label: "p ≤", type: "number", min: 0, max: 1,
-            placeholder: "e.g. 0.05" }
+          significanceFilter({ p: "p", q: "q" })
         ]
       }));
       if (skipped.length) result.append(pagedDetails(skipped, [
@@ -2362,6 +2371,7 @@ el("clin-tumor").addEventListener("change", closeClinicalGene);
 
 function wireAnalysis(id, progress, analyze, ready = () => true,
                       revealResults = false, options = {}) {
+  const form = el(`${id}-form`);
   const button = el(`${id}-run`);
   const result = el(`${id}-result`);
   const stopLabel = options.stopLabel || "";
@@ -2403,7 +2413,8 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
       button.disabled = Boolean(request) || !ready();
     }
   };
-  el(`${id}-form`).addEventListener("submit", async event => {
+  if (options.validate) form.noValidate = true;
+  form.addEventListener("submit", async event => {
     event.preventDefault();
     if (request) {
       if (stopping || !stopLabel) return;
@@ -2415,7 +2426,7 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
       refresh();
       return;
     }
-    if (button.disabled) return;
+    if (button.disabled || options.validate?.(form) === false) return;
     const controller = new AbortController();
     request = controller;
     stopping = false;
@@ -3104,6 +3115,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     feature_type: el("batch-ftype").value,
     metric: el("batch-metric").value,
     p_threshold: Number(el("batch-p").value),
+    use_q: el("batch-significance").value === "q",
     effect_threshold: Number(el("batch-effect").value),
     label_top: batchView.labelTop,
     min_samples: minSamples(el("batch-min-samples")),
@@ -3123,8 +3135,6 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   }
   const data = await post("/api/batch", payload, signal);
   const event = isEventType(data.feature_type);
-  const displayNote = data.data.length < data.n_features
-    ? ` Showing the ${fmt(data.data.length)} lowest p-values.` : "";
   // Echo the exact combination that ran: the anchor is the one value a reader
   // cannot recover from the table alone.
   const provenance =
@@ -3136,82 +3146,83 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   // or the table could not produce a test. Say which, with the counts the
   // engine already computed.
   const emptyReason = data.reason || `No ${unit} could be tested.`;
+  const statusLine = state => {
+    if (!state.n_features) return emptyReason;
+    const statistic = state.use_q ? "q" : "p";
+    const preview = state.data.length < state.n_features
+      ? ` Showing the ${fmt(state.data.length)} lowest ${statistic}-values.` : "";
+    return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds.${preview}`;
+  };
   return {
-    status: data.n_features
-      ? `${fmt(data.n_significant)} of ${fmt(data.n_features)} ${unit} met both thresholds.${displayNote}`
-      : emptyReason,
+    status: statusLine(data),
     content: provenance +
       (data.data.length ? "" : `<p class="note">${esc(emptyReason)}</p>`),
     // plots first, then the collapsible hit table, matching the Cross panel
     mount(result) {
-      // The settings are the form's own values, shown again where the reader
-      // is looking. Editing one writes it back to the form and re-runs the
-      // screen, so the figure, the hit count, the CSV behind it and the
-      // enrichment block keep coming from a single answer.
-      if (data.n_features) result.append(volcanoSettings(
-        { p: payload.p_threshold, effect: payload.effect_threshold,
-          labelTop: payload.label_top, labels: payload.labels || [] },
-        values => {
-          el("batch-p").value = values.p;
-          el("batch-effect").value = values.effect;
-          // The form's own fields now hold these numbers; a value off the
-          // step grid has to be relaxed there too, or the run is refused.
-          syncDials();
-          batchView.labelTop = values.labelTop;
-          batchView.labels = values.labels;
-          el("batch-form").requestSubmit();
-        }, event));
-      const unmatched = volcanoUnmatchedNote(data.labels_unmatched);
-      if (unmatched) result.append(unmatched);
-      showCrossPlots(result, data.plots,
-        [["volcano", "Volcano", "Volcano plot of effect size and −log10(p)"]],
-        { figure: {
-          name: "DROMAS_batch",
-          data: data.plot_data,
-          dataRequest: () => post("/api/batch", { ...payload, plot_data: true })
-            .then(body => body.plot_data),
-          file: format => post("/api/batch", { ...payload, format })
-            .then(body => body.plots)
-        } });
-      if (data.data.length) {
-        result.append(pagedDetails(data.data, [
-          { key: "feature_id", label: features ? "Feature" : "Drug" },
-          { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
-          { key: "p_value", label: "p-value" },
-          { key: "q_value", label: "q-value" },
-          ...(event ? [
-            { key: "n_event", label: "Recorded" },
-            { key: "n_no_event", label: "No record" },
-            { key: "n_excluded", label: "Excluded" }
-          ] : [{ key: "n_samples", label: "Samples" }]),
-          { key: "direction", label: "Direction" }
-        ], "Batch screen results", 10, "DROMAS_batch_results", null, {
-          sort: { key: "p_value", dir: "asc" },
-          // The server caps this table (top_n 25); the placeholder says so
-          // instead of pretending the search covers the whole screen.
-          search: {
-            keys: ["feature_id"],
-            placeholder: `Search the ${fmt(data.data.length)} rows shown`
-          },
-          filters: [
-            {
-              key: "direction", label: "Direction",
-              options: [{ value: "positive", label: "Up" },
-                        { value: "negative", label: "Down" }]
+      const body = document.createElement("div");
+      const draw = (state, settings) => {
+        body.replaceChildren();
+        const unmatched = volcanoUnmatchedNote(state.labels_unmatched);
+        if (unmatched) body.append(unmatched);
+        showCrossPlots(body, state.plots,
+          [["volcano", "Volcano", `Volcano plot of effect size and −log₁₀(${settings.use_q ? "q" : "p"})`]],
+          { figure: {
+            name: "DROMAS_batch",
+            data: state.plot_data,
+            dataRequest: () => post("/api/batch", { ...settings, plot_data: true })
+              .then(reply => reply.plot_data),
+            file: format => post("/api/batch", { ...settings, format })
+              .then(reply => reply.plots)
+          } });
+        if (state.data.length) {
+          body.append(pagedDetails(state.data, [
+            { key: "feature_id", label: features ? "Feature" : "Drug" },
+            { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
+            { key: "p_value", label: "p-value" },
+            { key: "q_value", label: "q-value" },
+            ...(event ? [
+              { key: "n_event", label: "Recorded" },
+              { key: "n_no_event", label: "No record" },
+              { key: "n_excluded", label: "Excluded" }
+            ] : [{ key: "n_samples", label: "Samples" }]),
+            { key: "direction", label: "Direction" }
+          ], "Batch screen results", 10, "DROMAS_batch_results", null, {
+            sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
+            search: {
+              keys: ["feature_id"],
+              placeholder: `Search the ${fmt(state.data.length)} rows shown`
             },
-            { key: "p_value", label: "p ≤", type: "number", min: 0, max: 1,
-              placeholder: "e.g. 0.05" }
-          ]
-        }));
-      }
-      const enrich = enrichBlock(payload, data);
-      if (enrich) result.append(enrich);
+            filters: [
+              {
+                key: "direction", label: "Direction",
+                options: [{ value: "positive", label: "Up" },
+                          { value: "negative", label: "Down" }]
+              },
+              significanceFilter({ useQ: settings.use_q })
+            ]
+          }));
+        }
+        const enrich = enrichBlock(settings, state);
+        if (enrich) body.append(enrich);
+      };
+      if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
+        const settings = { ...payload, ...values };
+        const next = await post("/api/batch", settings, signal);
+        signal.throwIfAborted();
+        if (!body.isConnected) return;
+        syncScreenSettings("batch", settings, batchView);
+        draw(next, settings);
+        setStatus("batch-status", statusLine(next));
+      }, event));
+      result.append(body);
+      draw(data, payload);
     }
   };
 }, () => Boolean(el("batch-project").value &&
   el("batch-omic-project").value && el("batch-ftype").value &&
   batchAnchorState.ok !== false &&
-  (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()));
+  (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()),
+  false, { validate: validateScreenForm });
 
 // A result computed under another minimum-sample threshold must not stay on
 // screen, so every panel that sends the threshold resets when it changes.
@@ -3540,6 +3551,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     feature_type: batchAdv.ftype.value,
     metric: batchAdv.metric.value,
     p_threshold: Number(el("batch-adv-p").value),
+    use_q: el("batch-adv-significance").value === "q",
     effect_threshold: Number(el("batch-adv-effect").value),
     label_top: batchAdvView.labelTop,
     min_samples: minSamples(el("batch-adv-min-samples")),
@@ -3563,6 +3575,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   const event = isEventType(data.feature_type);
   const unit = features ? "features" : "drugs";
   const statusLine = state => {
+    const statistic = state.use_q ? "q" : "p";
     const singles = state.n_single
       ? ` ${fmt(state.n_single)} more ${state.n_single === 1 ? "was" : "were"} tested in a single dataset.`
       : "";
@@ -3573,7 +3586,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     }
     return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
       (state.data.length < state.n_features
-        ? ` Showing the ${fmt(state.data.length)} lowest pooled p-values.` : "") +
+        ? ` Showing the ${fmt(state.data.length)} lowest pooled ${statistic}-values.` : "") +
       singles +
       (state.stopped
         ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
@@ -3583,30 +3596,17 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         : "");
   };
 
-  // The live view behind the settings strip, the downloads and the
-  // enrichment block. A retune moves only these values: the pooled table the
-  // task kept does not depend on a threshold, so there is nothing to run
-  // again.
-  const view = { p: payload.p_threshold, effect: payload.effect_threshold,
-                 labelTop: payload.label_top, labels: payload.labels || [] };
-  const current = () => {
-    const body = { ...payload, p_threshold: view.p,
-                   effect_threshold: view.effect, label_top: view.labelTop };
-    if (view.labels.length) body.labels = view.labels;
-    else delete body.labels;
-    return body;
-  };
-  const query = extra => {
+  const getResult = (settings, extra, signal) => {
+    if (!data.task_id) return post("/api/batch_advanced", { ...settings, ...extra }, signal);
     const params = new URLSearchParams({
-      p_threshold: String(view.p),
-      effect_threshold: String(view.effect),
-      label_top: String(view.labelTop)
+      use_q: settings.use_q,
+      p_threshold: settings.p_threshold,
+      effect_threshold: settings.effect_threshold,
+      label_top: settings.label_top,
+      ...extra
     });
-    if (view.labels.length) params.set("labels", view.labels.join(","));
-    for (const [key, value] of Object.entries(extra || {})) {
-      params.set(key, value);
-    }
-    return params.toString();
+    if (settings.labels?.length) params.set("labels", settings.labels.join(","));
+    return api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?${params}`, { signal });
   };
 
   return {
@@ -3619,6 +3619,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     // plots first, then collapsible tables, matching the Cross panel
     mount(result) {
       let state = data;
+      let view = payload;
       // Which slice of the result is open. A single dataset's test and a
       // pooled estimate are not comparable, so they are not ranked together;
       // the pooled view opens first and a screen with nothing pooled opens on
@@ -3626,24 +3627,17 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       let viewMode = state.data.length ? "pooled" : "single";
       const body = document.createElement("div");
       const draw = () => {
+        const settings = view;
         body.replaceChildren();
         const unmatched = volcanoUnmatchedNote(state.labels_unmatched);
         if (unmatched) body.append(unmatched);
         showCrossPlots(body, state.plots,
-          [["volcano", "Volcano", "Volcano plot of pooled effect size and −log10(pooled p)"]],
+          [["volcano", "Volcano", `Volcano plot of pooled effect size and −log₁₀(${settings.use_q ? "q" : "p"})`]],
           { figure: {
             name: "DROMAS_batch_advanced",
             data: state.plot_data,
-            dataRequest: () => data.task_id
-              ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?plot_data=1&${query()}`)
-                .then(body => body.plot_data)
-              : post("/api/batch_advanced",
-                { ...current(), plot_data: true }).then(body => body.plot_data),
-            file: format => data.task_id
-              ? api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=${format}&${query()}`)
-                .then(body => body.plots)
-              : post("/api/batch_advanced", { ...current(), format })
-                .then(body => body.plots)
+            dataRequest: () => getResult(settings, { plot_data: true }).then(reply => reply.plot_data),
+            file: format => getResult(settings, { format }).then(reply => reply.plots)
           } });
         const singleRows = state.single || [];
         if (state.data.length && singleRows.length) {
@@ -3684,7 +3678,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             label: "Inspect →",
             onClick: hit => openAdvancedHitInCross(payload, hit, features)
           }, {
-            sort: { key: "p_value", dir: "asc" },
+            sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
             search: {
               keys: ["feature_id", "study"],
               placeholder: `Search the ${fmt(singleRows.length)} rows shown`
@@ -3696,8 +3690,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
                 options: [{ value: "positive", label: "Up" },
                           { value: "negative", label: "Down" }]
               },
-              { key: "p_value", label: "p ≤", type: "number", min: 0, max: 1,
-                placeholder: "e.g. 0.05" }
+              significanceFilter({ useQ: settings.use_q })
             ]
           }));
         } else if (state.data.length) {
@@ -3714,7 +3707,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             label: "Inspect →",
             onClick: hit => openAdvancedHitInCross(payload, hit, features)
           }, {
-            sort: { key: "p_value", dir: "asc" },
+            sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
             search: {
               keys: ["feature_id"],
               placeholder: `Search the ${fmt(state.data.length)} rows shown`
@@ -3726,8 +3719,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
                 options: [{ value: "positive", label: "Up" },
                           { value: "negative", label: "Down" }]
               },
-              { key: "p_value", label: "p ≤", type: "number", min: 0, max: 1,
-                placeholder: "e.g. 0.05" }
+              significanceFilter({ useQ: settings.use_q })
             ]
           }));
         }
@@ -3735,7 +3727,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
           { key: "drug_project", label: "Drug dataset", format: projectCell },
           { key: "omics_project", label: "Omics dataset", format: projectCell },
           { key: "n_features", label: `Screened ${unit}` },
-          { key: "n_significant", label: "Significant" }
+          { key: "n_significant", label: "Raw p ≤ 0.05" }
         ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets", null, {
           search: {
             keys: ["drug_project", "omics_project"],
@@ -3752,21 +3744,19 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             placeholder: "Search dataset or reason"
           }
         }));
-        const enrich = enrichBlock(current(), state);
+        const enrich = enrichBlock(settings, state);
         if (enrich) body.append(enrich);
       };
-      // The two cuts and the labels only decide which pooled rows are flagged
-      // or named, so the task answers with a redrawn figure and recomputed
-      // counts instead of running the screen a second time.
-  if (data.n_features) result.append(volcanoSettings(view, async (values, report) => {
-        Object.assign(view, values);
-        const next = data.task_id
-          ? await api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?format=png&${query()}`)
-          : await post("/api/batch_advanced", { ...current(), format: "png" });
+      if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
+        const settings = { ...payload, ...values };
+        const next = await getResult(settings, { format: "png" }, signal);
+        signal.throwIfAborted();
+        if (!body.isConnected) return;
+        view = settings;
         state = { ...data, ...next };
+        syncScreenSettings("batch-adv", settings, batchAdvView);
         draw();
         setStatus("batch-adv-status", statusLine(state));
-        report("");
       }, event));
       result.append(body);
       draw();
@@ -3774,7 +3764,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&
   (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()),
-  false, { stopLabel: "Stop screening" });
+  false, { stopLabel: "Stop screening", validate: validateScreenForm });
 
 watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
 

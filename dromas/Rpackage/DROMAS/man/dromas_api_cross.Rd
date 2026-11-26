@@ -15,7 +15,8 @@ dromas_api_cross(con, params)
 \code{censor_filter}, \code{tumor_type}, \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}).}
 }
 \value{
-A list with \code{data} (one row per pooled combination), \code{meta},
+A list with \code{data} (one row per pooled combination, with \code{p} and
+BH-adjusted \code{q}), \code{meta},
 \code{skipped}, \code{overlap} (pairs of combinations that shared response
 samples; only independent studies enter \code{data} and \code{meta}), \code{pairs}
 (per-combination scatter points or event groups),

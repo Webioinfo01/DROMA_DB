@@ -13,6 +13,7 @@ dromas_api_batch(con, params)
 and screens omics features; \code{"drugs"} fixes a feature and screens drugs),
 \code{drug_project} (legacy name \code{project}), \code{omic_project}, the anchor
 (\code{drug} or \code{feature}), \code{feature_type}, \code{metric}, \code{p_threshold},
+\code{use_q} (adjusted q-values for hits and the volcano axis, default \code{FALSE}),
 \code{effect_threshold}, \code{max_features} \strong{or} \code{features} (an explicit
 character vector of ids to screen, matched case-insensitively; mutually
 exclusive with \code{max_features}), \code{top_n}, \code{label_top} (automatic labels

@@ -456,12 +456,16 @@
                 <input id="batch-min-samples" type="number" value="3" min="3" step="1" required>
               </div>
               <div class="group-field">
-                <label for="batch-p">Maximum p-value</label>
-                <input id="batch-p" type="number" value="0.05" step="0.01" min="0" max="1" required>
+                <label for="batch-significance">Significance cutoff</label>
+                <div class="threshold-controls">
+                  <select id="batch-significance"><option value="p">p-value</option><option value="q">q-value</option></select>
+                  <span aria-hidden="true">≤</span>
+                  <input id="batch-p" aria-label="Maximum p- or q-value" type="number" value="0.05" step="0.01" min="0" max="1" data-threshold required>
+                </div>
               </div>
               <div class="group-field">
                 <label for="batch-effect">Minimum absolute effect</label>
-                <input id="batch-effect" type="number" value="0.2" step="0.05" min="0" max="1" required>
+                <input id="batch-effect" type="number" value="0.2" step="0.05" min="0" max="1" data-threshold required>
               </div>
             </div>
           </div>
@@ -557,12 +561,16 @@
                 <input id="batch-adv-min-samples" type="number" value="3" min="3" step="1" required>
               </div>
               <div class="group-field">
-                <label for="batch-adv-p">Maximum p-value</label>
-                <input id="batch-adv-p" type="number" value="0.05" step="0.01" min="0" max="1" required>
+                <label for="batch-adv-significance">Significance cutoff</label>
+                <div class="threshold-controls">
+                  <select id="batch-adv-significance"><option value="p">p-value</option><option value="q">q-value</option></select>
+                  <span aria-hidden="true">≤</span>
+                  <input id="batch-adv-p" aria-label="Maximum p- or q-value" type="number" value="0.05" step="0.01" min="0" max="1" data-threshold required>
+                </div>
               </div>
               <div class="group-field">
                 <label for="batch-adv-effect">Minimum absolute effect</label>
-                <input id="batch-adv-effect" type="number" value="0.2" step="0.05" min="0" max="1" required>
+                <input id="batch-adv-effect" type="number" value="0.2" step="0.05" min="0" max="1" data-threshold required>
               </div>
             </div>
           </div>

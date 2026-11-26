@@ -1300,7 +1300,8 @@ dromas_api_pair <- function(con, params) {
 #'   (string vectors, or `"auto"` for every matching dataset), `drug`,
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
 #'   `censor_filter`, `tumor_type`, `format` (`"png"`, `"svg"` or `"pdf"`).
-#' @return A list with `data` (one row per pooled combination), `meta`,
+#' @return A list with `data` (one row per pooled combination, with `p` and
+#'   BH-adjusted `q`), `meta`,
 #'   `skipped`, `overlap` (pairs of combinations that shared response
 #'   samples; only independent studies enter `data` and `meta`), `pairs`
 #'   (per-combination scatter points or event groups),
@@ -1404,11 +1405,9 @@ dromas_api_cross <- function(con, params) {
 
 #' The cache key of a single-dataset screen
 #'
-#' Everything that decides what the screen tests, and nothing that decides
-#' what the answer shows. `p_threshold` and `effect_threshold` are applied to
-#' the ranking and never enter it; `max_features` does enter it (it caps what
-#' is tested, so it moves the BH family); `top_n`, `format`, `plot_data` and
-#' the labels only shape the response.
+#' The key includes the fields that decide which items the screen tests.
+#' `max_features` limits the BH correction to the tested items. The thresholds,
+#' `use_q` and the labels shape the response after screening.
 #' @noRd
 .dromas_screen_key <- function(con, params) {
   fields <- c("direction", "mode", "project", "drug_project", "omic_project",
@@ -1427,6 +1426,7 @@ dromas_api_cross <- function(con, params) {
 #'   and screens omics features; `"drugs"` fixes a feature and screens drugs),
 #'   `drug_project` (legacy name `project`), `omic_project`, the anchor
 #'   (`drug` or `feature`), `feature_type`, `metric`, `p_threshold`,
+#'   `use_q` (adjusted q-values for hits and the volcano axis, default `FALSE`),
 #'   `effect_threshold`, `max_features` **or** `features` (an explicit
 #'   character vector of ids to screen, matched case-insensitively; mutually
 #'   exclusive with `max_features`), `top_n`, `label_top` (automatic labels
@@ -1447,6 +1447,7 @@ dromas_api_batch <- function(con, params) {
   direction <- .dromas_param_chr(params, "direction",
                                  .dromas_param_chr(params, "mode", "features"))
   p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
+  use_q <- .dromas_param_lgl(params, "use_q", FALSE)
   effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
   metric <- .dromas_param_chr(params, "metric", "auc")
@@ -1479,7 +1480,7 @@ dromas_api_batch <- function(con, params) {
         min_samples = min_samples, p_threshold = p_threshold,
         effect_threshold = effect_threshold, max_features = max_features,
         censor_filter = censor_filter, geneset_collection = geneset_collection,
-        features = features
+        features = features, use_q = use_q
       )
     } else {
       dp <- .dromas_param_chr(params, "drug_project")
@@ -1497,7 +1498,7 @@ dromas_api_batch <- function(con, params) {
         min_samples = min_samples, p_threshold = p_threshold,
         effect_threshold = effect_threshold, max_features = max_features,
         censor_filter = censor_filter, geneset_collection = geneset_collection,
-        features = features
+        features = features, use_q = use_q
       )
     }
     .dromas_screen_cache_put(key, res)
@@ -1506,7 +1507,7 @@ dromas_api_batch <- function(con, params) {
     # set has moved, and that is a filter over rows already tested.
     res$significant <- getSignificantFeatures(
       res$data, p_threshold = p_threshold, effect_threshold = effect_threshold,
-      n_samples_min = NULL
+      use_q = use_q
     )
   }
 
@@ -1540,7 +1541,7 @@ dromas_api_batch <- function(con, params) {
                       } else {
                         paste0(res$drug, " across features")
                       },
-                      surface = surface)
+                      surface = surface, use_q = use_q)
     }
     # The page asks for the same figure for the CSV table and for every
     # export; keep the bytes the first render produced per format, so the
@@ -1586,6 +1587,7 @@ dromas_api_batch <- function(con, params) {
     feature_type = res$feature_type,
     metric = res$metric,
     metric_info = res$metric_info,
+    use_q = use_q,
     n_features = nrow(res$data),
     n_significant = nrow(res$significant),
     n_significant_positive = n_significant_positive,
@@ -1607,9 +1609,9 @@ dromas_api_batch <- function(con, params) {
 #' POST /api/batch_advanced handler
 #'
 #' @param con A read-only DROMAS connection.
-#' @param params Decoded JSON body; see [batchScreenAdvanced()]. `plot_data`
-#'   (default `TRUE`) controls whether the table behind the volcano travels
-#'   with the response.
+#' @param params Decoded JSON body. See [batchScreenAdvanced()]. Set `use_q`
+#'   to `TRUE` to apply `p_threshold` to adjusted q-values and plot them.
+#'   `plot_data` (default `TRUE`) includes the table behind the volcano.
 #' @return A list with `data` (one pooled row per screened feature, capped at
 #'   `top_n`), `single` (one row per item that only one dataset could test,
 #'   capped the same way), `studies` (the per-dataset statistics those rows
@@ -1646,13 +1648,14 @@ dromas_api_batch_advanced <- function(con, params) {
                                                volcano = NULL) {
   if (is.null(p_threshold)) p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   if (is.null(effect_threshold)) effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
+  use_q <- .dromas_param_lgl(params, "use_q", FALSE)
   top_n <- .dromas_param_int(params, "top_n", 100L)
   label_top <- .dromas_param_int(params, "label_top", 5L)
   labels <- .dromas_param_chr_vec(params, "labels")
   if (is.null(volcano)) {
     volcano <- if (nrow(res$data)) {
       plotMetaVolcano(res, p_threshold = p_threshold,
-                      effect_threshold = effect_threshold,
+                      effect_threshold = effect_threshold, use_q = use_q,
                       label_top = label_top, labels = labels,
                       title = if (identical(res$direction, "drugs")) {
                         "Pooled across datasets: drugs"
@@ -1667,7 +1670,8 @@ dromas_api_batch_advanced <- function(con, params) {
   shown <- utils::head(res$data, top_n)
   single <- utils::head(res$single, top_n)
   significant <- getSignificantFeatures(
-    res$data, p_threshold = p_threshold, effect_threshold = effect_threshold
+    res$data, p_threshold = p_threshold, effect_threshold = effect_threshold,
+    use_q = use_q
   )
   n_significant <- if (is.null(significant)) 0L else nrow(significant)
   n_significant_positive <- if (is.null(significant) || !nrow(significant)) {
@@ -1692,6 +1696,7 @@ dromas_api_batch_advanced <- function(con, params) {
     feature_type = res$feature_type,
     metric = res$metric,
     metric_info = res$metric_info,
+    use_q = use_q,
     n_features = nrow(res$data),
     n_single = nrow(res$single),
     n_combinations = nrow(res$summary),

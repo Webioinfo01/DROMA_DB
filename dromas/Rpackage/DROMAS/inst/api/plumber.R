@@ -385,7 +385,8 @@ pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
                                                              p_threshold = NULL,
                                                              effect_threshold = NULL,
                                                              label_top = NULL,
-                                                             labels = NULL) {
+                                                             labels = NULL,
+                                                             use_q = NULL) {
   status <- DROMAS:::.dromas_task_status(id)
   if (identical(status$status, "missing")) {
     res$status <- 404L
@@ -413,7 +414,8 @@ pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
     p_threshold = number_or_null(p_threshold),
     effect_threshold = number_or_null(effect_threshold),
     label_top = count_or_null(label_top),
-    labels = labels_or_null(labels)
+    labels = labels_or_null(labels),
+    use_q = if (!is.null(use_q) && nzchar(use_q)) tolower(use_q) %in% c("1", "true")
   )
   if (is.null(result)) {
     res$status <- 409L

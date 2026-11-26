@@ -393,6 +393,14 @@ input, select, textarea {
 }
 textarea { resize: vertical; }
 input::placeholder { color: var(--muted); opacity: 1; }
+.threshold-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+}
+.threshold-controls > span { color: var(--muted); }
+.threshold-controls > input { font-variant-numeric: tabular-nums; }
 .suggest-field { position: relative; }
 .suggest-field input { padding-inline-end: 34px; }
 .suggest-field::after {
@@ -713,6 +721,9 @@ td.action { white-space: nowrap; text-align: right; }
 .table-search input { min-width: 15rem; }
 .table-filter select,
 .table-filter input { min-width: 8.5rem; }
+.table-threshold { flex: 0 1 13.5rem; }
+.table-threshold label { margin-bottom: 3px; }
+.table-threshold .threshold-controls :is(input, select) { width: 100%; min-width: 0; }
 .table-toolbar .table-check {
   flex-direction: row;
   align-items: center;
@@ -773,6 +784,7 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   .table-search { flex: 1 1 100%; }
   .table-search input { width: 100%; min-width: 0; }
   .table-filter { flex: 1 1 9rem; }
+  .table-filter.table-threshold { flex-basis: 13.5rem; }
   .table-filter select,
   .table-filter input { width: 100%; min-width: 0; }
 }
@@ -1379,10 +1391,12 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 .plot-settings label {
   display: grid;
   gap: 4px;
+  margin: 0;
   color: var(--muted);
   font-size: 0.85rem;
 }
-.plot-settings input {
+.plot-settings input,
+.plot-settings select {
   min-height: 34px;
   padding: 5px 8px;
   border: 1px solid var(--control-border);
@@ -1390,9 +1404,12 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  width: 17rem;
+  width: min(17rem, 100%);
 }
 .plot-settings input[type="number"] { width: 7.5rem; }
+.plot-settings .plot-threshold { width: min(14.5rem, 100%); font-size: 0.85rem; }
+.plot-settings .plot-threshold label { margin-bottom: 4px; }
+.plot-settings .threshold-controls :is(input, select) { width: 100%; min-width: 0; }
 .plot-settings input:disabled { opacity: 0.5; }
 .plot-settings-status {
   flex-basis: 100%;
@@ -1401,6 +1418,7 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   font-size: 0.85rem;
 }
 .plot-settings-status.error { color: var(--error); }
+.plot-settings-status:empty { display: none; }
 
 .enrich-block {
   margin-top: 18px;

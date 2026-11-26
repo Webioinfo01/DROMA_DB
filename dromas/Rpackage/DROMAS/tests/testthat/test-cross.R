@@ -17,6 +17,7 @@ test_that("analyzeDrugOmicCross() pairs every drug x omic combination", {
   # the CCLE x CCLE cell reproduces the pair-analysis golden anchor
   expect_equal(res$data$effect[[1]], 0.1063, tolerance = 1e-3)
   expect_equal(res$data$p[[1]], 0.0216, tolerance = 1e-3)
+  expect_equal(res$data$q, p.adjust(res$data$p, method = "BH"))
   expect_identical(res$data$n[[1]], 467L)
   # cross-dataset pairing matches more samples than either alone
   expect_gt(res$data$n[[2]], 500L)  # the GDSC2 study kept for its anchor

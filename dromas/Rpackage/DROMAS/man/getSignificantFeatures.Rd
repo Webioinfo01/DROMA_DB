@@ -16,11 +16,11 @@ getSignificantFeatures(
 \item{data}{A data.frame returned in \verb{$data} by
 \code{\link[=batchFindSignificantFeatures]{batchFindSignificantFeatures()}}, or the result list itself.}
 
-\item{p_threshold}{Nominal p-value cutoff (\code{NULL} disables).}
+\item{p_threshold}{Significance cutoff (\code{NULL} disables).}
 
 \item{effect_threshold}{Minimum absolute effect size (\code{NULL} disables).}
 
-\item{use_q}{Use the BH-adjusted \code{q_value} instead of \code{p_value}.}
+\item{use_q}{Apply \code{p_threshold} to the adjusted \code{q_value} column.}
 
 \item{n_samples_min}{Minimum number of paired samples.}
 }

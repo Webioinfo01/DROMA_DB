@@ -20,7 +20,8 @@ batchScreen(
   max_features = NULL,
   censor_filter = "all",
   geneset_collection = NULL,
-  features = NULL
+  features = NULL,
+  use_q = FALSE
 )
 }
 \arguments{
@@ -43,8 +44,7 @@ batchScreen(
 \item{min_samples}{Minimum complete pairs per feature. For events this is
 the minimum number of samples in each group (at least three).}
 
-\item{p_threshold}{Nominal p-value cutoff used by
-\code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
+\item{p_threshold}{Significance cutoff used by \code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
 
 \item{effect_threshold}{Minimum absolute effect size used by
 \code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
@@ -62,6 +62,8 @@ screened side: feature ids for \code{direction = "features"}, drug names for
 \code{direction = "drugs"}. Matching is case-insensitive; ids the table does
 not measure are reported in \code{feature_match}. Mutually exclusive with
 \code{max_features}.}
+
+\item{use_q}{Apply \code{p_threshold} to the adjusted \code{q_value} column.}
 }
 \value{
 A result list as \code{\link[=batchFindSignificantFeatures]{batchFindSignificantFeatures()}}, with the anchor

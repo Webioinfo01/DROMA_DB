@@ -82,7 +82,8 @@ batchScreen <- function(con, direction = c("features", "drugs"),
                         min_samples = 3L, p_threshold = 0.05,
                         effect_threshold = 0, adjust_method = "BH",
                         max_features = NULL, censor_filter = "all",
-                        geneset_collection = NULL, features = NULL) {
+                        geneset_collection = NULL, features = NULL,
+                        use_q = FALSE) {
   direction <- match.arg(direction)
   if (!is.null(features) && !is.null(max_features)) {
     stop("'features' and 'max_features' are mutually exclusive",
@@ -92,7 +93,7 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     return(.dromas_batch_event(
       con, direction, drug_project, omics_project, drug, feature, feature_type,
       metric, min_samples, p_threshold, effect_threshold, adjust_method,
-      max_features, censor_filter, features
+      max_features, censor_filter, features, use_q
     ))
   }
   info <- dromas_metric_info(metric)
@@ -197,7 +198,8 @@ batchScreen <- function(con, direction = c("features", "drugs"),
     feature = feature,
     data = data,
     significant = getSignificantFeatures(
-      data, p_threshold = p_threshold, effect_threshold = effect_threshold
+      data, p_threshold = p_threshold, effect_threshold = effect_threshold,
+      use_q = use_q
     ),
     feature_match = feature_match
   )

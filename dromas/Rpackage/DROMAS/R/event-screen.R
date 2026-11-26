@@ -5,7 +5,7 @@
 .dromas_batch_event <- function(con, direction, drug_project, omics_project,
                                 drug, feature, feature_type, metric, min_samples,
                                 p_threshold, effect_threshold, adjust_method,
-                                max_features, censor_filter, features) {
+                                max_features, censor_filter, features, use_q) {
   anchor <- if (direction == "features") drug else feature
   if (is.null(anchor)) {
     if (direction == "features") stop("'drug' is required for a feature screen", call. = FALSE)
@@ -69,7 +69,8 @@
   list(direction = direction, drug_project = drug_project, omics_project = omics_project,
        drug = drug, feature = feature, feature_type = feature_type, metric = metric,
        metric_info = dromas_metric_info(metric), data = data,
-       significant = getSignificantFeatures(data, p_threshold, effect_threshold),
+       significant = getSignificantFeatures(data, p_threshold, effect_threshold,
+                                            use_q = use_q),
        feature_match = feature_match, reason = reason)
 }
 

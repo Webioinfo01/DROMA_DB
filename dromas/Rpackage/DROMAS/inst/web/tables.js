@@ -132,7 +132,8 @@ function dataTableMatchesSearch(state, row) {
 }
 
 function dataTableFilterValue(state, row, filter) {
-  return filter.derive ? filter.derive(row, state) : row[filter.key];
+  const column = state.filterColumns[filter.key] ?? filter.defaultColumn ?? filter.key;
+  return filter.derive ? filter.derive(row, state) : row[column];
 }
 
 function dataTableMatchesFilters(state, row) {
@@ -143,7 +144,8 @@ function dataTableMatchesFilters(state, row) {
     if (filter.type === "number") {
       const number = Number(value);
       const limit = Number(chosen);
-      if (!Number.isFinite(number) || !Number.isFinite(limit) || number > limit) {
+      if (dataTableEmpty(value) || !Number.isFinite(number) ||
+          !Number.isFinite(limit) || number > limit) {
         return false;
       }
     } else if (filter.type === "present") {
@@ -243,10 +245,24 @@ function dataTableToolbar(state, view) {
         filter.max == null ? "" : ` max="${esc(filter.max)}"`,
         ` step="${esc(filter.step || "any")}"`
       ].join("");
-      controls.push(`<label class="table-filter">${esc(filter.label)}
-        <input type="number" data-table-filter="${esc(filter.key)}"${bounds}
-          placeholder="${esc(filter.placeholder || "")}" autocomplete="off">
-      </label>`);
+      const input = `<input type="number" data-table-filter="${esc(filter.key)}"${bounds}
+        ${filter.columns ? 'aria-label="Maximum p- or q-value"' : ""}
+        placeholder="${esc(filter.placeholder || "")}" autocomplete="off">`;
+      if (filter.columns) {
+        const id = `${state.id}-${filter.key}-column`;
+        controls.push(`<div class="table-filter table-threshold">
+          <label for="${esc(id)}">${esc(filter.label)}</label>
+          <div class="threshold-controls">
+            <select id="${esc(id)}" data-table-filter-column="${esc(filter.key)}">
+              ${filter.columns.map(column => `<option value="${esc(column.key)}"${column.key === filter.defaultColumn ? " selected" : ""}>${esc(column.label)}</option>`).join("")}
+            </select>
+            <span aria-hidden="true">≤</span>
+            ${input}
+          </div>
+        </div>`);
+      } else {
+        controls.push(`<label class="table-filter">${esc(filter.label)}${input}</label>`);
+      }
       continue;
     }
     if (filter.type === "present") {
@@ -410,7 +426,8 @@ function dataTableCycleSort(state, key) {
 //   rowAction    {header, label, onClick(row, button)}
 //   sort         {key, dir, groups?} default order
 //   search       {keys, placeholder} or null
-//   filters      [{key, label, type, derive, options, format, min, max, step}]
+//   filters      [{key, label, type, derive, options, format, min, max, step,
+//                   columns, defaultColumn}] columns let a numeric filter choose its column
 function dataTable(options) {
   const rows = options.rows || [];
   if (!rows.length) return `<p class="note">${esc(options.emptyMessage || "No rows to show.")}</p>`;
@@ -434,6 +451,7 @@ function dataTable(options) {
     sort: null,
     query: "",
     filterValues: {},
+    filterColumns: {},
     filterOptions: new Map(),
     numeric: new Map(),
     offset: 0,
@@ -557,7 +575,8 @@ document.addEventListener("input", event => {
   const filter = event.target.closest('input[data-table-filter]');
   if (filter) {
     const state = dataTableState(event);
-    if (!state) return;
+    if (!state || filter.validity.badInput || filter.validity.rangeUnderflow ||
+        filter.validity.rangeOverflow) return;
     state.filterValues[filter.dataset.tableFilter] =
       filter.type === "checkbox" ? (filter.checked ? "1" : "") : filter.value;
     clearTimeout(state.searchTimer);
@@ -569,6 +588,15 @@ document.addEventListener("input", event => {
 });
 
 document.addEventListener("change", event => {
+  const column = event.target.closest("[data-table-filter-column]");
+  if (column) {
+    const state = dataTableState(event);
+    if (!state) return;
+    state.filterColumns[column.dataset.tableFilterColumn] = column.value;
+    state.offset = 0;
+    dataTableRefresh(state);
+    return;
+  }
   const filter = event.target.closest('select[data-table-filter]');
   if (filter) {
     const state = dataTableState(event);

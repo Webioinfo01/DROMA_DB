@@ -9,9 +9,9 @@ dromas_api_batch_advanced(con, params)
 \arguments{
 \item{con}{A read-only DROMAS connection.}
 
-\item{params}{Decoded JSON body; see \code{\link[=batchScreenAdvanced]{batchScreenAdvanced()}}. \code{plot_data}
-(default \code{TRUE}) controls whether the table behind the volcano travels
-with the response.}
+\item{params}{Decoded JSON body. See \code{\link[=batchScreenAdvanced]{batchScreenAdvanced()}}. Set \code{use_q}
+to \code{TRUE} to apply \code{p_threshold} to adjusted q-values and plot them.
+\code{plot_data} (default \code{TRUE}) includes the table behind the volcano.}
 }
 \value{
 A list with \code{data} (one pooled row per screened feature, capped at

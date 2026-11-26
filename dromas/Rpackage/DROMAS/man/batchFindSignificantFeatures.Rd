@@ -17,7 +17,8 @@ batchFindSignificantFeatures(
   max_features = NULL,
   censor_filter = c("all", "measured"),
   geneset_collection = NULL,
-  features = NULL
+  features = NULL,
+  use_q = FALSE
 )
 }
 \arguments{
@@ -35,8 +36,7 @@ batchFindSignificantFeatures(
 \item{min_samples}{Minimum complete pairs per feature. For events this is
 the minimum number of samples in each group (at least three).}
 
-\item{p_threshold}{Nominal p-value cutoff used by
-\code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
+\item{p_threshold}{Significance cutoff used by \code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
 
 \item{effect_threshold}{Minimum absolute effect size used by
 \code{\link[=getSignificantFeatures]{getSignificantFeatures()}}.}
@@ -53,6 +53,8 @@ for quick API calls and tests).}
 instead of every row. Names are matched case-insensitively against the
 table (\code{"tp53"} finds \code{"TP53"}); ids no row matches are reported in
 \code{feature_match}. Mutually exclusive with \code{max_features}.}
+
+\item{use_q}{Apply \code{p_threshold} to the adjusted \code{q_value} column.}
 }
 \value{
 A list with \code{feature_type}, \code{drug}, \code{metric}, \code{metric_info},

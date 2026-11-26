@@ -11,13 +11,15 @@ plotMetaVolcano(
   label_top = 5,
   labels = NULL,
   title = "Drug-omic screen",
-  surface = c("light", "dark")
+  surface = c("light", "dark"),
+  use_q = FALSE
 )
 }
 \arguments{
 \item{x}{A result of \code{\link[=batchFindSignificantFeatures]{batchFindSignificantFeatures()}} or its \verb{$data}.}
 
-\item{p_threshold, effect_threshold}{Thresholds drawn on the plot.}
+\item{p_threshold, effect_threshold}{Significance and effect cutoffs drawn
+on the plot.}
 
 \item{label_top}{Number of most extreme hits to label \strong{per direction}
 (the most positive effects among the significant, and the most
@@ -35,11 +37,12 @@ its own colour, so the reader can see it is not a hit).}
 
 \item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
 with light marks, for a dark background).}
+
+\item{use_q}{Use \code{q_value} for the vertical axis and significance cutoff.}
 }
 \value{
 A ggplot object. Its data carries \code{q_value} (when the table has
-one) and a \code{labelled} column, so the CSV a reader downloads says which
-points the figure annotated.
+one), the plotted value (\code{log_p} or \code{log_q}) and a \code{labelled} column.
 }
 \description{
 Volcano plot of a batch screen

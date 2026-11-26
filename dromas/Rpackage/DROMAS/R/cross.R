@@ -666,7 +666,8 @@
 #'   and were therefore not pooled twice), `skipped` (combinations with too
 #'   few matched samples and the reason) and `plots` (filled by the API
 #'   layer). `pairs` carries every analysed combination for the figure grid.
-#'   Event rows include `n_event`, `n_no_event` and `n_excluded`.
+#'   In `data`, `q` is the BH adjustment of `p` across the studies used for
+#'   pooling. Event rows include `n_event`, `n_no_event` and `n_excluded`.
 #' @export
 analyzeDrugOmicCross <- function(con, drug_projects = "auto",
                                  omic_projects = "auto", feature, drug,
@@ -796,6 +797,7 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
   used <- which(independent$used)
   if (event) used <- used[.dromas_condis_pool_rows(probe[used, , drop = FALSE])]
   data <- data[used, , drop = FALSE]
+  data$q <- stats::p.adjust(data$p, method = "BH")
   rownames(data) <- NULL
 
   list(

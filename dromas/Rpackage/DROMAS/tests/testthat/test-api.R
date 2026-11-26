@@ -258,6 +258,14 @@ test_that("retuning a figure redraws the screen it was drawn from", {
   expect_identical(named$n_labelled, 1L)
   expect_identical(named$data, base$data)
 
+  # At a cutoff between the smallest p and q, the two modes disagree.
+  cutoff <- mean(c(min(base$data$p_value), min(base$data$q_value)))
+  raw <- dromas_api_batch(con, c(params, list(p_threshold = cutoff)))
+  adjusted <- dromas_api_batch(con, c(params, list(p_threshold = cutoff, use_q = TRUE)))
+  expect_lt(adjusted$n_significant, raw$n_significant)
+  expect_identical(adjusted$data, base$data)
+  expect_equal(adjusted$plot_data$volcano$log_q, -log10(base$data$q_value))
+
   # everything that shapes the answer shares one screen; everything that
   # decides what is tested does not
   expect_identical(

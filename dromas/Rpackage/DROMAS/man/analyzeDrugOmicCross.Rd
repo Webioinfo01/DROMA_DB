@@ -53,7 +53,8 @@ studies), \code{overlap} (pairs of combinations that shared response samples
 and were therefore not pooled twice), \code{skipped} (combinations with too
 few matched samples and the reason) and \code{plots} (filled by the API
 layer). \code{pairs} carries every analysed combination for the figure grid.
-Event rows include \code{n_event}, \code{n_no_event} and \code{n_excluded}.
+In \code{data}, \code{q} is the BH adjustment of \code{p} across the studies used for
+pooling. Event rows include \code{n_event}, \code{n_no_event} and \code{n_excluded}.
 }
 \description{
 Continuous features use Spearman correlation. Event features compare drug

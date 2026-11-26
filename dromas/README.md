@@ -65,6 +65,7 @@ so nothing is web-only or MCP-only:
 | F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab; items only one dataset could test stay available in a second table (own test, group sizes, CSV) | `batchScreenAdvanced()` + `dromas_meta_concon_many()` / `dromas_meta_condis()` | `POST /api/batch_advanced` (`data` pooled, `single` one-study rows) | `batch_screen_advanced` (`top_hits`, `single_hits`) |
 | F: screen an explicit feature list (search, paste, checked names) | Feature limit → Choose… dialog | `batchScreen(features=)` / `batchFindSignificantFeatures(features=)` | `POST /api/batch`, `/api/batch_advanced` (`features=`) | `batch_screen(features=)` |
 | F: choose which hits the volcano labels (≤20) and follow them into the CSV | Batch result → plot settings beside the figure | `plotMetaVolcano(labels=, label_top=)` | `POST /api/batch`, `POST /api/batch_advanced`, `GET /api/tasks/<id>/result` (`label_top=`, `labels=`) | `batch_screen(labels=)`, `batch_screen_advanced(labels=)` |
+| Filter study and screen results by raw p-value or adjusted q-value | Cross and both Batch result tables have a p/q cutoff. Both Batch forms and volcano settings use the selected value for hits, the plot and ORA. | `analyzeDrugOmicCross()` returns study-level `p` and `q`. `batchScreen()`, `getSignificantFeatures()`, `plotMetaVolcano()` and `dromas_enrich()` accept `use_q`. | `POST /api/cross` returns both values. Batch endpoints and task results accept `use_q`. ORA reads `source.use_q`. | `cross_dataset_pair` returns both values. `batch_screen` and `batch_screen_advanced` accept `use_q`. `enrich` reads `source.use_q`. |
 | Check a pasted feature list against the datasets | Choose… dialog marks unknown names | `dromas_api_feature_match()` | `POST /api/feature_match` | — (the batch tools return `feature_match` with unmatched names) |
 | Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`, `?p_threshold=&effect_threshold=&label_top=&labels=` retunes a finished screen) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
@@ -206,7 +207,7 @@ Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and
 skip reasons open in separate tables. Every result table uses the same table
 component: sortable headers, a keyword search, the filters that table can
-express (model type, direction, tumor type, FDR / p) and a matched count.
+express (model type, direction, tumor type, significance) and a matched count.
 Tables that page show 10 rows (10, 20 or 50 on demand). A header click sorts
 ascending, then descending, then back to the table's own default. The search
 and filters run before the sort and the page count, and the CSV is the table
@@ -214,19 +215,21 @@ on screen: filtered and sorted, not one page. A table the server truncates
 (the batch screens keep the 25 / 100 lowest p-values) says so in the search
 placeholder; the figure's Data (CSV) is still the full result.
 
-A drawn screen carries its own settings beside the figure: the two thresholds
-and the labels. Changing one never re-runs a correlation — a threshold only
-decides which tested rows are flagged, a label only which points are named —
-so the answer is a redraw: Single dataset from the screen the API process
-keeps (the last two, because a reader compares one screen with its own
-retunings), Advanced from the pooled table the task kept. `Labels per side`
+Cross adjusts the p-values across the studies that entered its pooled estimate
+using Benjamini–Hochberg. Batch adjusts across the tested items in the screen.
+Both table values are available for filtering and CSV export. The significance
+spinners move in 0.01 increments and accept typed cutoffs such as 0.005.
+
+Plot settings use p by default. Selecting q updates the vertical axis, cutoff,
+hit counts and automatic labels together. Single dataset redraws from the API
+screen cache, and Advanced redraws from the pooled table the task kept. `Labels per side`
 annotates 0–10 extreme hits per direction (at most 20); naming genes instead
 of the automatic tails replaces them, matched case-insensitively against the
 screened table, and a name the screen did not test is reported rather than
 silently dropped. What the figure annotates travels into its CSV as
-`labelled`, beside the screen's `q_value`. The hit set that ORA and GSEA see
-comes from the thresholds alone: a label is an annotation, never an input to
-enrichment.
+`labelled`, with `p_value`, `q_value` and the plotted `log_p` or `log_q`. ORA
+uses the same significance and effect cutoffs. GSEA ranks all tested features
+by `sign(effect) * -log10(p)`.
 
 ## Layout
 

@@ -16,7 +16,7 @@ dromas_api_enrich(con, params)
 \itemize{
 \item \verb{\{"kind": "screen", ...\}}: the screen parameters (see the design doc);
 the ranking is regenerated with the engine and ORA hits follow the
-screen thresholds.
+screen thresholds, including \code{use_q} for the significance cutoff.
 \item \verb{\{"kind": "advanced", ...\}}: a pooled advanced screen; the same fields
 as \verb{/api/batch_advanced} plus the thresholds.
 \item \verb{\{"kind": "list", ranking = [...], genes = [...], universe = [...]\}}:

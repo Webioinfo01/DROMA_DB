@@ -63,7 +63,7 @@
   # by what the ranking is made of, so a retuned screen (a moved cut, a new
   # label list) reuses the screen it already paid for instead of screening
   # again -- minutes, on a pooled screen.
-  screened <- source[setdiff(names(source), c("p_threshold", "effect_threshold"))]
+  screened <- source[setdiff(names(source), c("p_threshold", "effect_threshold", "use_q"))]
   key <- .dromas_enrich_cache_key(con, screened)
   ranking <- .dromas_enrich_rank_cache[[key]]
   if (!is.null(ranking)) {
@@ -190,7 +190,7 @@ dromas_api_geneset_delete <- function(collection) {
 #'   `"pdf"`), `plot_data` (default `TRUE`) and `source`:
 #'   - `{"kind": "screen", ...}`: the screen parameters (see the design doc);
 #'     the ranking is regenerated with the engine and ORA hits follow the
-#'     screen thresholds.
+#'     screen thresholds, including `use_q` for the significance cutoff.
 #'   - `{"kind": "advanced", ...}`: a pooled advanced screen; the same fields
 #'     as `/api/batch_advanced` plus the thresholds.
 #'   - `{"kind": "list", ranking = [...], genes = [...], universe = [...]}`:
@@ -222,7 +222,7 @@ dromas_api_enrich <- function(con, params) {
   ranking <- NULL
   genes <- NULL
   universe <- NULL
-  use_q <- FALSE
+  use_q <- .dromas_param_lgl(source, "use_q", FALSE)
   p_threshold <- .dromas_param_num(source, "p_threshold", 0.05)
   effect_threshold <- .dromas_param_num(source, "effect_threshold", 0)
 
@@ -255,7 +255,6 @@ dromas_api_enrich <- function(con, params) {
     }
     genes <- as.character(unlist(.dromas_param(source, "genes", NULL)))
     universe <- as.character(unlist(.dromas_param(source, "universe", NULL)))
-    use_q <- .dromas_param_lgl(source, "use_q", FALSE)
     if (!length(genes)) genes <- NULL
     if (!length(universe)) universe <- NULL
   }
@@ -307,6 +306,7 @@ dromas_api_enrich <- function(con, params) {
     ),
     meta = list(
       p_threshold = p_threshold,
+      use_q = use_q,
       effect_threshold = effect_threshold,
       rank_statistic = "sign(effect) * -log10(p)",
       gsea = if (is.null(res$gsea)) NULL else res$gsea$meta,

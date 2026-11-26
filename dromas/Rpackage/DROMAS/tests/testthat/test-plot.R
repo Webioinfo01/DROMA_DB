@@ -127,6 +127,25 @@ test_that("plotMetaVolcano() labels every significant gene once", {
   expect_identical(ring[[1]]$data$feature_id, dup_labelled$feature_id)
 })
 
+test_that("the volcano uses q-values for its axis, hit colours and automatic labels", {
+  screen <- data.frame(
+    feature_id = c("A", "B", "C"), effect_size = c(0.3, -0.5, 0.4),
+    p_value = c(0.001, 0.03, 0.3)
+  )
+  screen$q_value <- p.adjust(screen$p_value, method = "BH")
+  plot <- plotMetaVolcano(screen, p_threshold = 0.04, use_q = TRUE)
+  csv <- dromas_plot_data(plot)
+  expect_identical(csv$group, c("Up", "NS", "NS"))
+  expect_identical(csv$labelled, c(TRUE, FALSE, FALSE))
+  expect_equal(csv$log_q, -log10(screen$q_value))
+  expect_equal(csv$p_value, screen$p_value)
+  expect_equal(csv$q_value, screen$q_value)
+  expect_identical(plot$labels$y, expression(-log[10](q)))
+  expect_match(plot$labels$subtitle, "pass q <= 0.04", fixed = TRUE)
+  expect_equal(ggplot2::layer_data(plot, 1)$y, csv$log_q)
+  expect_equal(ggplot2::layer_data(plot, 3)$yintercept, -log10(0.04))
+})
+
 test_that("plotMetaVolcano() labels the features a reader names", {
   screen <- data.frame(
     feature_id = c("AGAP2", "SLC35F5", "PTTG1IP", "MMP24", "TRNP1", "GRAMD2B"),

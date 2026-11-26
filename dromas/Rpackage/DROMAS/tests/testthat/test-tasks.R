@@ -90,6 +90,15 @@ test_that("a finished screen retunes its thresholds and labels without rerunning
   plain <- DROMAS:::.dromas_task_result(id, p_threshold = 0.2)
   expect_gt(nchar(plain$plots$volcano), 1000)
   expect_length(plain$labels_unmatched, 0L)
+
+  adjusted <- DROMAS:::.dromas_task_result(id, use_q = TRUE, plot_data = TRUE)
+  plotted <- adjusted$plot_data$volcano
+  expect_true(adjusted$use_q)
+  expect_equal(plotted$log_q, -log10(plotted$q_value))
+  expect_equal(adjusted$n_significant,
+               sum(plotted$q_value <= 0.05 & abs(plotted$effect_size) >= 0.2))
+  expect_lt(adjusted$n_significant, base$n_significant)
+  expect_identical(adjusted$data, base$data)
 })
 
 test_that("cancelling stops the task at the next slice", {

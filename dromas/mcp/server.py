@@ -580,7 +580,8 @@ def enrich(
        (same field names as batch_screen):
        {"kind": "screen", "direction": "features", "drug_project": "CCLE",
         "omics_project": "CCLE", "drug": "Paclitaxel", "metric": "auc",
-        "feature_type": "mRNA", "p_threshold": 0.05, "effect_threshold": 0.2,
+        "feature_type": "mRNA", "p_threshold": 0.05, "use_q": false,
+        "effect_threshold": 0.2,
         "min_samples": 3}
        The engine regenerates the full ranking, so nothing is read from a
        truncated top-N table. Add {"kind": "advanced", "drug_projects": [...],
@@ -589,7 +590,8 @@ def enrich(
        p_value}) and/or `genes` + `universe` for a pasted list.
 
     GSEA ranks by sign(effect) * -log10(p); ORA uses the features that passed
-    the screen thresholds with the screened features as background.
+    the screen thresholds with the screened features as background. Set
+    `source.use_q` to true to apply the ORA cutoff to adjusted q-values.
 
     ORA can be split by the sign of the effect: `positive` keeps features
     whose high values go with high response (the resistant end, shown as "Up"
@@ -901,9 +903,10 @@ def cross_dataset_pair(
     Continuous features use Spearman correlation and a scatter grid. Event
     features use Wilcoxon rank sum, Cliff's delta and a box-plot grid. Only
     samples present in the event table enter the recorded or no-record group.
-    `combinations` holds the studies used for the pooled estimate. `overlap`
-    lists combinations that shared response samples, and `skipped` gives the
-    reasons for combinations that could not be tested.
+    `combinations` holds the studies used for the pooled estimate, with raw
+    `p` and BH-adjusted `q` within those studies. `overlap` lists combinations
+    that shared response samples, and `skipped` gives the reasons for
+    combinations that could not be tested.
 
     Args:
         drug_projects: drug-response datasets; None = every dataset with the
@@ -972,6 +975,7 @@ def batch_screen(
     surface: str = "light",
     gene_set_collection: str | None = None,
     censor_filter: str = "all",
+    use_q: bool = False,
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor against every item of the other side (F-group analysis).
 
@@ -990,7 +994,9 @@ def batch_screen(
         feature_type: "mRNA" (default), "cnv", "meth", "proteinrppa", "proteinms",
             "pathway", "mutation_gene", "mutation_site", or "fusion".
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
-        p_threshold: nominal p cutoff used to flag hits and draw the volcano.
+        p_threshold: significance cutoff used to flag hits and draw the volcano.
+        use_q: False uses raw p-values. True uses BH-adjusted q-values for
+            hit counts, the volcano axis and the automatic labels.
         effect_threshold: minimum |effect size| for a hit.
         label_top: how many of the most extreme hits to label per direction
             (0-10, so the figure carries at most 20 automatic labels).
@@ -1020,6 +1026,7 @@ def batch_screen(
         "feature_type": feature_type,
         "metric": metric,
         "p_threshold": p_threshold,
+        "use_q": use_q,
         "effect_threshold": effect_threshold,
         "label_top": label_top,
         "min_samples": min_samples,
@@ -1053,6 +1060,7 @@ def batch_screen(
         "metric_note": _metric_blurb(metric),
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "use_q": data.get("use_q", False),
         "n_labelled": data.get("n_labelled"),
         "labels_unmatched": data.get("labels_unmatched"),
         "feature_match": data.get("feature_match"),
@@ -1082,6 +1090,7 @@ def batch_screen_advanced(
     top_n: int = 50,
     gene_set_collection: str | None = None,
     censor_filter: str = "all",
+    use_q: bool = False,
 ) -> list[TextContent | ImageContent]:
     """Screen one anchor across every combination of the selected datasets.
 
@@ -1104,7 +1113,9 @@ def batch_screen_advanced(
         feature_type: "mRNA" (default), "cnv", "meth", "proteinrppa", "proteinms",
             "pathway", "mutation_gene", "mutation_site", or "fusion".
         metric: "auc" (default) or "log10_ic50"; both lower = more sensitive.
-        p_threshold: nominal p cutoff used to flag hits and draw the volcano.
+        p_threshold: significance cutoff used to flag hits and draw the volcano.
+        use_q: False uses raw p-values. True uses BH-adjusted q-values for
+            hit counts, the volcano axis and the automatic labels.
         effect_threshold: minimum |effect size| for a hit.
         label_top: how many of the most extreme pooled hits to label per
             direction (0-10, so at most 20 automatic labels).
@@ -1133,6 +1144,7 @@ def batch_screen_advanced(
         "feature_type": feature_type,
         "metric": metric,
         "p_threshold": p_threshold,
+        "use_q": use_q,
         "effect_threshold": effect_threshold,
         "label_top": label_top,
         "min_samples": min_samples,
@@ -1163,6 +1175,7 @@ def batch_screen_advanced(
         "n_combinations": data["n_combinations"],
         "n_features": data["n_features"],
         "n_significant": data["n_significant"],
+        "use_q": data.get("use_q", False),
         "n_labelled": data.get("n_labelled"),
         "labels_unmatched": data.get("labels_unmatched"),
         "feature_match": data.get("feature_match"),

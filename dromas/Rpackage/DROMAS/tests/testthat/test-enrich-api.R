@@ -193,6 +193,12 @@ test_that("POST /api/enrich with a screen source matches the screen", {
   expect_true(all(unique(res$data$ora$direction) %in%
                     c("positive", "negative")))
   expect_true(!is.null(res$plot_data$ora))
+  adjusted <- dromas_api_enrich(con, modifyList(params, list(
+    source = list(p_threshold = 1e-8, use_q = TRUE)
+  )))
+  hits <- getSignificantFeatures(screen, p_threshold = 1e-8,
+                                 effect_threshold = 0.2, use_q = TRUE)
+  expect_equal(adjusted$meta$ora$n_genes, nrow(hits))
   up <- dromas_api_enrich(con, modifyList(params,
                                           list(ora_direction = "positive")))
   expect_true(all(up$data$ora$direction == "positive"))

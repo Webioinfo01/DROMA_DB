@@ -353,24 +353,23 @@
 #' volcano again in that format, both from the figure the task kept, so a
 #' download never runs the screen again.
 #'
-#' `p_threshold`, `effect_threshold`, `label_top` and `labels` retune a
-#' finished screen without running it again. Every one of them decides which
-#' rows are flagged or labelled, never what a row's effect or p-value is, so
-#' redrawing from the table the figure was drawn from is exact -- and for a
-#' pooled screen (minutes to compute) it is the only affordable way to answer
-#' "show me this again at a tighter cut".
+#' `p_threshold`, `effect_threshold`, `label_top`, `labels` and `use_q` control
+#' the axis, hit selection and labels. Redraw from the saved screening table.
 #' @return The response, or `NULL` while it is not finished.
 #' @keywords internal
 #' @noRd
 .dromas_task_result <- function(task_or_id, plot_data = FALSE, format = NULL,
                                 p_threshold = NULL, effect_threshold = NULL,
-                                label_top = NULL, labels = NULL) {
+                                label_top = NULL, labels = NULL, use_q = NULL) {
   task <- .dromas_task_get(task_or_id)
   if (is.null(task) || !task$status %in% c("done", "cancelled")) return(NULL)
   out <- task$result
   volcano <- task$volcano
   retune <- !is.null(p_threshold) || !is.null(effect_threshold) ||
-    !is.null(label_top) || !is.null(labels)
+    !is.null(label_top) || !is.null(labels) || !is.null(use_q)
+  if (retune && identical(out$mode, "advanced")) {
+    out$use_q <- isTRUE(use_q %||% out$use_q)
+  }
   if (retune && !is.null(volcano)) {
     drawn <- volcano$data
     p <- if (is.null(p_threshold)) {
@@ -387,12 +386,14 @@
     lab <- if (is.null(labels) && is.null(label_top)) {
       .dromas_param_chr_vec(task$params, "labels")
     } else labels
-    volcano <- plotMetaVolcano(list(data = drawn, feature_type = out$feature_type),
-                                p_threshold = p, effect_threshold = e,
+    volcano <- plotMetaVolcano(list(data = drawn, feature_type = out$feature_type,
+                                    direction = out$direction),
+                               p_threshold = p, effect_threshold = e,
                                label_top = k, labels = lab,
-                               title = volcano$labels$title)
+                               title = volcano$labels$title, use_q = out$use_q)
     sig <- getSignificantFeatures(drawn, p_threshold = p,
-                                  effect_threshold = e, n_samples_min = NULL)
+                                  effect_threshold = e, n_samples_min = NULL,
+                                  use_q = out$use_q)
     out$n_significant <- nrow(sig)
     out$n_significant_positive <- sum(sig$effect_size > 0, na.rm = TRUE)
     out$n_significant_negative <- sum(sig$effect_size < 0, na.rm = TRUE)

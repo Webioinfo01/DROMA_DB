@@ -663,7 +663,8 @@ createForestPlot <- function(x, meta = NULL,
 #' Volcano plot of a batch screen
 #'
 #' @param x A result of [batchFindSignificantFeatures()] or its `$data`.
-#' @param p_threshold,effect_threshold Thresholds drawn on the plot.
+#' @param p_threshold,effect_threshold Significance and effect cutoffs drawn
+#'   on the plot.
 #' @param label_top Number of most extreme hits to label **per direction**
 #'   (the most positive effects among the significant, and the most
 #'   negative). Fewer significant points label them all. At most 10, so a
@@ -677,23 +678,31 @@ createForestPlot <- function(x, meta = NULL,
 #' @param title Plot title.
 #' @param surface `"light"` (white card) or `"dark"` (transparent background
 #'   with light marks, for a dark background).
+#' @param use_q Use `q_value` for the vertical axis and significance cutoff.
 #' @return A ggplot object. Its data carries `q_value` (when the table has
-#'   one) and a `labelled` column, so the CSV a reader downloads says which
-#'   points the figure annotated.
+#'   one), the plotted value (`log_p` or `log_q`) and a `labelled` column.
 #' @export
 plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
                             label_top = 5, labels = NULL,
                             title = "Drug-omic screen",
-                            surface = c("light", "dark")) {
+                            surface = c("light", "dark"), use_q = FALSE) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   event <- FALSE
+  unit <- "features"
   if (is.list(x) && !is.data.frame(x)) {
     event <- any(x$feature_type %in% .dromas_event_types)
+    if (identical(x$direction, "drugs")) unit <- "drugs"
     x <- x$data
   }
   if (is.null(x) || nrow(x) == 0L) {
     stop("plotMetaVolcano() needs a non-empty screening table", call. = FALSE)
+  }
+  statistic <- if (isTRUE(use_q)) "q" else "p"
+  value_column <- paste0(statistic, "_value")
+  log_column <- paste0("log_", statistic)
+  if (!value_column %in% names(x)) {
+    stop("plotMetaVolcano() needs a ", value_column, " column", call. = FALSE)
   }
 
   df <- data.frame(
@@ -705,12 +714,14 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   # The screen's own FDR travels with the figure: a reader who downloads the
   # table behind it should not have to re-derive q from an invisible test set.
   if (!is.null(x$q_value)) df$q_value <- as.numeric(x$q_value)
-  df <- df[is.finite(df$effect_size) & is.finite(df$p_value) &
-             (df$p_value > 0 | (event & df$p_value == 0)), , drop = FALSE]
-  df$log_p <- -log10(pmax(df$p_value, .Machine$double.xmin))
+  df <- df[is.finite(df$effect_size) & is.finite(df[[value_column]]) &
+             df[[value_column]] >= 0, , drop = FALSE]
+  values <- df[[value_column]]
+  df[[log_column]] <- -log10(pmax(values, .Machine$double.xmin))
+  passes <- values <= p_threshold
   df$group <- ifelse(
-    df$p_value <= p_threshold & df$effect_size >= effect_threshold, "Up",
-    ifelse(df$p_value <= p_threshold & df$effect_size <= -effect_threshold,
+    passes & df$effect_size >= effect_threshold, "Up",
+    ifelse(passes & df$effect_size <= -effect_threshold,
            "Down", "NS"))
   df$group <- factor(df$group, levels = c("Up", "Down", "NS"))
   n_up <- sum(df$group == "Up")
@@ -728,7 +739,7 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   }
 
   ggplot2::ggplot(df, ggplot2::aes(x = .data$effect_size,
-                                   y = .data$log_p)) +
+                                   y = .data[[log_column]])) +
     ggplot2::geom_point(ggplot2::aes(colour = .data$group),
                         alpha = 0.55, size = 2.3) +
     ggplot2::scale_colour_manual(
@@ -737,7 +748,7 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
     ggplot2::geom_vline(xintercept = c(-effect_threshold, effect_threshold),
                         linetype = "dashed", colour = pal$muted,
                         linewidth = 0.4) +
-    ggplot2::geom_hline(yintercept = -log10(p_threshold),
+    ggplot2::geom_hline(yintercept = -log10(max(p_threshold, .Machine$double.xmin)),
                         linetype = "dashed", colour = pal$muted,
                         linewidth = 0.4) +
     # A hollow ring around each labelled point: it separates the annotated
@@ -745,7 +756,6 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
     # direction.
     ggplot2::geom_point(
       data = labelled,
-      ggplot2::aes(x = .data$effect_size, y = .data$log_p),
       shape = 21, fill = NA, colour = pal$ring, stroke = 0.7, size = 3.6,
       show.legend = FALSE
     ) +
@@ -757,10 +767,10 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
       min.segment.length = 0.5, segment.colour = pal$muted,
       segment.size = 0.3) +
     ggplot2::labs(x = if (event) "Effect size (Cliff's delta)" else "Effect size (Spearman rho)",
-                  y = expression(-log[10](p)),
+                  y = if (isTRUE(use_q)) expression(-log[10](q)) else expression(-log[10](p)),
                   title = title,
-                  subtitle = sprintf("%d features; %d up, %d down pass p <= %.3g%s",
-                                     nrow(df), n_up, n_down, p_threshold,
+                  subtitle = sprintf("%d %s · %d up, %d down pass %s <= %.3g%s",
+                                     nrow(df), unit, n_up, n_down, statistic, p_threshold,
                                      effect_note)) +
     .dromas_theme(surface = surface) -> plot
 
