@@ -916,6 +916,115 @@ function significanceReply(reply, settings) {
   return reply;
 }
 
+// ---- The rows a result table can show -------------------------------------
+//
+// A screen produces one table of tested rows, and several questions about
+// it: what was tested, what passed the screen's thresholds (the points the
+// volcano colours), and what each enrichment test took in. The views name
+// those row sets, so the figures and the table cannot drift apart.
+const SCREEN_VIEWS = [
+  { key: "all", label: "All tested" },
+  { key: "hits", label: "Hits" },
+  { key: "up", label: "Up hits" },
+  { key: "down", label: "Down hits" },
+  { key: "ora", label: "ORA input" },
+  { key: "gsea", label: "GSEA input" }
+];
+
+// The rows the screen's thresholds flag: the same rule the volcano colours
+// with, and the same one the enrichment block counts.
+function screenHits(rows, settings) {
+  const column = settings.use_q ? "q_value" : "p_value";
+  const limit = Number(settings.p_threshold);
+  const effect = Number(settings.effect_threshold);
+  return rows.filter(row => {
+    const value = Number(row[column]);
+    const size = Number(row.effect_size);
+    return Number.isFinite(value) && value <= limit &&
+      Number.isFinite(size) && Math.abs(size) >= effect;
+  });
+}
+
+// GSEA ranks by sign(effect) x -log10(p): the statistic the engine uses.
+function screenRankScore(row) {
+  const p = Number(row.p_value);
+  const effect = Number(row.effect_size);
+  if (!Number.isFinite(p) || p <= 0 || !Number.isFinite(effect)) return -Infinity;
+  return Math.sign(effect) * -Math.log10(p);
+}
+
+function screenViewRows(key, rows, settings, direction) {
+  if (key === "all") return rows;
+  if (key === "gsea") {
+    return rows.slice().sort((left, right) =>
+      screenRankScore(right) - screenRankScore(left));
+  }
+  const hits = screenHits(rows, settings);
+  const up = hits.filter(row => Number(row.effect_size) > 0);
+  const down = hits.filter(row => Number(row.effect_size) < 0);
+  if (key === "hits") return hits;
+  if (key === "up") return up;
+  if (key === "down") return down;
+  if (key === "ora") {
+    if (direction === "positive") return up;
+    if (direction === "negative") return down;
+    return hits;
+  }
+  return rows;
+}
+
+function screenViewCount(key, rows, settings, direction) {
+  if (key === "all" || key === "gsea") return rows.length;
+  return screenViewRows(key, rows, settings, direction).length;
+}
+
+// The result table of a screen: a view selector above it and the table
+// itself. The selector sits outside the table because a view is not a
+// filter -- it replaces the rows the table holds.
+function screenResultTable(options) {
+  const { rows, settings, view, direction, columns, label, filename, rowAction,
+          searchKeys, onView } = options;
+  const host = document.createElement("div");
+  host.className = "screen-results";
+  const id = `screen-view-${++plotViewerCount}`;
+  const bar = document.createElement("div");
+  bar.className = "table-views";
+  bar.innerHTML = `<label for="${id}">Show</label><select id="${id}">${
+    SCREEN_VIEWS.map(entry => {
+      const count = screenViewCount(entry.key, rows, settings, direction);
+      const name = entry.label + (count ? ` (${fmt(count)})` : "");
+      return `<option value="${esc(entry.key)}"${entry.key === view ? " selected" : ""}>${esc(name)}</option>`;
+    }).join("")}</select>`;
+  bar.querySelector("select").addEventListener("change", event =>
+    onView(event.target.value));
+  host.append(bar);
+  const shown = screenViewRows(view, rows, settings, direction);
+  if (!shown.length) {
+    const note = document.createElement("p");
+    note.className = "note";
+    note.textContent = "No rows in this view.";
+    host.append(note);
+    return host;
+  }
+  host.append(pagedDetails(shown, columns, label, 10, filename, rowAction, {
+    sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
+    search: {
+      keys: searchKeys,
+      placeholder: `Search the ${fmt(shown.length)} rows shown`
+    },
+    filters: [
+      {
+        key: "direction", label: "Direction",
+        derive: row => Number(row.effect_size) < 0 ? "negative" : "positive",
+        options: [{ value: "positive", label: "Up" },
+                  { value: "negative", label: "Down" }]
+      },
+      significanceFilter({ useQ: settings.use_q })
+    ]
+  }));
+  return host;
+}
+
 // The volcano's own settings: the two cuts the screen used and the labels it
 // drew. They sit beside the figure because that is where the reader asks
 // "what does this look like at a tighter cut?", and none of them changes a
@@ -1023,7 +1132,10 @@ function volcanoUnmatchedNote(names) {
   return note;
 }
 
-function enrichBlock(payload, data) {
+// The enrichment block on a screen result. `options.onInput` is called with
+// the test whose input the reader wants to see ("gsea" or "ora") and the ORA
+// direction, so the result table can show the rows that test actually used.
+function enrichBlock(payload, data, options = {}) {
   if (payload.direction !== "features" ||
       ["pathway", "mutation_site", "fusion"].includes(data.feature_type)) return null;
   if (!data.n_features) return null;
@@ -1056,8 +1168,12 @@ function enrichBlock(payload, data) {
       <div class="enrich-card">
         <h4>GSEA</h4>
         <p>Ranks all ${fmt(data.n_features)} screened features by sign(${effect}) × −log10(p).</p>
-        <button class="button secondary" type="button" data-enrich-method="gsea"
-          ${gseaReady ? "" : "disabled"}>Run GSEA</button>
+        <div class="enrich-actions">
+          <button class="button secondary" type="button" data-enrich-input="gsea"
+            ${gseaReady ? "" : "disabled"}>View input</button>
+          <button class="button secondary" type="button" data-enrich-method="gsea"
+            ${gseaReady ? "" : "disabled"}>Run GSEA</button>
+        </div>
       </div>
       <div class="enrich-card">
         <h4>ORA</h4>
@@ -1071,8 +1187,12 @@ function enrichBlock(payload, data) {
         ${hasSplit ? `<p class="enrich-direction-note">${event
           ? "Up = the event group has higher response (resistance); down = lower response (sensitivity)."
           : "Up = higher feature values go with higher response (resistance); down = sensitivity."}</p>` : ""}
-        <button class="button secondary" type="button" data-enrich-method="ora"
-          ${oraReady ? "" : "disabled"}>Run ORA</button>
+        <div class="enrich-actions">
+          <button class="button secondary" type="button" data-enrich-input="ora"
+            ${oraReady ? "" : "disabled"}>View input</button>
+          <button class="button secondary" type="button" data-enrich-method="ora"
+            ${oraReady ? "" : "disabled"}>Run ORA</button>
+        </div>
       </div>
     </div>
     <p class="status" id="enrich-status" role="status"></p>
@@ -1090,6 +1210,17 @@ function enrichBlock(payload, data) {
   const directionInputs = [...block.querySelectorAll('input[name="ora-direction"]')];
   const chosenDirection = () =>
     directionInputs.find(input => input.checked)?.value || "both";
+  // "View input" sends the reader to the rows the test took in, so the list
+  // can be checked instead of taken on trust.
+  block.querySelectorAll("[data-enrich-input]").forEach(button => {
+    button.addEventListener("click", () => {
+      options.onInput?.(button.dataset.enrichInput, chosenDirection());
+    });
+  });
+  // The direction splits the ORA input, so the table follows it.
+  directionInputs.forEach(input => input.addEventListener("change", () => {
+    options.onDirection?.(chosenDirection());
+  }));
   block.querySelectorAll("[data-enrich-method]").forEach(button => {
     button.addEventListener("click", async () => {
       const method = button.dataset.enrichMethod;
@@ -3129,7 +3260,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     effect_threshold: Number(el("batch-effect").value),
     label_top: batchView.labelTop,
     min_samples: minSamples(el("batch-min-samples")),
-    top_n: 25,
+    // Every tested row travels with the answer: the table's search and its
+    // CSV then cover the whole screen, not a preview of it.
+    top_n: 0,
     // The volcano draws every hit; shipping all of them would triple the
     // page payload. The CSV download re-requests them on demand.
     plot_data: false,
@@ -3167,9 +3300,43 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
     status: statusLine(data),
     content: provenance +
       (data.data.length ? "" : `<p class="note">${esc(emptyReason)}</p>`),
-    // plots first, then the collapsible hit table, matching the Cross panel
+    // The figure, then the enrichment block, then the table: the enrichment
+    // takes its input from this screen, and the table is where the reader
+    // checks which rows that was.
     mount(result) {
+      let tableView = "all";
+      let tableDirection = "both";
       const body = document.createElement("div");
+      const tableHost = document.createElement("div");
+      const drawTable = (state, settings) => {
+        tableHost.replaceChildren();
+        if (!state.data.length) return;
+        tableHost.append(screenResultTable({
+          rows: state.data,
+          settings,
+          view: tableView,
+          direction: tableDirection,
+          columns: [
+            { key: "feature_id", label: features ? "Feature" : "Drug" },
+            { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
+            { key: "p_value", label: "p-value" },
+            { key: "q_value", label: "q-value" },
+            ...(event ? [
+              { key: "n_event", label: "Recorded" },
+              { key: "n_no_event", label: "No record" },
+              { key: "n_excluded", label: "Excluded" }
+            ] : [{ key: "n_samples", label: "Samples" }]),
+            { key: "direction", label: "Direction" }
+          ],
+          label: "Batch screen results",
+          filename: "DROMAS_batch_results",
+          searchKeys: ["feature_id"],
+          onView: key => {
+            tableView = key;
+            drawTable(state, settings);
+          }
+        }));
+      };
       const draw = (state, settings) => {
         body.replaceChildren();
         const unmatched = volcanoUnmatchedNote(state.labels_unmatched);
@@ -3184,36 +3351,20 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
             file: format => post("/api/batch", { ...settings, format })
               .then(reply => reply.plots)
           } });
-        if (state.data.length) {
-          body.append(pagedDetails(state.data, [
-            { key: "feature_id", label: features ? "Feature" : "Drug" },
-            { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
-            { key: "p_value", label: "p-value" },
-            { key: "q_value", label: "q-value" },
-            ...(event ? [
-              { key: "n_event", label: "Recorded" },
-              { key: "n_no_event", label: "No record" },
-              { key: "n_excluded", label: "Excluded" }
-            ] : [{ key: "n_samples", label: "Samples" }]),
-            { key: "direction", label: "Direction" }
-          ], "Batch screen results", 10, "DROMAS_batch_results", null, {
-            sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
-            search: {
-              keys: ["feature_id"],
-              placeholder: `Search the ${fmt(state.data.length)} rows shown`
-            },
-            filters: [
-              {
-                key: "direction", label: "Direction",
-                options: [{ value: "positive", label: "Up" },
-                          { value: "negative", label: "Down" }]
-              },
-              significanceFilter({ useQ: settings.use_q })
-            ]
-          }));
-        }
-        const enrich = enrichBlock(settings, state);
+        const enrich = enrichBlock(settings, state, {
+          onInput: (method, direction) => {
+            tableView = method;
+            tableDirection = direction;
+            drawTable(state, settings);
+          },
+          onDirection: direction => {
+            tableDirection = direction;
+            if (tableView === "ora") drawTable(state, settings);
+          }
+        });
         if (enrich) body.append(enrich);
+        body.append(tableHost);
+        drawTable(state, settings);
       };
       if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
         const settings = { ...payload, ...values };
@@ -3565,7 +3716,9 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     effect_threshold: Number(el("batch-adv-effect").value),
     label_top: batchAdvView.labelTop,
     min_samples: minSamples(el("batch-adv-min-samples")),
-    top_n: 100,
+    // Every pooled row travels with the answer: the table's search and its
+    // CSV then cover the whole screen, not a preview of it.
+    top_n: 0,
     plot_data: false,
     geneset_collection: batchAdv.ftype.value === "pathway"
       ? currentCollection("batch-adv") : undefined
@@ -3586,8 +3739,10 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   const unit = features ? "features" : "drugs";
   const statusLine = state => {
     const statistic = state.use_q ? "q" : "p";
+    // An item that only one combination could test is not ranked against the
+    // pooled estimates; it is counted here, so nothing is silently dropped.
     const singles = state.n_single
-      ? ` ${fmt(state.n_single)} more ${state.n_single === 1 ? "was" : "were"} tested in a single dataset.`
+      ? ` ${fmt(state.n_single)} ${unit} could only be tested in one dataset combination and are not pooled.`
       : "";
     if (!state.n_features) {
       return state.n_single
@@ -3627,20 +3782,74 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   return {
     status: statusLine(data),
     content: (data.data.length
-      ? `<p class="result-counts"><span>${fmt(data.data.length)} of ${fmt(data.n_features)} ${unit} shown · one pooled row per ${features ? "feature" : "drug"}</span></p>`
+      ? `<p class="result-counts"><span>${fmt(data.n_features)} ${unit} pooled · one row per ${features ? "feature" : "drug"}</span></p>`
       : (data.n_single
-        ? `<p class="note">No ${unit} were measured in two datasets. Showing the single-dataset results.</p>`
+        ? `<p class="note">No ${unit} were measured in two datasets. The table below holds the ones only a single dataset could test.</p>`
         : `<p class="note">No ${unit} could be pooled. See skip reasons below.</p>`)),
-    // plots first, then collapsible tables, matching the Cross panel
+    // The figure, then the enrichment block, then the table: the enrichment
+    // takes its input from this screen, and the table is where the reader
+    // checks which rows that was.
     mount(result) {
       let state = data;
       let view = payload;
-      // Which slice of the result is open. A single dataset's test and a
-      // pooled estimate are not comparable, so they are not ranked together;
-      // the pooled view opens first and a screen with nothing pooled opens on
-      // the single-dataset rows.
-      let viewMode = state.data.length ? "pooled" : "single";
+      let tableView = "all";
+      let tableDirection = "both";
       const body = document.createElement("div");
+      const tableHost = document.createElement("div");
+      const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
+      // The pooled estimates are the result. An item that only one dataset
+      // could test is not ranked against them, so it is not in the same
+      // table; a screen that pooled nothing at all shows those rows instead,
+      // or the result would look empty.
+      const drawTable = (settings) => {
+        tableHost.replaceChildren();
+        const pooled = state.data || [];
+        const single = state.single || [];
+        const rows = pooled.length ? pooled : single;
+        if (!rows.length) return;
+        const columns = pooled.length ? [
+          { key: "feature_id", label: features ? "Feature" : "Drug" },
+          { key: "effect_size", label: event ? "Pooled Cliff's delta" : "Pooled rho", digits: 4 },
+          { key: "ci_lower", label: "95% CI", format: (value, row) =>
+            `${fmt(value, 3)} to ${fmt(row.ci_upper, 3)}` },
+          { key: "p_value", label: "p-value" },
+          { key: "q_value", label: "q-value" },
+          { key: "n_datasets", label: "Combinations" },
+          { key: "i2", label: "I²", format: percent }
+        ] : [
+          { key: "feature_id", label: features ? "Feature" : "Drug" },
+          { key: "study", label: "Dataset combination" },
+          { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
+          { key: "p_value", label: "p-value" },
+          { key: "q_value", label: "q-value" },
+          ...(event ? [
+            { key: "n_event", label: "Recorded" },
+            { key: "n_no_event", label: "No record" },
+            { key: "n_excluded", label: "Excluded" }
+          ] : [{ key: "n_samples", label: "Samples" }])
+        ];
+        tableHost.append(screenResultTable({
+          rows,
+          settings,
+          view: tableView,
+          direction: tableDirection,
+          columns,
+          label: pooled.length ? "Pooled results" : "One-combination results",
+          filename: pooled.length
+            ? "DROMAS_batch_advanced_results"
+            : "DROMAS_batch_advanced_single",
+          searchKeys: pooled.length ? ["feature_id"] : ["feature_id", "study"],
+          rowAction: {
+            header: "Pair analysis",
+            label: "Inspect →",
+            onClick: hit => openAdvancedHitInCross(payload, hit, features)
+          },
+          onView: key => {
+            tableView = key;
+            drawTable(settings);
+          }
+        }));
+      };
       const draw = () => {
         const settings = view;
         body.replaceChildren();
@@ -3654,90 +3863,20 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             dataRequest: () => getResult(settings, { plot_data: true }).then(reply => reply.plot_data),
             file: format => getResult(settings, { format }).then(reply => reply.plots)
           } });
-        const singleRows = state.single || [];
-        if (state.data.length && singleRows.length) {
-          // Two slices of one table. Both q-values come from the same BH pass
-          // over the two, so switching views never changes a q.
-          const strip = document.createElement("div");
-          strip.className = "plot-switch";
-          strip.setAttribute("role", "group");
-          strip.setAttribute("aria-label", "Result view");
-          for (const [mode, label, count] of [
-            ["pooled", "Pooled", state.data.length],
-            ["single", "Single dataset", singleRows.length]
-          ]) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "button secondary";
-            button.textContent = `${label} (${fmt(count)})`;
-            button.setAttribute("aria-pressed", String(viewMode === mode));
-            button.addEventListener("click", () => { viewMode = mode; draw(); });
-            strip.append(button);
+        const enrich = enrichBlock(settings, state, {
+          onInput: (method, direction) => {
+            tableView = method;
+            tableDirection = direction;
+            drawTable(settings);
+          },
+          onDirection: direction => {
+            tableDirection = direction;
+            if (tableView === "ora") drawTable(settings);
           }
-          body.append(strip);
-        }
-        if (viewMode === "single" && singleRows.length) {
-          body.append(pagedDetails(singleRows, [
-            { key: "feature_id", label: features ? "Feature" : "Drug" },
-            { key: "study", label: "Dataset combination" },
-            { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
-            { key: "p_value", label: "p-value" },
-            { key: "q_value", label: "q-value" },
-            ...(event ? [
-              { key: "n_event", label: "Recorded" },
-              { key: "n_no_event", label: "No record" },
-              { key: "n_excluded", label: "Excluded" }
-            ] : [{ key: "n_samples", label: "Samples" }])
-          ], "Single-dataset results", 10, "DROMAS_batch_advanced_single", {
-            header: "Pair analysis",
-            label: "Inspect →",
-            onClick: hit => openAdvancedHitInCross(payload, hit, features)
-          }, {
-            sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
-            search: {
-              keys: ["feature_id", "study"],
-              placeholder: `Search the ${fmt(singleRows.length)} rows shown`
-            },
-            filters: [
-              {
-                key: "direction", label: "Direction",
-                derive: row => Number(row.effect_size) < 0 ? "negative" : "positive",
-                options: [{ value: "positive", label: "Up" },
-                          { value: "negative", label: "Down" }]
-              },
-              significanceFilter({ useQ: settings.use_q })
-            ]
-          }));
-        } else if (state.data.length) {
-          const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
-          body.append(pagedDetails(state.data, [
-            { key: "feature_id", label: features ? "Feature" : "Drug" },
-            { key: "effect_size", label: event ? "Pooled Cliff's delta" : "Pooled rho", digits: 4 },
-            { key: "p_value", label: "p-value" },
-            { key: "q_value", label: "q-value" },
-            { key: "n_datasets", label: "Datasets" },
-            { key: "i2", label: "I²", format: percent }
-          ], "Advanced batch results", 10, "DROMAS_batch_advanced_results", {
-            header: "Pair analysis",
-            label: "Inspect →",
-            onClick: hit => openAdvancedHitInCross(payload, hit, features)
-          }, {
-            sort: { key: settings.use_q ? "q_value" : "p_value", dir: "asc" },
-            search: {
-              keys: ["feature_id"],
-              placeholder: `Search the ${fmt(state.data.length)} rows shown`
-            },
-            filters: [
-              {
-                key: "direction", label: "Direction",
-                derive: row => Number(row.effect_size) < 0 ? "negative" : "positive",
-                options: [{ value: "positive", label: "Up" },
-                          { value: "negative", label: "Down" }]
-              },
-              significanceFilter({ useQ: settings.use_q })
-            ]
-          }));
-        }
+        });
+        if (enrich) body.append(enrich);
+        body.append(tableHost);
+        drawTable(settings);
         if (state.summary?.length) body.append(pagedDetails(state.summary, [
           { key: "drug_project", label: "Drug dataset", format: projectCell },
           { key: "omics_project", label: "Omics dataset", format: projectCell },
@@ -3759,8 +3898,6 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             placeholder: "Search dataset or reason"
           }
         }));
-        const enrich = enrichBlock(settings, state);
-        if (enrich) body.append(enrich);
       };
       if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
         const settings = { ...payload, ...values };
