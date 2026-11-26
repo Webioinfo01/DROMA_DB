@@ -98,6 +98,29 @@ test_that("clinical gene suggestions come from the selected CTRDB cohorts", {
   expect_length(search("", 5L), 5L)
 })
 
+test_that(".dromas_rows() gives what the per-row subset gave, for any column names", {
+  df <- data.frame(a = 1:3, b = c("x", NA, "y"), d = c(TRUE, FALSE, NA),
+                   stringsAsFactors = FALSE)
+  rownames(df) <- c("r1", "r2", "r3")
+  per_row <- lapply(seq_len(nrow(df)), function(i) as.list(df[i, , drop = FALSE]))
+  expect_identical(DROMAS:::.dromas_rows(df), per_row)
+
+  # the conversion must not go through Map()/mapply(): a column named like
+  # one of their formal arguments (f, FUN, x, y, MoreArgs) would be matched
+  # to it and fail
+  named <- data.frame(f = 1:2, FUN = 2:1, x = 1:2, y = 2:1, MoreArgs = 1:2)
+  expect_identical(DROMAS:::.dromas_rows(named),
+                   lapply(seq_len(2L), function(i) as.list(named[i, , drop = FALSE])))
+  expect_identical(names(DROMAS:::.dromas_rows(named)[[1]]), names(named))
+
+  # shapes the table endpoints can hand it
+  expect_identical(DROMAS:::.dromas_rows(df[0, ]), list())
+  expect_identical(DROMAS:::.dromas_rows(df[1, , drop = FALSE]), per_row[1])
+  expect_length(DROMAS:::.dromas_rows(df[, character(0)]), 3L)
+  expect_identical(jsonlite::toJSON(DROMAS:::.dromas_rows(df), auto_unbox = TRUE),
+                   jsonlite::toJSON(per_row, auto_unbox = TRUE))
+})
+
 test_that("dromas_api_pair() returns data, meta and figures", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
