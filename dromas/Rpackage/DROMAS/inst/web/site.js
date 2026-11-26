@@ -268,22 +268,9 @@ function fmt(value, digits = 3) {
   return value.toPrecision(digits);
 }
 
-function table(rows, columns, label, emptyMessage) {
-  if (!rows || !rows.length) return `<p class="note">${esc(emptyMessage)}</p>`;
-  const fields = columns.map(column => ({
-    ...column,
-    align: rows.some(row => typeof row[column.key] === "number") ? ' class="num"' : ""
-  }));
-  const render = (row, c) => c.format ? c.format(row[c.key], row) : fmt(row[c.key], c.digits);
-  const head = fields.map(c => `<th scope="col"${c.align}>${esc(c.label)}</th>`).join("");
-  const body = rows.map(row => {
-    const cells = fields.map(c => `<td${c.align}>${esc(render(row, c))}</td>`).join("");
-    return `<tr>${cells}</tr>`;
-  }).join("");
-  return `<div class="table-frame" tabindex="0" role="region" aria-label="${esc(label)}">
-    <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
-  </div>`;
-}
+// Table markup lives in tables.js: one component for sorting, search,
+// filters, paging and the CSV behind every result table. The page-specific
+// code below only declares what a table shows.
 
 const FIGURE_MIME = {
   png: "image/png",
@@ -415,35 +402,24 @@ document.addEventListener("click", event => {
 });
 
 // Standalone tables build their download from the rows they already hold,
-// so a table on screen is exactly the table a reader saves.
-const tableSets = new Map();
-let tableSetCount = 0;
-
-function tableBlock(rows, columns, label, emptyMessage, filename) {
-  if (!rows || !rows.length) return table(rows, columns, label, emptyMessage);
-  const id = `table-set-${++tableSetCount}`;
-  tableSets.set(id, { rows, columns, filename });
-  return `<div class="table-block" data-table-set="${id}">
-    ${table(rows, columns, label, emptyMessage)}
-    <div class="table-actions" role="group" aria-label="Download table">
-      <span class="figure-status" role="status"></span>
-      <button class="button secondary" type="button" data-table-download="${id}">Download CSV</button>
-    </div>
-  </div>`;
+// so a table on screen is exactly the table a reader saves. `dataTable`
+// (tables.js) owns the toolbar, sorting, paging and the CSV itself.
+function autoTableFilename(label) {
+  return `DROMAS_${String(label).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
 }
 
-document.addEventListener("click", event => {
-  const button = event.target.closest("[data-table-download]");
-  if (!button) return;
-  const entry = tableSets.get(button.dataset.tableDownload);
-  if (!entry) return;
-  const keys = entry.columns.map(column => column.key);
-  const labels = entry.columns.map(column => column.label);
-  downloadText(`${entry.filename || "DROMAS_table"}.csv`,
-    rowsCsv(entry.rows, keys, labels));
-  const status = button.parentElement.querySelector(".figure-status");
-  if (status) status.textContent = `Saved ${fmt(entry.rows.length)} rows.`;
-});
+function tableBlock(rows, columns, label, emptyMessage, filename, options = {}) {
+  if (!rows || !rows.length) return `<p class="note">${esc(emptyMessage)}</p>`;
+  return dataTable({
+    rows,
+    columns,
+    label,
+    emptyMessage,
+    filename: filename || autoTableFilename(label),
+    pageSize: null,
+    ...options
+  });
+}
 
 function fillSelect(node, values, selected, label = value => value) {
   node.replaceChildren(...values.map(value => new Option(label(value), value, false, value === selected)));
@@ -1148,11 +1124,38 @@ function enrichBlock(payload, data) {
               format: value => value === "positive" ? "Up" : "Down"
             });
           }
+          const hasDirection = method === "ora" && table.some(row => row.direction);
+          // ORA's default order keeps the up and the down block apart; a
+          // column the reader clicks sorts the whole table. Both blocks are
+          // FDR-ascending inside.
+          const tableOptions = {
+            sort: {
+              key: "p_adjust",
+              dir: "asc",
+              ...(hasDirection
+                ? { groups: { key: "direction", order: ["positive", "negative"] } }
+                : {})
+            },
+            search: {
+              keys: method === "gsea" ? ["set", "leading_edge"] : ["set", "genes"],
+              placeholder: "Search gene set or genes"
+            },
+            filters: [
+              ...(hasDirection ? [{
+                key: "direction", label: "Direction",
+                options: [{ value: "positive", label: "Up" },
+                          { value: "negative", label: "Down" }]
+              }] : []),
+              { key: "p_adjust", label: "FDR ≤", type: "number",
+                min: 0, max: 1, placeholder: "e.g. 0.05" }
+            ]
+          };
           // The row belongs to the collection this result came from, not to
           // whatever the select holds when the row is clicked.
           result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
             { header: "Pair", label: "Inspect →",
-              onClick: row => openPathwayInPair(body.collection, row.set, payload) }));
+              onClick: row => openPathwayInPair(body.collection, row.set, payload) },
+            tableOptions));
         }
       } catch (error) {
         status.textContent = error.message;
@@ -1312,9 +1315,21 @@ function renderDatasets() {
   }));
 
   const modelDetails = pagedDetails(modelRows, DATASET_COLUMNS,
-    "Model datasets", 10, "DROMAS_model_datasets");
+    "Model datasets", 10, "DROMAS_model_datasets", null, {
+      search: {
+        keys: ["project", "type", "metrics", "omicsCell"],
+        placeholder: "Search dataset or model type"
+      },
+      filters: [{ key: "type", label: "Model type" }]
+    });
   const cohortDetails = pagedDetails(cohortRows, COHORT_COLUMNS,
-    "Clinical cohorts (CTRDB)", 10, "DROMAS_ctrdb_cohorts");
+    "Clinical cohorts (CTRDB)", 10, "DROMAS_ctrdb_cohorts", null, {
+      search: {
+        keys: ["project", "type", "metrics", "omicsCell"],
+        placeholder: "Search cohort or tumor type"
+      },
+      filters: [{ key: "type", label: "Tumor type" }]
+    });
   modelDetails.open = true;
   cohortDetails.open = true;
 
@@ -2038,103 +2053,38 @@ for (const side of crossSides) {
 //   { header: "Pair analysis", label: "Inspect →", onClick(row, button) }
 // The button is rebuilt with every page, so the click always sees the row
 // that is on screen.
-// Every table on the site pages the same way: 10 rows by default, with the
-// reader choosing 10, 20 or 50. The choice is per table and per visit; the
-// pagination bar (and its selector) shows whenever a table has more rows
-// than the smallest page, so it never disappears while in use.
+// Every table on the site uses the same component (tables.js): 10 rows by
+// default, with the reader choosing 10, 20 or 50, and the toolbar above the
+// rows carrying the search, the filters and the matched count. The pagination
+// bar (and its selector) shows whenever a table has more rows than the
+// smallest page, so it never disappears while in use.
 const PAGE_SIZES = [10, 20, 50];
 
 // The paged table body can be used on its own or inside pagedDetails().
 function pagedTable(rows, columns, label, pageSize = 10, filename = null,
-                    rowAction = null) {
+                    rowAction = null, options = {}) {
   const body = document.createElement("div");
   body.className = "result-details-body";
-  const safeName = filename || `DROMAS_${label.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
-  const download = rows.length && filename !== false
-    ? `<div class="table-actions" role="group" aria-label="Download table">
-        <span class="figure-status" role="status"></span>
-        <button class="button secondary table-download" type="button">Download CSV</button>
-      </div>`
-    : "";
-  let size = PAGE_SIZES.includes(pageSize) ? pageSize : PAGE_SIZES[0];
-  body.innerHTML = `<div class="result-table"></div>
-      <div class="table-pagination"${rows.length <= PAGE_SIZES[0] ? " hidden" : ""}>
-        <p class="status" role="status"></p>
-        <div class="page-buttons">
-          <label class="page-jump">Rows
-            <select data-page-size aria-label="Rows per page">
-              ${PAGE_SIZES.map(n => `<option value="${n}"${n === size ? " selected" : ""}>${n}</option>`).join("")}
-            </select>
-          </label>
-          <button class="button secondary" type="button">Previous</button>
-          <button class="button secondary" type="button">Next</button>
-        </div>
-      </div>
-      ${download}`;
-  const [previous, next] = body.querySelectorAll(".page-buttons button");
-  const sizeSelect = body.querySelector("[data-page-size]");
-  const downloadButton = body.querySelector(".table-download");
-  if (downloadButton) {
-    downloadButton.addEventListener("click", () => {
-      downloadText(`${safeName}.csv`,
-        rowsCsv(rows, columns.map(column => column.key),
-          columns.map(column => column.label)));
-      const status = downloadButton.parentElement.querySelector(".figure-status");
-      if (status) status.textContent = `Saved ${fmt(rows.length)} rows.`;
-    });
-  }
-  const pageCount = body.querySelector(".status");
-  const tableView = body.querySelector(".result-table");
-  let offset = 0;
-  function showPage() {
-    const end = Math.min(offset + size, rows.length);
-    const page = rows.slice(offset, end);
-    tableView.innerHTML = table(page, columns, label, "");
-    if (rowAction && page.length) {
-      tableView.querySelector("thead tr").insertAdjacentHTML("beforeend",
-        `<th scope="col">${esc(rowAction.header)}</th>`);
-      tableView.querySelectorAll("tbody tr").forEach((tr, i) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "button secondary row-action";
-        button.textContent = rowAction.label;
-        const row = page[i];
-        const subject = row[columns[0].key];
-        button.setAttribute("aria-label", `${rowAction.label} ${subject ?? ""}`.trim());
-        button.addEventListener("click", () => rowAction.onClick(row, button));
-        const cell = document.createElement("td");
-        cell.className = "action";
-        cell.append(button);
-        tr.append(cell);
-      });
-    }
-    pageCount.textContent = `${fmt(offset + 1)}–${fmt(end)} of ${fmt(rows.length)}`;
-    previous.disabled = offset === 0;
-    next.disabled = end === rows.length;
-  }
-  sizeSelect.addEventListener("change", () => {
-    size = PAGE_SIZES.includes(Number(sizeSelect.value))
-      ? Number(sizeSelect.value) : PAGE_SIZES[0];
-    offset = 0;
-    showPage();
+  body.innerHTML = dataTable({
+    rows,
+    columns,
+    label,
+    emptyMessage: "No rows to show.",
+    filename: filename === false ? false :
+      (filename || autoTableFilename(label)),
+    pageSize,
+    rowAction,
+    ...options
   });
-  for (const [button, step, other] of [[previous, -1, next], [next, 1, previous]]) {
-    button.addEventListener("click", () => {
-      offset += step * size;
-      showPage();
-      if (button.disabled) other.focus({ preventScroll: true });
-    });
-  }
-  showPage();
   return body;
 }
 
 function pagedDetails(rows, columns, label, pageSize = 10, filename = null,
-                      rowAction = null) {
+                      rowAction = null, options = {}) {
   const details = document.createElement("details");
   details.className = "disclosure result-details";
   details.innerHTML = `<summary><span>${esc(label)}</span><span class="disclosure-count">${fmt(rows.length)}</span></summary>`;
-  details.append(pagedTable(rows, columns, label, pageSize, filename, rowAction));
+  details.append(pagedTable(rows, columns, label, pageSize, filename, rowAction, options));
   return details;
 }
 
@@ -2272,13 +2222,32 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
           { key: "n_no_event", label: "No record" },
           { key: "n_excluded", label: "Excluded" }
         ] : [{ key: "n", label: "Samples" }])
-      ], "Pooled studies", 10, "DROMAS_cross_results"));
+      ], "Pooled studies", 10, "DROMAS_cross_results", null, {
+        sort: { key: "p", dir: "asc" },
+        search: { keys: ["study"], placeholder: "Search drug × omics" },
+        filters: [
+          { key: "dataset_type", label: "Model type" },
+          {
+            key: "direction", label: "Direction",
+            derive: row => Number(row.effect) < 0 ? "negative" : "positive",
+            options: [{ value: "positive", label: "Up" },
+                      { value: "negative", label: "Down" }]
+          },
+          { key: "p", label: "p ≤", type: "number", min: 0, max: 1,
+            placeholder: "e.g. 0.05" }
+        ]
+      }));
       if (skipped.length) result.append(pagedDetails(skipped, [
         { key: "drug_project", label: "Drug dataset", format: projectCell },
         { key: "omic_project", label: "Omics dataset", format: projectCell },
         { key: "n_matched", label: "Matched samples" },
         { key: "reason", label: "Reason" }
-      ], "Skipped combinations", 10, "DROMAS_cross_skipped"));
+      ], "Skipped combinations", 10, "DROMAS_cross_skipped", null, {
+        search: {
+          keys: ["drug_project", "omics_project", "reason"],
+          placeholder: "Search dataset or reason"
+        }
+      }));
     }
   };
 }, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() &&
@@ -2552,7 +2521,13 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
     }) + note +
     tableBlock(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })),
       columns, "Pair analysis results", "No matched samples were found.",
-      "DROMAS_pair_results") + pooled
+      "DROMAS_pair_results", {
+        search: {
+          keys: ["study", "omics_project", "event_project"],
+          placeholder: "Search dataset"
+        },
+        filters: [{ key: "dataset_type", label: "Model type" }]
+      }) + pooled
   };
 }, () => pairSelection?.ready === true, true);
 
@@ -3200,7 +3175,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
         } });
       if (data.data.length) {
         result.append(pagedDetails(data.data, [
-          { key: "feature_id", label: features ? "Feature" : "Drug", digits: 4 },
+          { key: "feature_id", label: features ? "Feature" : "Drug" },
           { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
           { key: "p_value", label: "p-value" },
           { key: "q_value", label: "q-value" },
@@ -3210,7 +3185,24 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
             { key: "n_excluded", label: "Excluded" }
           ] : [{ key: "n_samples", label: "Samples" }]),
           { key: "direction", label: "Direction" }
-        ], "Batch screen results", 10, "DROMAS_batch_results"));
+        ], "Batch screen results", 10, "DROMAS_batch_results", null, {
+          sort: { key: "p_value", dir: "asc" },
+          // The server caps this table (top_n 25); the placeholder says so
+          // instead of pretending the search covers the whole screen.
+          search: {
+            keys: ["feature_id"],
+            placeholder: `Search the ${fmt(data.data.length)} rows shown`
+          },
+          filters: [
+            {
+              key: "direction", label: "Direction",
+              options: [{ value: "positive", label: "Up" },
+                        { value: "negative", label: "Down" }]
+            },
+            { key: "p_value", label: "p ≤", type: "number", min: 0, max: 1,
+              placeholder: "e.g. 0.05" }
+          ]
+        }));
       }
       const enrich = enrichBlock(payload, data);
       if (enrich) result.append(enrich);
@@ -3691,6 +3683,22 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             header: "Pair analysis",
             label: "Inspect →",
             onClick: hit => openAdvancedHitInCross(payload, hit, features)
+          }, {
+            sort: { key: "p_value", dir: "asc" },
+            search: {
+              keys: ["feature_id", "study"],
+              placeholder: `Search the ${fmt(singleRows.length)} rows shown`
+            },
+            filters: [
+              {
+                key: "direction", label: "Direction",
+                derive: row => Number(row.effect_size) < 0 ? "negative" : "positive",
+                options: [{ value: "positive", label: "Up" },
+                          { value: "negative", label: "Down" }]
+              },
+              { key: "p_value", label: "p ≤", type: "number", min: 0, max: 1,
+                placeholder: "e.g. 0.05" }
+            ]
           }));
         } else if (state.data.length) {
           const percent = value => Number.isFinite(value) ? `${Math.round(value * 100)}%` : "–";
@@ -3705,6 +3713,22 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             header: "Pair analysis",
             label: "Inspect →",
             onClick: hit => openAdvancedHitInCross(payload, hit, features)
+          }, {
+            sort: { key: "p_value", dir: "asc" },
+            search: {
+              keys: ["feature_id"],
+              placeholder: `Search the ${fmt(state.data.length)} rows shown`
+            },
+            filters: [
+              {
+                key: "direction", label: "Direction",
+                derive: row => Number(row.effect_size) < 0 ? "negative" : "positive",
+                options: [{ value: "positive", label: "Up" },
+                          { value: "negative", label: "Down" }]
+              },
+              { key: "p_value", label: "p ≤", type: "number", min: 0, max: 1,
+                placeholder: "e.g. 0.05" }
+            ]
           }));
         }
         if (state.summary?.length) body.append(pagedDetails(state.summary, [
@@ -3712,12 +3736,22 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
           { key: "omics_project", label: "Omics dataset", format: projectCell },
           { key: "n_features", label: `Screened ${unit}` },
           { key: "n_significant", label: "Significant" }
-        ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets"));
+        ], "Datasets screened", 10, "DROMAS_batch_advanced_datasets", null, {
+          search: {
+            keys: ["drug_project", "omics_project"],
+            placeholder: "Search dataset"
+          }
+        }));
         if (state.skipped?.length) body.append(pagedDetails(state.skipped, [
           { key: "drug_project", label: "Drug dataset", format: projectCell },
           { key: "omics_project", label: "Omics dataset", format: projectCell },
           { key: "reason", label: "Reason" }
-        ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped"));
+        ], "Skipped combinations", 10, "DROMAS_batch_advanced_skipped", null, {
+          search: {
+            keys: ["drug_project", "omics_project", "reason"],
+            placeholder: "Search dataset or reason"
+          }
+        }));
         const enrich = enrichBlock(current(), state);
         if (enrich) body.append(enrich);
       };
@@ -4338,7 +4372,10 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
         { key: "n_labelled", label: "Labelled" },
         { key: "n_matched", label: "Matched" }
       ], "Sample accounting (partial cohorts are still pooled)", "",
-      "DROMAS_clinical_sample_accounting")
+      "DROMAS_clinical_sample_accounting", {
+        search: { keys: ["cohort", "status", "reason"], placeholder: "Search cohort or reason" },
+        filters: [{ key: "status", label: "Status" }]
+      })
     : "";
   const clinicalCharts = [
     ["forest", "Effect sizes", "Per-cohort AUROC with the meta-pooled estimate"],
@@ -4359,7 +4396,10 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
       { key: "n_response", label: "Responders" },
       { key: "n_non_response", label: "Non-responders" }
     ], "Clinical validation results", "No matching cohorts were found.",
-      "DROMAS_clinical_results") +
+      "DROMAS_clinical_results", {
+        search: { keys: ["cohort", "tumor_type"], placeholder: "Search cohort or tumor type" },
+        filters: [{ key: "tumor_type", label: "Tumor type" }]
+      }) +
     `<p class="note"><strong>Pooled AUROC</strong> ${esc(fmt(pooledAuc, 4))}${aucNote} — meta-analysis of per-cohort AUCs, not the raw pooled values.</p>` +
     `<p class="note"><strong>Pooled Cliff's delta</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}).</p>` +
     ledgerTable,
@@ -4775,9 +4815,12 @@ function renderDrugFeature(data, query) {
     { key: "n_measured", label: "Measured samples" },
     { key: "n_samples", label: "Total samples" },
     { key: "dataset_type", label: "Model type" },
-    { key: "metric", label: "Metric", digits: 0 }
+    { key: "metric", label: "Metric" }
   ], "Response by dataset", "No datasets measured this drug.",
-  `DROMAS_${dfFilenamePart(drug)}_response_summary`);
+  `DROMAS_${dfFilenamePart(drug)}_response_summary`, {
+    search: { keys: ["project", "dataset_type", "metric"], placeholder: "Search dataset" },
+    filters: [{ key: "dataset_type", label: "Model type" }]
+  });
   el("df-summary-count").textContent =
     `${fmt(summary.length)} ${summary.length === 1 ? "dataset" : "datasets"}`;
 
@@ -4812,7 +4855,20 @@ function renderDfSamples() {
   el("df-sample-count").textContent = `${fmt(n_measured)} of ${fmt(n_samples)} measured`;
   const filename = `DROMAS_${dfFilenamePart(project)}_${dfFilenamePart(dfResult.query.drug)}_response`;
   el("drugfeature-result").replaceChildren(pagedTable(values, dfValueColumns(metric),
-    `${projectLabel(project)} samples`, 10, filename));
+    `${projectLabel(project)} samples`, 10, filename, null, {
+      sort: { key: "value", dir: "asc" },
+      search: {
+        keys: ["sample", "tumor_type", "subtype", "model_type", "gender"],
+        placeholder: "Search sample or tumor type"
+      },
+      filters: [
+        { key: "value", label: "Measured only", type: "present" },
+        { key: "tumor_type", label: "Tumor type" },
+        { key: "model_type", label: "Model type" },
+        { key: "gender", label: "Gender" },
+        ...(metric === "log10_ic50" ? [{ key: "censor", label: "IC50 flag" }] : [])
+      ]
+    }));
 }
 
 async function openDfPair() {
@@ -5092,23 +5148,23 @@ const browseForm = {
     status: "sa-status", result: "samples-result",
     summaryLabel: "Sample annotations",
     columns: [
-      { key: "SampleID", label: "Sample ID" },
-      { key: "HarmonizedIdentifier", label: "Cellosaurus ID" },
+      { key: "SampleID", label: "Sample ID", order: "sample_id" },
+      { key: "HarmonizedIdentifier", label: "Cellosaurus ID", order: "harmonized_id" },
       // The table shows the dataset label; the CSV below keeps the id, which
       // is what the annotation table stores and what a join uses.
-      { key: "ProjectID", label: "Dataset",
+      { key: "ProjectID", label: "Dataset", order: "dataset",
         format: value => value == null || value === "" ? "–" : projectLabel(value) },
-      { key: "TumorType", label: "Tumor type" },
-      { key: "MolecularSubtype", label: "Subtype" },
-      { key: "DataType", label: "Model type" },
-      { key: "Gender", label: "Gender" },
-      { key: "Age", label: "Age" },
+      { key: "TumorType", label: "Tumor type", order: "tumor_type" },
+      { key: "MolecularSubtype", label: "Subtype", order: "subtype" },
+      { key: "DataType", label: "Model type", order: "model_type" },
+      { key: "Gender", label: "Gender", order: "gender" },
+      { key: "Age", label: "Age", order: "age", numeric: true },
       // Clinical rows (CTRDB) have no Cellosaurus ID, subtype or age; what
       // they carry instead is the cohort, the treatment and the response.
       // They stay in the same column set so the table keeps its shape.
-      { key: "PatientID", label: "Cohort" },
-      { key: "CliUsedDrug", label: "Treatment" },
-      { key: "Response", label: "Response" }
+      { key: "PatientID", label: "Cohort", order: "cohort" },
+      { key: "CliUsedDrug", label: "Treatment", order: "treatment" },
+      { key: "Response", label: "Response", order: "response" }
     ],
     // The visible table stays lean; the CSV additionally carries the
     // primary/metastatic status that the annotation query already selects.
@@ -5132,6 +5188,10 @@ const browseForm = {
       if (el("sa-tumor").value && el("sa-tumor").value !== "all") p.set("tumor_type", el("sa-tumor").value);
       const q = el("sa-q").value.trim();
       if (q) p.set("q", q);
+      if (browseState.samples.order) {
+        p.set("order", browseState.samples.order);
+        p.set("order_dir", browseState.samples.orderDir);
+      }
       return p;
     }
   },
@@ -5140,27 +5200,33 @@ const browseForm = {
     status: "da-status", result: "drugs-result",
     summaryLabel: "Drug annotations",
     columns: [
-      { key: "DrugName", label: "Drug" },
-      { key: "ProjectID", label: "Dataset",
+      { key: "DrugName", label: "Drug", order: "drug_name" },
+      { key: "ProjectID", label: "Dataset", order: "dataset",
         format: value => value == null || value === "" ? "–" : projectLabel(value) },
-      { key: "MOA", label: "Mechanism" },
-      { key: "Targets", label: "Targets" },
-      { key: "Clinical Phase", label: "Clinical phase" },
-      { key: "Harmonized ID (Pubchem ID)", label: "PubChem ID" }
+      { key: "MOA", label: "Mechanism", order: "moa" },
+      { key: "Targets", label: "Targets", order: "targets" },
+      { key: "Clinical Phase", label: "Clinical phase", order: "clinical_phase" },
+      { key: "Harmonized ID (Pubchem ID)", label: "PubChem ID", order: "pubchem" }
     ],
     params: () => {
       const p = new URLSearchParams({ kind: "drugs", limit: browseState.drugs.limit, offset: browseState.drugs.offset });
       if (el("da-project").value) p.set("project", el("da-project").value);
       const q = el("da-q").value.trim();
       if (q) p.set("q", q);
+      if (browseState.drugs.order) {
+        p.set("order", browseState.drugs.order);
+        p.set("order_dir", browseState.drugs.orderDir);
+      }
       return p;
     }
   }
 };
 
 const browseState = {
-  samples: { offset: 0, total: 0, rows: [], has_more: false, limit: 10 },
-  drugs: { offset: 0, total: 0, rows: [], has_more: false, limit: 10 }
+  samples: { offset: 0, total: 0, rows: [], has_more: false, limit: 10,
+             order: null, orderDir: "asc" },
+  drugs: { offset: 0, total: 0, rows: [], has_more: false, limit: 10,
+           order: null, orderDir: "asc" }
 };
 
 function browseColumnValue(row, key) {
@@ -5232,9 +5298,36 @@ function renderBrowseTable(kind, data) {
     rangeLabel.textContent = state.total
       ? `Showing ${fmt(from)}–${fmt(to)} of ${fmt(state.total)} rows.`
       : `No ${kind} matched these filters.`;
-    tableView.innerHTML = state.rows.length
-      ? table(state.rows, cfg.columns, cfg.summaryLabel, "")
-      : "";
+    if (state.rows.length) {
+      const numericOf = column => dataTableNumeric(state.rows, column);
+      tableView.innerHTML = `<div class="table-frame" tabindex="0" role="region" aria-label="${esc(cfg.summaryLabel)}">
+        <table>
+          <thead><tr>${sortableTableHead(cfg.columns,
+            state.order ? { key: state.order, dir: state.orderDir } : null,
+            "data-browse-sort", numericOf)}</tr></thead>
+          <tbody>${tableBodyMarkup(state.rows, cfg.columns, 0, null, numericOf)}</tbody>
+        </table>
+      </div>`;
+      // The Browse table is paged by the server, so a header click asks for
+      // the first page of the new order instead of re-sorting one page.
+      for (const button of tableView.querySelectorAll("[data-browse-sort]")) {
+        button.addEventListener("click", () => {
+          const key = button.dataset.browseSort;
+          if (state.order !== key) {
+            state.order = key;
+            state.orderDir = "asc";
+          } else if (state.orderDir === "asc") {
+            state.orderDir = "desc";
+          } else {
+            state.order = null;
+            state.orderDir = "asc";
+          }
+          goToOffset(0);
+        });
+      }
+    } else {
+      tableView.innerHTML = "";
+    }
     const pageCount = Math.max(1, Math.ceil(state.total / state.limit));
     const currentPage = Math.floor(state.offset / state.limit) + 1;
     pageTotal.textContent = `of ${fmt(pageCount)}`;

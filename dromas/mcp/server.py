@@ -769,6 +769,8 @@ def search_annotations(
     tumor_type: str | None = None,
     limit: int = 20,
     offset: int = 0,
+    order: str | None = None,
+    order_dir: str = "asc",
 ) -> list[TextContent]:
     """Search sample or drug annotation tables.
 
@@ -778,6 +780,12 @@ def search_annotations(
         project: optional project filter.
         tumor_type: optional tumor type filter (samples only).
         limit: max rows (max 1000); offset for paging.
+        order: optional sort column. Samples: "sample_id",
+            "harmonized_id", "dataset", "tumor_type", "subtype",
+            "model_type", "gender", "age", "cohort", "treatment",
+            "response". Drugs: "drug_name", "dataset", "moa", "targets",
+            "clinical_phase", "pubchem". Omit for the stable default order.
+        order_dir: "asc" (default) or "desc"; empty values sort last.
     """
     params: dict[str, Any] = {"kind": kind, "limit": limit, "offset": offset}
     if query is not None:
@@ -786,6 +794,9 @@ def search_annotations(
         params["project"] = project
     if tumor_type is not None:
         params["tumor_type"] = tumor_type
+    if order is not None:
+        params["order"] = order
+        params["order_dir"] = order_dir
     return [_text(_get("/api/annotations", params))]
 
 

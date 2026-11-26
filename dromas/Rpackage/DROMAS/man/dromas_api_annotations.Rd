@@ -11,7 +11,9 @@ dromas_api_annotations(
   tumor_type = NULL,
   query = NULL,
   limit = 100L,
-  offset = 0L
+  offset = 0L,
+  order = NULL,
+  order_dir = c("asc", "desc")
 )
 }
 \arguments{
@@ -28,6 +30,16 @@ dromas_api_annotations(
 \item{limit}{Maximum rows to return.}
 
 \item{offset}{Rows to skip.}
+
+\item{order}{Column to sort by; \code{NULL} keeps the table's stable default
+order. Samples accept \code{"sample_id"}, \code{"harmonized_id"}, \code{"dataset"},
+\code{"tumor_type"}, \code{"subtype"}, \code{"model_type"}, \code{"gender"}, \code{"age"},
+\code{"cohort"}, \code{"treatment"} and \code{"response"}; drugs accept
+\code{"drug_name"}, \code{"dataset"}, \code{"moa"}, \code{"targets"}, \code{"clinical_phase"}
+and \code{"pubchem"}.}
+
+\item{order_dir}{\code{"asc"} (default) or \code{"desc"}. Empty values sort last in
+both directions.}
 }
 \value{
 A list with \code{status}, \code{kind}, \code{total} and \code{rows}.

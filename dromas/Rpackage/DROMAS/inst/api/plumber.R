@@ -212,10 +212,12 @@ pr <- plumber::pr_get(pr, "/api/drug_feature_plot",
 pr <- plumber::pr_get(pr, "/api/annotations",
                       function(res, kind = "samples", project = NULL,
                                 tumor_type = NULL, q = NULL,
-                                limit = 100, offset = 0) {
+                                limit = 100, offset = 0,
+                                order = NULL, order_dir = "asc") {
   .handle(res, dromas_api_annotations(
     con, kind = kind, project = project, tumor_type = tumor_type, query = q,
-    limit = as.integer(limit), offset = as.integer(offset)
+    limit = as.integer(limit), offset = as.integer(offset),
+    order = order, order_dir = order_dir
   ))
 })
 

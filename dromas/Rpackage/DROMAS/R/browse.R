@@ -355,15 +355,72 @@ dromas_api_drug_feature <- function(con, drug, metric = NULL, projects = NULL,
 #' @param query Case-insensitive substring filter across a few text columns.
 #' @param limit Maximum rows to return.
 #' @param offset Rows to skip.
+#' @param order Column to sort by; `NULL` keeps the table's stable default
+#'   order. Samples accept `"sample_id"`, `"harmonized_id"`, `"dataset"`,
+#'   `"tumor_type"`, `"subtype"`, `"model_type"`, `"gender"`, `"age"`,
+#'   `"cohort"`, `"treatment"` and `"response"`; drugs accept
+#'   `"drug_name"`, `"dataset"`, `"moa"`, `"targets"`, `"clinical_phase"`
+#'   and `"pubchem"`.
+#' @param order_dir `"asc"` (default) or `"desc"`. Empty values sort last in
+#'   both directions.
 #' @return A list with `status`, `kind`, `total` and `rows`.
 #' @export
 dromas_api_annotations <- function(con, kind = "samples", project = NULL,
                                    tumor_type = NULL, query = NULL,
-                                   limit = 100L, offset = 0L) {
+                                   limit = 100L, offset = 0L,
+                                   order = NULL,
+                                   order_dir = c("asc", "desc")) {
   kind <- match.arg(kind, c("samples", "drugs"))
+  order_dir <- match.arg(order_dir)
   limit <- max(1L, min(1000L, as.integer(limit)))
   offset <- max(0L, as.integer(offset))
   table <- if (identical(kind, "samples")) "sample_anno" else "drug_anno"
+
+  # The sortable columns are named in the API, not copied from a request: a
+  # caller cannot put arbitrary SQL into ORDER BY. The default order doubles
+  # as the tie-breaker, so a page is stable even when many rows share a key.
+  order_map <- if (identical(kind, "samples")) {
+    c(sample_id = "SampleID", harmonized_id = "HarmonizedIdentifier",
+      dataset = "ProjectID", tumor_type = "TumorType",
+      subtype = "MolecularSubtype", model_type = "DataType",
+      gender = "Gender", age = "Age", cohort = "PatientID",
+      treatment = "CliUsedDrug", response = "Response")
+  } else {
+    c(drug_name = "DrugName", dataset = "ProjectID", moa = "MOA",
+      targets = "Targets", clinical_phase = "Clinical Phase",
+      pubchem = "Harmonized ID (Pubchem ID)")
+  }
+  if (!is.null(order)) {
+    order <- as.character(order)[[1]]
+    if (!order %in% names(order_map)) {
+      stop("'order' must be one of: ", paste(names(order_map), collapse = ", "),
+           call. = FALSE)
+    }
+  }
+  default_order <- if (identical(kind, "samples")) {
+    c("SampleID", "ProjectID")
+  } else {
+    c("DrugName", "ProjectID")
+  }
+  primary <- if (is.null(order)) default_order[[1]] else unname(order_map[[order]])
+  # Age is the one numeric sort column in this whitelist; comparing it with
+  # '' would force a cast, so only NULL is treated as empty there.
+  empty <- if (identical(primary, "Age")) {
+    paste0("(", DBI::dbQuoteIdentifier(con, primary), " IS NULL)")
+  } else {
+    quoted <- DBI::dbQuoteIdentifier(con, primary)
+    paste0("(", quoted, " IS NULL OR ", quoted, " = '')")
+  }
+  collate <- if (identical(primary, "Age")) "" else " COLLATE NOCASE"
+  order_terms <- c(
+    paste0(empty, " ASC"),
+    paste0(DBI::dbQuoteIdentifier(con, primary), collate, " ", toupper(order_dir))
+  )
+  for (tie in setdiff(default_order, primary)) {
+    order_terms <- c(order_terms,
+                     paste0(DBI::dbQuoteIdentifier(con, tie), " COLLATE NOCASE ASC"))
+  }
+  order_sql <- paste0(" ORDER BY ", paste(order_terms, collapse = ", "))
 
   clauses <- character(0)
   params <- list()
@@ -410,12 +467,12 @@ dromas_api_annotations <- function(con, kind = "samples", project = NULL,
   }
   page <- if (length(params)) {
     DBI::dbGetQuery(
-      con, paste0("SELECT * FROM ", quoted, where, " LIMIT ? OFFSET ?"),
+      con, paste0("SELECT * FROM ", quoted, where, order_sql, " LIMIT ? OFFSET ?"),
       params = c(params, list(limit, offset))
     )
   } else {
     DBI::dbGetQuery(
-      con, paste0("SELECT * FROM ", quoted, " LIMIT ? OFFSET ?"),
+      con, paste0("SELECT * FROM ", quoted, order_sql, " LIMIT ? OFFSET ?"),
       params = list(limit, offset)
     )
   }

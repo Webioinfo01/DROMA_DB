@@ -277,6 +277,48 @@ test_that("annotation tables can be searched and paged", {
   expect_identical(length(page2$rows), max(0L, min(30L, drugs$total - 30L)))
 })
 
+test_that("annotation tables sort by a whitelisted column and keep a stable default", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  asc <- dromas_api_annotations(con, "samples", project = "CCLE",
+                                order = "sample_id", limit = 40)
+  ids <- vapply(asc$rows, function(row) row$SampleID, character(1))
+  expect_identical(tolower(ids), sort(tolower(ids), method = "radix"))
+
+  desc <- dromas_api_annotations(con, "samples", project = "CCLE",
+                                 order = "sample_id", order_dir = "desc",
+                                 limit = 40)
+  desc_ids <- vapply(desc$rows, function(row) row$SampleID, character(1))
+  expect_identical(tolower(desc_ids),
+                   sort(tolower(desc_ids), decreasing = TRUE, method = "radix"))
+
+  # Age is numeric and nulls stay at the end in both directions.
+  ages <- dromas_api_annotations(con, "samples", project = "CCLE",
+                                 order = "age", limit = 1000)
+  age <- vapply(ages$rows, function(row) as.numeric(row$Age), numeric(1))
+  expect_false(is.unsorted(age[!is.na(age)]))
+  if (anyNA(age)) expect_true(all(is.na(tail(age, sum(is.na(age))))))
+
+  drugs <- dromas_api_annotations(con, "drugs", order = "drug_name", limit = 40)
+  drug_names <- vapply(drugs$rows, function(row) row$DrugName, character(1))
+  expect_identical(tolower(drug_names),
+                   sort(tolower(drug_names), method = "radix"))
+
+  # The default order is a stable page order, not SQLite's natural order.
+  first <- dromas_api_annotations(con, "samples", limit = 25)
+  second <- dromas_api_annotations(con, "samples", limit = 25)
+  expect_identical(first$rows, second$rows)
+
+  expect_error(dromas_api_annotations(con, "samples", order = "nope"),
+               "order")
+  expect_error(dromas_api_annotations(con, "drugs", order = "sample_id"),
+               "order")
+  expect_error(dromas_api_annotations(con, "samples", order_dir = "sideways"),
+               "arg")
+})
+
 test_that("feature catalog pages mRNA and sparse event features", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

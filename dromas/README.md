@@ -71,6 +71,7 @@ so nothing is web-only or MCP-only:
 | Drug response distribution per dataset | Drug Feature tab | `dromas_api_drug_feature()` + `plotDrugFeatureDatasets()` | `GET /api/drug_feature` | `drug_response_profile` |
 | Library overview figures (coverage, counts, sample/drug overlap, MOA, tumor types) | Browse Data tab | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` |
 | Sample / drug annotation lookup (CTRDB rows included: search the cohort, the drug or the response) | Browse Data tab, Datasets / Samples / Drugs views | `dromas_api_annotations()` | `GET /api/annotations` | `search_annotations` |
+| Sort, search and filter any table; stable annotation order | Every result table: click a header to cycle ascending / descending / default, search the rows, and filter by the dimensions the table carries; Browse Data keeps its server-side search and filters and gains sortable columns | `dromas_api_annotations(order=, order_dir=)` for the annotation tables; the analysis tables are ordered in the browser | `GET /api/annotations?order=&order_dir=` | `search_annotations(order=, order_dir=)` |
 | Figure / table downloads (PNG, SVG, PDF + the data behind the figure) | every figure and result table has a download bar | `dromas_to_base64()`, `dromas_plot_data()` | `format=` on plot endpoints, `plot_data` in the response | figures already arrive as images; no file download |
 
 Conventions shared by all three: drug metrics are `auc` (default) and
@@ -203,7 +204,15 @@ grid still shows every combination.
 
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and
-skip reasons open in separate tables with eight rows per page.
+skip reasons open in separate tables. Every result table uses the same table
+component: sortable headers, a keyword search, the filters that table can
+express (model type, direction, tumor type, FDR / p) and a matched count.
+Tables that page show 10 rows (10, 20 or 50 on demand). A header click sorts
+ascending, then descending, then back to the table's own default. The search
+and filters run before the sort and the page count, and the CSV is the table
+on screen: filtered and sorted, not one page. A table the server truncates
+(the batch screens keep the 25 / 100 lowest p-values) says so in the search
+placeholder; the figure's Data (CSV) is still the full result.
 
 A drawn screen carries its own settings beside the figure: the two thresholds
 and the labels. Changing one never re-runs a correlation — a threshold only
