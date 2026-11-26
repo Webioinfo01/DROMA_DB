@@ -62,10 +62,12 @@ so nothing is web-only or MCP-only:
 | Event features in Cross and both Batch screens (drug response by recorded event status, in either screen direction) | Cross-dataset tab and both Batch screens take `Gene mutations` / `Site mutations` / `Fusions` as the feature type | `analyzeDrugOmicCross()`, `batchScreen()`, `batchScreenAdvanced()`, `batchFindSignificantFeatures()` with `feature_type="mutation_gene"` | `feature_type="mutation_gene"|"mutation_site"|"fusion"` on `POST /api/cross`, `/api/batch`, `/api/batch_advanced` | the same `feature_type` on `cross_dataset_pair`, `batch_screen`, `batch_screen_advanced` |
 | F: genome-wide screen + volcano figure | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
 | F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
-| F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab; items only one dataset could test stay available in a second table (own test, group sizes, CSV) | `batchScreenAdvanced()` + `dromas_meta_concon_many()` / `dromas_meta_condis()` | `POST /api/batch_advanced` (`data` pooled, `single` one-study rows) | `batch_screen_advanced` (`top_hits`, `single_hits`) |
+| F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab shows one pooled table; items only one dataset could test are counted in the status line and kept in the response (own test, group sizes) | `batchScreenAdvanced()` + `dromas_meta_concon_many()` / `dromas_meta_condis()` | `POST /api/batch_advanced` (`data` pooled, `single` one-study rows) | `batch_screen_advanced` (`top_hits`, `single_hits`) |
 | F: screen an explicit feature list (search, paste, checked names) | Feature limit → Choose… dialog | `batchScreen(features=)` / `batchFindSignificantFeatures(features=)` | `POST /api/batch`, `/api/batch_advanced` (`features=`) | `batch_screen(features=)` |
 | F: choose which hits the volcano labels (≤20) and follow them into the CSV | Batch result → plot settings beside the figure | `plotMetaVolcano(labels=, label_top=)` | `POST /api/batch`, `POST /api/batch_advanced`, `GET /api/tasks/<id>/result` (`label_top=`, `labels=`) | `batch_screen(labels=)`, `batch_screen_advanced(labels=)` |
 | Filter study and screen results by raw p-value or adjusted q-value | Cross and both Batch result tables have a p/q cutoff. Both Batch forms and volcano settings use the selected value for hits, the plot and ORA. | `analyzeDrugOmicCross()` returns study-level `p` and `q`. `batchScreen()`, `getSignificantFeatures()`, `plotMetaVolcano()` and `dromas_enrich()` accept `use_q`. | `POST /api/cross` returns both values. Batch endpoints and task results accept `use_q`. ORA reads `source.use_q`. | `cross_dataset_pair` returns both values. `batch_screen` and `batch_screen_advanced` accept `use_q`. `enrich` reads `source.use_q`. |
+| F: read the whole screen, not a preview: the search, the sort and the CSV cover every tested row | Batch result table; `Show` picks All tested / Hits / Up / Down / ORA input / GSEA input | — (the screen table is already complete; `top_n = 0` returns it whole) | `POST /api/batch`, `/api/batch_advanced`, `GET /api/tasks/<id>/result` (`top_n=0`) | `batch_screen(top_n=0)`, `batch_screen_advanced(top_n=0)` |
+| F: see which genes each enrichment test took in | `View input` on the GSEA and ORA cards switches the result table to that test's rows | `dromas_enrich()` ranking and hit rule | `POST /api/enrich` (`source`) | `enrich` (`source`) |
 | Check a pasted feature list against the datasets | Choose… dialog marks unknown names | `dromas_api_feature_match()` | `POST /api/feature_match` | — (the batch tools return `feature_match` with unmatched names) |
 | Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`, `?p_threshold=&effect_threshold=&label_top=&labels=` retunes a finished screen) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
@@ -211,9 +213,17 @@ express (model type, direction, tumor type, significance) and a matched count.
 Tables that page show 10 rows (10, 20 or 50 on demand). A header click sorts
 ascending, then descending, then back to the table's own default. The search
 and filters run before the sort and the page count, and the CSV is the table
-on screen: filtered and sorted, not one page. A table the server truncates
-(the batch screens keep the 25 / 100 lowest p-values) says so in the search
-placeholder; the figure's Data (CSV) is still the full result.
+on screen: filtered and sorted, not one page. A batch screen answers with every
+tested row, so its search covers the whole screen; the table pages through the
+rows in the browser.
+
+The rows a batch table holds can be switched without re-running the screen:
+All tested, Hits (the rows the volcano colours), Up hits, Down hits, ORA input
+and GSEA input. The enrichment block sits above the table, and `View input` on
+either test switches the table to the rows that test took in — the ORA input
+follows the Both / Up / Down choice. Advanced shows one pooled table; an item
+that only one dataset combination could test is counted in the status line and
+is not ranked against the pooled estimates.
 
 Cross adjusts the p-values across the studies that entered its pooled estimate
 using Benjamini–Hochberg. Batch adjusts across the tested items in the screen.

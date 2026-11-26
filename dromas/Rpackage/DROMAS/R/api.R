@@ -47,6 +47,24 @@
   as.integer(value)[[1]]
 }
 
+#' How many rows a response carries
+#'
+#' `top_n` counts them. Zero (or a missing value) means every tested row: the
+#' web asks for the whole table, so its search and its CSV cover the screen
+#' instead of a preview of it.
+#' @noRd
+.dromas_row_cap <- function(top_n) {
+  if (is.null(top_n) || !is.finite(top_n) || top_n <= 0) return(NULL)
+  as.integer(top_n)
+}
+
+#' The first rows of a table, or all of them
+#' @noRd
+.dromas_head_rows <- function(rows, cap) {
+  if (is.null(cap)) return(rows)
+  utils::head(rows, cap)
+}
+
 #' Coerce to a character vector, dropping blanks
 #' @noRd
 .dromas_param_chr_vec <- function(params, name, default = NULL) {
@@ -1429,7 +1447,8 @@ dromas_api_cross <- function(con, params) {
 #'   `use_q` (adjusted q-values for hits and the volcano axis, default `FALSE`),
 #'   `effect_threshold`, `max_features` **or** `features` (an explicit
 #'   character vector of ids to screen, matched case-insensitively; mutually
-#'   exclusive with `max_features`), `top_n`, `label_top` (automatic labels
+#'   exclusive with `max_features`), `top_n` (`0` returns every tested row),
+#'   `label_top` (automatic labels
 #'   per direction, 0-10), `labels` (explicit feature ids to label instead,
 #'   at most 20), `format` (`"png"`, `"svg"` or `"pdf"`) and `plot_data`
 #'   (default `TRUE`; set `FALSE` to skip the table behind the figure when
@@ -1513,7 +1532,7 @@ dromas_api_batch <- function(con, params) {
     )
   }
 
-  top_n <- .dromas_param_int(params, "top_n", 500L)
+  cap <- .dromas_row_cap(.dromas_param_int(params, "top_n", 500L))
   surface <- .dromas_param_chr(params, "surface", "light")
   if (!surface %in% c("light", "dark")) {
     stop("'surface' must be 'light' or 'dark'", call. = FALSE)
@@ -1597,7 +1616,7 @@ dromas_api_batch <- function(con, params) {
     n_labelled = sum(plot_data$labelled),
     labels_unmatched = as.list(attr(volcano, "labels_unmatched")),
     feature_match = .dromas_feature_match_json(res$feature_match),
-    data = utils::head(res$data, top_n),
+    data = .dromas_head_rows(res$data, cap),
     reason = res$reason,
     plots = list(volcano = rendered[[format]]),
     plot_data = if (include_data) {
@@ -1613,11 +1632,12 @@ dromas_api_batch <- function(con, params) {
 #' @param con A read-only DROMAS connection.
 #' @param params Decoded JSON body. See [batchScreenAdvanced()]. Set `use_q`
 #'   to `TRUE` to apply `p_threshold` to adjusted q-values and plot them.
+#'   `top_n` caps the rows a response carries; `0` returns every pooled row.
 #'   `plot_data` (default `TRUE`) includes the table behind the volcano.
 #' @return A list with `data` (one pooled row per screened feature, capped at
 #'   `top_n`), `single` (one row per item that only one dataset could test,
-#'   capped the same way), `studies` (the per-dataset statistics those rows
-#'   were pooled from, capped the same way), `summary`, `skipped`, `overlap`
+#'   capped the same way), `studies` (the per-dataset statistics behind the
+#'   first hundred pooled features), `summary`, `skipped`, `overlap`
 #'   (dataset pairs that shared response samples; only one study per shared
 #'   sample set is pooled, and `studies$used` marks the rows that entered the
 #'   pool), a volcano image of all retained hits and `plot_data` (the table
@@ -1651,7 +1671,7 @@ dromas_api_batch_advanced <- function(con, params) {
   if (is.null(p_threshold)) p_threshold <- .dromas_param_num(params, "p_threshold", 0.05)
   if (is.null(effect_threshold)) effect_threshold <- .dromas_param_num(params, "effect_threshold", 0)
   use_q <- .dromas_param_lgl(params, "use_q", FALSE)
-  top_n <- .dromas_param_int(params, "top_n", 100L)
+  cap <- .dromas_row_cap(.dromas_param_int(params, "top_n", 100L))
   label_top <- .dromas_param_int(params, "label_top", 5L)
   labels <- .dromas_param_chr_vec(params, "labels")
   if (is.null(volcano)) {
@@ -1669,8 +1689,8 @@ dromas_api_batch_advanced <- function(con, params) {
   format <- .dromas_param_format(params)
   include_data <- .dromas_param_lgl(params, "plot_data", TRUE)
   plot_data <- if (is.null(volcano)) NULL else dromas_plot_data(volcano)
-  shown <- utils::head(res$data, top_n)
-  single <- utils::head(res$single, top_n)
+  shown <- .dromas_head_rows(res$data, cap)
+  single <- .dromas_head_rows(res$single, cap)
   significant <- getSignificantFeatures(
     res$data, p_threshold = p_threshold, effect_threshold = effect_threshold,
     use_q = use_q
@@ -1686,8 +1706,12 @@ dromas_api_batch_advanced <- function(con, params) {
   } else {
     sum(significant$effect_size < 0, na.rm = TRUE)
   }
+  # The per-dataset rows behind the pooled estimates: one row per feature and
+  # study. Every shared feature would carry tens of thousands of them, so the
+  # table keeps the first hundred features of the answer.
+  study_features <- utils::head(unique(shown$feature_id), 100L)
   studies <- if (nrow(res$studies)) {
-    res$studies[res$studies$feature_id %in% shown$feature_id, , drop = FALSE]
+    res$studies[res$studies$feature_id %in% study_features, , drop = FALSE]
   } else {
     res$studies
   }

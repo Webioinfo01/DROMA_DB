@@ -149,6 +149,49 @@ test_that("advanced batch rows equal the pair page's pooled estimate", {
                tolerance = 0)
 })
 
+test_that("a screen can answer with every tested row", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  params <- list(
+    mode = "features", project = "CCLE", omic_project = "CCLE",
+    drug = "Paclitaxel", feature_type = "mRNA", metric = "auc",
+    max_features = 300
+  )
+  preview <- dromas_api_batch(con, c(params, list(top_n = 10)))
+  expect_identical(nrow(preview$data), 10L)
+  # top_n = 0 asks for the whole screen, so the table's search covers it
+  full <- dromas_api_batch(con, c(params, list(top_n = 0)))
+  expect_identical(nrow(full$data), full$n_features)
+  expect_identical(full$n_features, 300L)
+  expect_identical(head(full$data$feature_id, 10), preview$data$feature_id)
+})
+
+test_that("an advanced screen can answer with every pooled row", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  params <- list(
+    mode = "features",
+    drug_projects = as.list(c("CCLE", "GDSC2")),
+    omic_projects = as.list(c("CCLE", "GDSC")),
+    drug = "Paclitaxel", feature_type = "mRNA", metric = "auc",
+    max_features = 80
+  )
+  preview <- dromas_api_batch_advanced(con, c(params, list(top_n = 10)))
+  expect_identical(nrow(preview$data), 10L)
+
+  full <- dromas_api_batch_advanced(con, c(params, list(top_n = 0)))
+  expect_identical(nrow(full$data), full$n_features)
+  expect_identical(nrow(full$single), full$n_single)
+  expect_identical(head(full$data$feature_id, 10), preview$data$feature_id)
+  # the per-dataset rows behind the pooled estimates stay bounded: one row
+  # per feature and study would be tens of thousands of rows
+  expect_lte(nrow(full$studies), 100L * full$n_combinations)
+})
+
 test_that("a drug screen accepts the legacy project name", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

@@ -16,7 +16,8 @@ and screens omics features; \code{"drugs"} fixes a feature and screens drugs),
 \code{use_q} (adjusted q-values for hits and the volcano axis, default \code{FALSE}),
 \code{effect_threshold}, \code{max_features} \strong{or} \code{features} (an explicit
 character vector of ids to screen, matched case-insensitively; mutually
-exclusive with \code{max_features}), \code{top_n}, \code{label_top} (automatic labels
+exclusive with \code{max_features}), \code{top_n} (\code{0} returns every tested row),
+\code{label_top} (automatic labels
 per direction, 0-10), \code{labels} (explicit feature ids to label instead,
 at most 20), \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}) and \code{plot_data}
 (default \code{TRUE}; set \code{FALSE} to skip the table behind the figure when

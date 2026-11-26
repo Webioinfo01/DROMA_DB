@@ -11,13 +11,14 @@ dromas_api_batch_advanced(con, params)
 
 \item{params}{Decoded JSON body. See \code{\link[=batchScreenAdvanced]{batchScreenAdvanced()}}. Set \code{use_q}
 to \code{TRUE} to apply \code{p_threshold} to adjusted q-values and plot them.
+\code{top_n} caps the rows a response carries; \code{0} returns every pooled row.
 \code{plot_data} (default \code{TRUE}) includes the table behind the volcano.}
 }
 \value{
 A list with \code{data} (one pooled row per screened feature, capped at
 \code{top_n}), \code{single} (one row per item that only one dataset could test,
-capped the same way), \code{studies} (the per-dataset statistics those rows
-were pooled from, capped the same way), \code{summary}, \code{skipped}, \code{overlap}
+capped the same way), \code{studies} (the per-dataset statistics behind the
+first hundred pooled features), \code{summary}, \code{skipped}, \code{overlap}
 (dataset pairs that shared response samples; only one study per shared
 sample set is pooled, and \code{studies$used} marks the rows that entered the
 pool), a volcano image of all retained hits and \code{plot_data} (the table
