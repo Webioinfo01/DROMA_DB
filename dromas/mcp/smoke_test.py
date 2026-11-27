@@ -279,8 +279,10 @@ async def main() -> None:
         clinical_data = _json_block(clinical)
         # Headline number is the meta-pooled per-cohort AUC; the raw pooled
         # AUC is reported next to it (both are in the engine's own tests).
-        assert abs(clinical_data["roc_auc"] - 0.612) < 0.02
-        assert abs(clinical_data["merged_roc_auc"] - 0.669) < 0.01
+        # These match test-clinical.R / test-api.R in the R package; the
+        # numbers moved when the CTRDB cohort set was rebuilt.
+        assert abs(clinical_data["roc_auc"] - 0.627) < 0.02
+        assert abs(clinical_data["merged_roc_auc"] - 0.682) < 0.01
         assert _count_images(clinical) == 2
 
         # Figures can be rendered for a dark background: the web front page
