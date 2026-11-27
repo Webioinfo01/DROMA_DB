@@ -1908,21 +1908,26 @@ function pairsForModel(type, pairs = compatiblePairs) {
     datasetTypeOf(pair.omic_project) === type);
 }
 
+// The drug response side is the primary axis of this form: its datasets,
+// metrics and feature types are what the database offers for the chosen model,
+// never what the omics pin happens to pair with. Pinning an omics dataset is a
+// preference over that axis, so a pin the resolved combination cannot use is
+// released at the end instead of emptying the lists above it. Without this,
+// pinning a dataset that shares samples with nothing else -- a PDO cohort,
+// whose sample ids exist nowhere else -- locks the response side to itself.
 function syncPairFields(featureTypeChanged = false) {
   const previousType = activePair?.feature_type;
   const pinnedOmic = omicSelect.value;
-  const matchesPin = pair => !pinnedOmic || pair.omic_project === pinnedOmic;
   const pairs = pairsForModel(modelSelect.value);
-  const drugChoices = pairChoices(pairs.filter(matchesPin), "drug_project");
-  fillSelect(projectSelect, drugChoices, projectSelect.value || "CCLE", projectLabel);
+  fillSelect(projectSelect, pairChoices(pairs, "drug_project"),
+    projectSelect.value || "CCLE", projectLabel);
 
   const matchesDrug = pairs.filter(pair => pair.drug_project === projectSelect.value);
-  const metricPairs = matchesDrug.filter(matchesPin);
-  fillSelect(metricSelect, pairChoices(metricPairs, "metric"),
-    metricSelect.value, metricLabel);
-  const matchesMetric = matchesDrug.filter(pair => pair.metric === metricSelect.value);
-  fillSelect(typeSelect, sortFeatureTypes(pairChoices(matchesMetric.filter(matchesPin), "feature_type")),
-    typeSelect.value || "mRNA", featureLabel);
+  const metric = syncSelect(metricSelect, pairChoices(matchesDrug, "metric"),
+    metricSelect.value, "auc", metricLabel);
+  const matchesMetric = matchesDrug.filter(pair => pair.metric === metric);
+  syncSelect(typeSelect, sortFeatureTypes(pairChoices(matchesMetric, "feature_type")),
+    typeSelect.value || "mRNA", "mRNA", featureLabel);
   syncPairHint();
   syncCollectionVisibility("pair", typeSelect.value === "pathway");
 
@@ -1940,9 +1945,12 @@ function syncPairFields(featureTypeChanged = false) {
     setStatus("pair-status", "No drug and omics datasets match this selection.");
     return;
   }
-  fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pinnedOmic,
+  // The pin survives only while the combination resolved above can use it;
+  // otherwise the omics dataset falls back to Auto and says why.
+  const pin = omicChoices.some(pair => pair.omic_project === pinnedOmic) ? pinnedOmic : "";
+  fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pin,
     value => value ? projectLabel(value) : `Auto (${projectLabel(automatic.omic_project)})`);
-  activePair = omicChoices.find(pair => pair.omic_project === omicSelect.value) ?? automatic;
+  activePair = omicChoices.find(pair => pair.omic_project === pin) ?? automatic;
   syncSelect(tumorSelect, ["all", ...activePair.tumor_types],
     tumorSelect.value, "all", tumorLabel);
 
@@ -1951,10 +1959,17 @@ function syncPairFields(featureTypeChanged = false) {
   }
   closePairDrug();
   closePairFeature();
-  checkPairSelection({ clearUnavailable: true });
+  checkPairSelection({
+    clearUnavailable: true,
+    note: pinnedOmic && !pin
+      ? `${projectLabel(pinnedOmic)} shares too few samples with ` +
+        `${projectLabel(projectSelect.value)}; the omics dataset is back to Auto ` +
+        `(${projectLabel(automatic.omic_project)}).`
+      : ""
+  });
 }
 
-function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
+function checkPairSelection({ clearUnavailable = false, delay = 0, note = "" } = {}) {
   clearTimeout(pairCheckTimer);
   pairCheck?.abort();
   pairSelection = null;
@@ -1963,8 +1978,11 @@ function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
   const { drug_project, omic_project, metric, feature_type } = activePair;
   const drug = pairDrug.value.trim();
   const feature = pairFeature.value.trim();
+  // A note about the dataset change that triggered this check rides along for
+  // one message: it explains a dropdown that moved on its own.
+  const say = message => note ? `${note} ${message}` : message;
   if (!drug && !feature) {
-    setStatus("pair-status", "Choose a drug and a feature.");
+    setStatus("pair-status", say("Choose a drug and a feature."));
     return;
   }
 
@@ -1984,10 +2002,10 @@ function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
       pairSelection = selection;
       if (selection.drug || clearUnavailable) pairDrug.value = selection.drug ?? "";
       if (selection.feature || clearUnavailable) pairFeature.value = selection.feature ?? "";
-      setStatus("pair-status", pairSelectionMessage(selection));
+      setStatus("pair-status", say(pairSelectionMessage(selection)));
       pairAnalysis.refresh();
     } catch (error) {
-      if (!controller.signal.aborted) setStatus("pair-status", `Could not check selections. ${error.message}`, true);
+      if (!controller.signal.aborted) setStatus("pair-status", say(`Could not check selections. ${error.message}`), true);
     }
   }, delay);
 }
@@ -2020,7 +2038,8 @@ el("pair-collection").addEventListener("change", () => {
 });
 tumorSelect.addEventListener("change", () => checkPairSelection());
 modelSelect.addEventListener("change", () => {
-  omicSelect.value = "";
+  // The pin is re-validated against the new model inside the sync, so a pin the
+  // model still supports survives the switch instead of being dropped blind.
   syncPairFields();
 });
 for (const [key, input] of [["drug", pairDrug], ["feature", pairFeature]]) {
