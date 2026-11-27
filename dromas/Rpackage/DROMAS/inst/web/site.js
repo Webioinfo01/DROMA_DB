@@ -2190,24 +2190,24 @@ function refreshCrossSelection() {
   const matched = countCompatibleCrossPairs(threshold);
   const drug = crossDrug.value.trim();
   const feature = crossFeature.value.trim();
-  let message;
+  // The line beside the button carries a reason, not a count: when the
+  // selection is ready there is nothing to report, and a statistic about the
+  // dataset selection only repeats what the result reports after the run.
+  let message = "";
   if (!total) {
     message = "Select at least one dataset on each side.";
   } else if (!drug || !feature) {
-    // The count below describes the datasets, not the run: changing the
-    // feature type clears its field, so without this line the note reads as
-    // "ready" while the button stays disabled for a missing anchor.
+    // Changing the feature type clears the field, so without this line the
+    // note reads as "ready" while the button stays disabled for a missing
+    // anchor.
     message = !drug && !feature
       ? "Choose a drug and a feature to run the comparison."
       : !drug
         ? "Choose a drug to run the comparison."
         : "Choose a feature to run the comparison.";
   } else if (!matched) {
-    message = `None of the ${fmt(total)} selected combinations reaches ` +
-      `${fmt(threshold)} matched samples. The run will report them as skipped.`;
-  } else {
-    message = `${fmt(matched)} of ${fmt(total)} selected combinations share enough samples.` +
-      (event ? " The test checks the minimum in each event group." : "");
+    message = `No selected combination reaches the minimum of ${fmt(threshold)} ` +
+      "matched samples. The run will report them as skipped.";
   }
   setStatus("cross-status", message);
 }
