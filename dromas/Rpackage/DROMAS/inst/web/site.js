@@ -1170,12 +1170,12 @@ function enrichBlock(initialSettings, initialData) {
           <label data-enrich-side="positive"><input type="radio" name="ora-direction" value="positive"> Up</label>
           <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Down</label>
         </fieldset>
-        <p class="enrich-direction-note" data-enrich-note hidden></p>
         <div class="enrich-actions">
           <button class="button secondary" type="button" data-enrich-method="ora">Run ORA</button>
         </div>
       </div>
     </div>
+    <p class="enrich-side-note" data-enrich-note hidden></p>
     <p class="status" id="enrich-status" role="status"></p>
     <div class="enrich-result"></div>`;
   const select = block.querySelector("#enrich-collection");

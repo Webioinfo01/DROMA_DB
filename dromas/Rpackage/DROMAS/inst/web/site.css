@@ -1447,8 +1447,7 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 }
 .enrich-card h4 { margin: 0; font-size: 0.95rem; }
 .enrich-card p { margin: 0; color: var(--muted); font-size: 0.85rem; }
-.enrich-card > .button { margin-top: auto; }
-.enrich-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.enrich-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .enrich-actions .button { flex: 1 1 auto; }
 .enrich-direction {
   display: flex;
@@ -1485,6 +1484,8 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   padding: 0;
   accent-color: var(--accent);
 }
-.enrich-direction-note { font-size: 0.78rem; }
+/* The sign convention of the screen: it explains the ORA Genes choice, and
+   the volcano's x-axis, so it sits under both cards. */
+.enrich-side-note { font-size: 0.78rem; margin: 0 0 10px; color: var(--muted); }
 .enrich-result { display: grid; gap: 10px; }
 .enrich-result img { max-width: 100%; border-radius: var(--radius); }
