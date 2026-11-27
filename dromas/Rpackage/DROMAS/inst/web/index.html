@@ -277,7 +277,8 @@
               <h3 class="group-title" id="pair-group-omics">Omics</h3>
               <div class="group-field">
                 <label for="pair-omic-project">Omics dataset</label>
-                <select id="pair-omic-project"><option value="">Loading datasets&hellip;</option></select>
+                <!-- "auto" is the sentinel syncPairFields() resolves to the dataset with the most matched samples -->
+                <select id="pair-omic-project"><option value="auto">Loading datasets&hellip;</option></select>
               </div>
               <div class="group-field">
                 <label for="pair-ftype">Feature type</label>

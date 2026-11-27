@@ -1432,19 +1432,22 @@ async function openPathwayInPair(collection, set, payload) {
   el("pair-collection").value = collection;
   // The screen names its omics dataset "omic_project"; the pair payload calls
   // it "omics_project". Either way the select is filled by now, so the
-  // assignment lands.
-  omicSelect.value = payload.omics_project ?? payload.omic_project;
+  // assignment lands; a dataset this metric and feature type cannot use falls
+  // back to Auto, which is always offered.
+  const omics = payload.omics_project ?? payload.omic_project;
+  omicSelect.value = [...omicSelect.options].some(option => option.value === omics)
+    ? omics : AUTO_OMIC;
+  syncPairFields();
   pairDrug.value = payload.drug;
   pairFeature.value = set;
   checkPairSelection();
   location.hash = "pair";
   renderNavigation(true);
   // A pathway handover names the omics dataset the screen used. When that
-  // dataset is not offered for this metric and feature type, the select
-  // keeps its own value: say so, with the dataset's display name.
-  const omic = payload.omics_project ?? payload.omic_project;
-  const landed = omic && omicSelect.value !== omic
-    ? ` ${projectLabel(omic)} is not an option for this metric and feature type; the form kept ${projectLabel(omicSelect.value)}.`
+  // dataset is not offered for this metric and feature type, say so, with the
+  // dataset's display name.
+  const landed = omics && omicSelect.value !== omics
+    ? ` ${projectLabel(omics)} is not an option for this metric and feature type; the form uses ${omicSelect.value === AUTO_OMIC ? "Auto" : projectLabel(omicSelect.value)}.`
     : "";
   setStatus("pair-status", `Pathway scores for ${set} — press Run analysis.${landed}`, false);
 }
@@ -1908,6 +1911,13 @@ function pairsForModel(type, pairs = compatiblePairs) {
     datasetTypeOf(pair.omic_project) === type);
 }
 
+// Sentinel for the Auto entry of the omics picker: the dataset with the most
+// matched samples for the resolved response dataset, metric and feature type.
+// Auto is a choice the reader makes, never one the form makes for them, so it
+// is an ordinary option value rather than the empty string -- the empty string
+// is the "nothing chosen yet" placeholder.
+const AUTO_OMIC = "auto";
+
 // The drug response side is the primary axis of this form: its datasets,
 // metrics and feature types are what the database offers for the chosen model,
 // never what the omics pin happens to pair with. Pinning an omics dataset is a
@@ -1937,7 +1947,7 @@ function syncPairFields(featureTypeChanged = false) {
   const automatic = omicChoices[0];
   if (!automatic) {
     activePair = undefined;
-    omicSelect.replaceChildren(new Option("No compatible dataset", ""));
+    omicSelect.replaceChildren(new Option("No compatible dataset", AUTO_OMIC));
     fillSelect(tumorSelect, ["all"], "all", tumorLabel);
     closePairDrug();
     closePairFeature();
@@ -1945,31 +1955,37 @@ function syncPairFields(featureTypeChanged = false) {
     setStatus("pair-status", "No drug and omics datasets match this selection.");
     return;
   }
-  // The pin survives only while the combination resolved above can use it;
-  // otherwise the omics dataset falls back to Auto and says why.
-  const pin = omicChoices.some(pair => pair.omic_project === pinnedOmic) ? pinnedOmic : "";
-  fillSelect(omicSelect, ["", ...pairChoices(omicChoices, "omic_project")], pin,
-    value => value ? projectLabel(value) : `Auto (${projectLabel(automatic.omic_project)})`);
-  activePair = omicChoices.find(pair => pair.omic_project === pin) ?? automatic;
-  syncSelect(tumorSelect, ["all", ...activePair.tumor_types],
+  // The pin survives only while the combination resolved above can use it.
+  // When it stops matching, the picker is emptied rather than filled with a
+  // dataset the reader never asked for.
+  const pin = pinnedOmic === AUTO_OMIC ||
+    omicChoices.some(pair => pair.omic_project === pinnedOmic) ? pinnedOmic : "";
+  fillSelect(omicSelect, ["", AUTO_OMIC, ...pairChoices(omicChoices, "omic_project")], pin,
+    value => value === AUTO_OMIC ? `Auto (${projectLabel(automatic.omic_project)})`
+      : value ? projectLabel(value) : "Choose an omics dataset");
+  activePair = pin === AUTO_OMIC ? automatic
+    : pin ? omicChoices.find(pair => pair.omic_project === pin) : undefined;
+  syncSelect(tumorSelect, ["all", ...(activePair?.tumor_types ?? [])],
     tumorSelect.value, "all", tumorLabel);
 
-  if (featureTypeChanged || (previousType && previousType !== activePair.feature_type)) {
+  if (featureTypeChanged || (previousType && previousType !== activePair?.feature_type)) {
     pairFeature.value = "";
   }
   closePairDrug();
   closePairFeature();
-  checkPairSelection({
-    clearUnavailable: true,
-    note: pinnedOmic && !pin
+  checkPairSelection({ clearUnavailable: true });
+  if (!activePair) {
+    // Nothing chosen on the omics side, so the drug and feature searches have
+    // nothing to be scoped to and the form waits for a choice. A pin that
+    // stopped matching names the dataset and the reason.
+    setStatus("pair-status", pinnedOmic
       ? `${projectLabel(pinnedOmic)} shares too few samples with ` +
-        `${projectLabel(projectSelect.value)}; the omics dataset is back to Auto ` +
-        `(${projectLabel(automatic.omic_project)}).`
-      : ""
-  });
+        `${projectLabel(projectSelect.value)}; choose an omics dataset.`
+      : "Choose an omics dataset.");
+  }
 }
 
-function checkPairSelection({ clearUnavailable = false, delay = 0, note = "" } = {}) {
+function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
   clearTimeout(pairCheckTimer);
   pairCheck?.abort();
   pairSelection = null;
@@ -1978,11 +1994,8 @@ function checkPairSelection({ clearUnavailable = false, delay = 0, note = "" } =
   const { drug_project, omic_project, metric, feature_type } = activePair;
   const drug = pairDrug.value.trim();
   const feature = pairFeature.value.trim();
-  // A note about the dataset change that triggered this check rides along for
-  // one message: it explains a dropdown that moved on its own.
-  const say = message => note ? `${note} ${message}` : message;
   if (!drug && !feature) {
-    setStatus("pair-status", say("Choose a drug and a feature."));
+    setStatus("pair-status", "Choose a drug and a feature.");
     return;
   }
 
@@ -2002,10 +2015,10 @@ function checkPairSelection({ clearUnavailable = false, delay = 0, note = "" } =
       pairSelection = selection;
       if (selection.drug || clearUnavailable) pairDrug.value = selection.drug ?? "";
       if (selection.feature || clearUnavailable) pairFeature.value = selection.feature ?? "";
-      setStatus("pair-status", say(pairSelectionMessage(selection)));
+      setStatus("pair-status", pairSelectionMessage(selection));
       pairAnalysis.refresh();
     } catch (error) {
-      if (!controller.signal.aborted) setStatus("pair-status", say(`Could not check selections. ${error.message}`), true);
+      if (!controller.signal.aborted) setStatus("pair-status", `Could not check selections. ${error.message}`, true);
     }
   }, delay);
 }
@@ -3039,7 +3052,7 @@ async function openSurpriseInPair() {
   const { drug_project, omic_project, metric, feature_type } = pair;
   modelSelect.value = "all";
   projectSelect.value = drug_project;
-  omicSelect.value = "";
+  omicSelect.value = AUTO_OMIC;
   typeSelect.value = "";
   metricSelect.value = "";
   syncPairFields();

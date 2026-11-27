@@ -130,12 +130,14 @@ Tumor type filters the matched samples through `sample_anno.TumorType`; only
 types with at least three matched samples are listed.
 
 The omics dataset picker also carries an **Auto** entry: the dataset with the
-most matched samples for the current response dataset and metric. Pinning one
-is a preference over the response side, not a filter on it — the response
-dataset, metric and feature type lists always offer everything the model
-allows, so pinning a cohort whose sample ids exist nowhere else (a PDO study)
-cannot lock the response side to itself. A pin the resolved combination cannot
-use falls back to Auto, and the status line names the dataset it released.
+most matched samples for the current response dataset and metric. The two
+sides are otherwise independent — the response dataset, metric and feature
+type lists always offer everything the model allows, so pinning a cohort whose
+sample ids exist nowhere else (a PDO study) cannot lock the response side to
+itself. Auto is a choice, never a silent fallback: when the pinned dataset
+stops matching the resolved combination, the picker is emptied with a
+*Choose an omics dataset* placeholder and the status line names the dataset
+that stopped matching, so the reader picks from what the dropdown offers.
 
 Drug and feature fields search as you type. An empty field names the catalogue
 size instead of showing an arbitrary first page, and a query that fills the
