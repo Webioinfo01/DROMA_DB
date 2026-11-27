@@ -4916,16 +4916,22 @@ const closeDfDrug = wireSuggestions(dfDrug,
         resetDrugFeature();
       }
       dfDrugPicked = { name: value, metric };
+      checkDrugFeatureScope();
     }
   });
 
 // Exact, case-insensitive match of typed text against the metric's catalogue.
-async function resolveDrug(text, metric, signal) {
+// Returns the catalogue entry, whose `n_projects` is the coverage the scope
+// line shows; `resolveDrug` is the same lookup reduced to the stored name.
+async function drugCatalogEntry(text, metric, signal) {
   const params = new URLSearchParams({ q: text, metric, limit: 50 });
   const data = await api(`/api/drugs?${params}`, { signal });
-  const hit = (data.drugs || []).find(entry =>
-    entry.drug.toLowerCase() === text.toLowerCase());
-  return hit ? hit.drug : null;
+  return (data.drugs || []).find(entry =>
+    entry.drug.toLowerCase() === text.toLowerCase()) ?? null;
+}
+
+async function resolveDrug(text, metric, signal) {
+  return (await drugCatalogEntry(text, metric, signal))?.drug ?? null;
 }
 
 // Bind the Browse all link on the Drug Feature form.
@@ -4937,6 +4943,7 @@ function browseDrugFeature(initialQuery = "") {
       dfDrugPicked = { name: value, metric: dfMetricValue() };
       closeDfDrug();
       resetDrugFeature();
+      checkDrugFeatureScope();
       submitDrugFeature();
     }, initialQuery);
 }
@@ -4956,6 +4963,7 @@ function syncDrugFeatureOptions() {
   fillSelect(dfMetric, ["auc", "log10_ic50"], dfMetric.value || "auc", metricLabel);
   fillSelect(dfModel, dfModelOptions(), dfModel.value || "all", modelLabel);
   syncDrugFeatureTumorOptions();
+  checkDrugFeatureScope();
 }
 
 // The tumor filter is applied to the annotated samples of each drug-response
@@ -5330,6 +5338,7 @@ function offerMetricSwitch(text, altName, altMetric) {
     dfDrug.value = altName;
     dfDrugPicked = { name: altName, metric: altMetric };
     closeDfDrug();
+    checkDrugFeatureScope();
     submitDrugFeature();
   });
   status.append(button);
@@ -5397,6 +5406,36 @@ dfMetric.addEventListener("change", closeDfDrug);
 for (const select of [dfMetric, dfModel, dfTumor]) {
   select.addEventListener("change", resetDrugFeature);
 }
+
+// The scope line answers "is this drug worth a click?" before the form is
+// submitted: how many datasets measure it under the chosen metric. A drug
+// the catalogue does not know is left unsaid here — the submit path already
+// explains an unknown name and offers the other metric.
+let dfScopeRequest = null;
+function checkDrugFeatureScope() {
+  dfScopeRequest?.abort();
+  const text = dfDrug.value.trim();
+  if (!text) {
+    el("df-scope").textContent = "";
+    return;
+  }
+  const controller = new AbortController();
+  dfScopeRequest = controller;
+  const metric = dfMetricValue();
+  drugCatalogEntry(text, metric, controller.signal)
+    .then(hit => {
+      if (controller.signal.aborted) return;
+      const n = hit?.n_projects;
+      el("df-scope").textContent = n
+        ? `${hit.drug} is measured in ${fmt(n)} ${n === 1 ? "dataset" : "datasets"} with ${metricLabel(metric)}.`
+        : "";
+    })
+    .catch(() => {
+      if (!controller.signal.aborted) el("df-scope").textContent = "";
+    });
+}
+dfDrug.addEventListener("input", checkDrugFeatureScope);
+dfMetric.addEventListener("change", checkDrugFeatureScope);
 
 // ---- Browse Data: samples / drugs annotation tables ----
 

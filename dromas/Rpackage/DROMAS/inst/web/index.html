@@ -168,29 +168,40 @@
       </header>
 
       <section data-tool-panel="drugfeature" aria-label="Drug feature">
-        <form class="tool-form df-form" id="drugfeature-form" aria-labelledby="drugfeature-title">
+        <form class="tool-form" id="drugfeature-form" aria-labelledby="drugfeature-title">
           <h2 id="drugfeature-title" tabindex="-1">Drug response</h2>
-          <div class="df-query-fields">
-            <div class="group-field df-drug-field">
-              <label for="df-drug">Drug</label>
-              <div class="suggest-field"><input id="df-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
-              <button class="text-button" id="df-browse-drugs" type="button">Browse all drugs</button>
+          <p class="hint">See how one drug's response is distributed across datasets, before pairing it with a molecular feature.</p>
+          <div class="form-groups">
+            <div class="form-group" role="group" aria-labelledby="df-group-drug">
+              <h3 class="group-title" id="df-group-drug">Drug response</h3>
+              <div class="group-field">
+                <label for="df-drug">Drug</label>
+                <div class="suggest-field"><input id="df-drug" value="Paclitaxel" placeholder="Search drugs" autocomplete="off" autocapitalize="none" spellcheck="false" required></div>
+                <button class="text-button browse-link" id="df-browse-drugs" type="button">Browse all drugs &rarr;</button>
+              </div>
+              <div class="group-field">
+                <label for="df-metric">Drug sensitivity metric</label>
+                <select id="df-metric" required><option value="">Loading&hellip;</option></select>
+              </div>
             </div>
-            <div class="group-field df-metric-field">
-              <label for="df-metric">Response metric</label>
-              <select id="df-metric" required><option value="">Loading&hellip;</option></select>
+            <div class="form-group form-filters" role="group" aria-labelledby="df-group-filters">
+              <h3 class="group-title" id="df-group-filters">Filters</h3>
+              <div class="group-field">
+                <label for="df-model">Model type</label>
+                <select id="df-model"><option value="all">All model types</option></select>
+              </div>
+              <div class="group-field">
+                <label for="df-tumor">Tumor type</label>
+                <select id="df-tumor"><option value="all">All tumor types</option></select>
+              </div>
+              <p class="group-note">Model type and tumor type filter the samples shown below; only types with measured samples are listed.</p>
             </div>
-            <div class="group-field">
-              <label for="df-model">Model type</label>
-              <select id="df-model"><option value="all">All model types</option></select>
-            </div>
-            <div class="group-field">
-              <label for="df-tumor">Tumor type</label>
-              <select id="df-tumor"><option value="all">All tumor types</option></select>
-            </div>
-            <button class="button primary" id="df-run" type="submit">Show response <span aria-hidden="true">&rarr;</span></button>
           </div>
-          <p class="status" id="df-status" role="status"></p>
+          <div class="form-actions">
+            <button class="button primary" id="df-run" type="submit">Show response <span aria-hidden="true">&rarr;</span></button>
+            <p class="note" id="df-scope" role="status" aria-live="polite"></p>
+            <p class="status" id="df-status" role="status"></p>
+          </div>
         </form>
         <div class="df-results" id="df-results" hidden>
           <section class="view-figure df-distribution" id="df-plot-block" aria-labelledby="df-plot-title">

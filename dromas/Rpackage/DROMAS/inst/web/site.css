@@ -1115,23 +1115,9 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 }
 
 /* ---- Drug Feature ---- */
-.df-form { padding: clamp(16px, 2.5vw, 26px); }
 .df-form h2 { font-size: clamp(1.5rem, 2.3vw, 1.85rem); }
-.df-query-fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1.55fr) repeat(3, minmax(0, 1fr)) auto;
-  align-items: end;
-  gap: 12px 16px;
-  margin-top: 14px;
-}
-.df-drug-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-}
-.df-drug-field .suggest-field { grid-area: 2 / 1 / 3 / -1; }
-#df-browse-drugs { grid-area: 1 / 2; padding-block: 0; }
-#df-run { min-height: 44px; padding-block: 8px; white-space: nowrap; }
+.df-form .form-groups { margin-top: 0; }
+#df-scope:empty { display: none; }
 #df-status:not(:empty) { margin-top: 12px; }
 
 .df-results, .df-data { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -1184,17 +1170,11 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 .df-sample-controls select { width: min(100%, 20rem); }
 #drugfeature-result .result-details-body { padding: 0; }
 
-@media (max-width: 900px) {
-  .df-query-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #df-run { grid-column: 1 / -1; justify-self: start; }
-}
 @media (max-width: 700px) {
   .df-plot-scroll-note { display: block; margin-top: 12px; font-size: 0.93rem; }
   .df-distribution .figures { margin-top: 6px; }
 }
 @media (max-width: 580px) {
-  .df-drug-field, .df-metric-field { grid-column: 1 / -1; }
-  #df-run { justify-self: stretch; }
   .df-plot-switch-row .plot-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .df-plot-switch-row .plot-switch button { min-height: 44px; padding-inline: 6px; }
   #df-summary th, #df-summary td { padding-inline: 10px; }
