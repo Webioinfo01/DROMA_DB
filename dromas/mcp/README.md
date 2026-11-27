@@ -52,6 +52,10 @@ an event pair). The figure carries no title in this mode; the tool's text
 block already names the drug and feature. The numbers are identical either
 way.
 
+`drug_omic_pair` also accepts `surface: "card"`: the same card layout as
+`"dark"` with dark marks for the white card on the warm band (blue points,
+coral density). `batch_screen` does not: a volcano has no card layout.
+
 ## Two modes
 
 The server picks its backend from the environment:

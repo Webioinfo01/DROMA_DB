@@ -853,6 +853,8 @@ def drug_omic_pair(
             better-powered pairs; a dataset below it is reported as skipped.
         surface: "light" (default, white background) or "dark" (transparent
             background with light marks, for display on a dark background).
+            The front page card adds "card": the same card layout with dark
+            marks for the white card on the warm band.
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
     """

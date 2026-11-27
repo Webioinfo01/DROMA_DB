@@ -1117,7 +1117,7 @@ dromas_api_clinical_features <- function(con, ctrdb, drug, tumor_type = "all",
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
 #'   `censor_filter`, `tumor_type`, `omic_project` (optional project that
 #'   provides the omics matrix; enables cross-dataset pairing), `surface`
-#'   (`"light"` or `"dark"`; see [plotCorrelation()]), `format` (`"png"`
+#'   (`"light"`, `"dark"` or `"card"`; see [plotCorrelation()]), `format` (`"png"`
 #'   for the page, `"svg"` or `"pdf"` for a vector download).
 #' @return A list with `data`, `meta`, `merged`, `plots` (base64 images in
 #'   the requested format) and `plot_data` (the table behind each figure).
@@ -1139,8 +1139,8 @@ dromas_api_pair <- function(con, params) {
 
   feature_type <- .dromas_param_chr(params, "feature_type", "mRNA")
   surface <- .dromas_param_chr(params, "surface", "light")
-  if (!surface %in% c("light", "dark")) {
-    stop("'surface' must be 'light' or 'dark'", call. = FALSE)
+  if (!surface %in% c("light", "dark", "card")) {
+    stop("'surface' must be 'light', 'dark' or 'card'", call. = FALSE)
   }
   format <- .dromas_param_format(params)
   geneset_collection <- .dromas_param_chr(params, "geneset_collection", NULL)
@@ -1173,7 +1173,7 @@ dromas_api_pair <- function(con, params) {
       surface = surface
     )
   } else {
-    y_label <- if (surface == "dark") {
+    y_label <- if (.dromas_is_card(surface)) {
       # The card labels the axis the way the static artwork does: the
       # drug name plus the scale, not the generic analysis wording.
       paste(drug, if (identical(res$metric, "auc")) "AUC" else "log10(IC50)")
@@ -1188,7 +1188,7 @@ dromas_api_pair <- function(con, params) {
         paste0(feature, " expression")
       },
       y_label = y_label,
-      title = if (surface == "dark") NULL else paste(feature, "vs", drug),
+      title = if (.dromas_is_card(surface)) NULL else paste(feature, "vs", drug),
       surface = surface
     )
   }
@@ -1201,21 +1201,25 @@ dromas_api_pair <- function(con, params) {
   }
 
   bg <- .dromas_surface(surface)$background
+  # The forest plot is an analysis figure, not a card figure: on the front
+  # page card it keeps the light treatment and its own white background.
+  forest_surface <- if (surface == "card") "light" else surface
   forest_plot <- if (nrow(res$data) > 1L) {
-    createForestPlot(res, surface = surface)
+    createForestPlot(res, surface = forest_surface)
   } else {
     NULL
   }
   res$plots <- list(
-    # The card slot is close to 2:1, so the dark figure is rendered at the
+    # The card slot is close to 2:1, so the card figure is rendered at the
     # card's own aspect instead of the analysis page's 7x5.
     scatter = dromas_to_base64(
       scatter_plot, format = format,
-      width = if (surface == "dark") 8 else 7,
-      height = if (surface == "dark") 4.05 else 5,
+      width = if (.dromas_is_card(surface)) 8 else 7,
+      height = if (.dromas_is_card(surface)) 4.05 else 5,
       bg = bg
     ),
-    forest = dromas_to_base64(forest_plot, format = format, bg = bg)
+    forest = dromas_to_base64(forest_plot, format = format,
+                              bg = .dromas_surface(forest_surface)$background)
   )
   res$plot_data <- list(
     scatter = dromas_plot_data(scatter_plot),
@@ -1253,7 +1257,7 @@ dromas_api_pair <- function(con, params) {
 
   surface <- .dromas_param_chr(params, "surface", "light")
   event_noun <- if (identical(feature_type, "fusion")) "fusion" else "mutation"
-  axis_label <- if (surface == "dark") {
+  axis_label <- if (.dromas_is_card(surface)) {
     paste(drug, if (identical(res$metric, "auc")) "AUC" else "log10(IC50)")
   } else {
     paste0("Drug response (", res$metric, ")")
@@ -1281,25 +1285,27 @@ dromas_api_pair <- function(con, params) {
   }
 
   bg <- .dromas_surface(surface)$background
+  forest_surface <- if (surface == "card") "light" else surface
   forest_plot <- if (nrow(res$data) > 1L) {
     createForestPlot(
       res$data, meta = res$meta, effect_label = "Cliff's delta",
-      title = "Per-dataset effects", surface = surface
+      title = "Per-dataset effects", surface = forest_surface
     )
   } else {
     NULL
   }
   format <- .dromas_param_format(params)
   res$plots <- list(
-    # The card slot is close to 2:1, so the dark figure is rendered at the
+    # The card slot is close to 2:1, so the card figure is rendered at the
     # card's own aspect instead of the analysis page's 7x5.
     scatter = dromas_to_base64(
       group_plot, format = format,
-      width = if (surface == "dark") 8 else 7,
-      height = if (surface == "dark") 4.05 else 5,
+      width = if (.dromas_is_card(surface)) 8 else 7,
+      height = if (.dromas_is_card(surface)) 4.05 else 5,
       bg = bg
     ),
-    forest = dromas_to_base64(forest_plot, format = format, bg = bg)
+    forest = dromas_to_base64(forest_plot, format = format,
+                              bg = .dromas_surface(forest_surface)$background)
   )
   res$plot_data <- list(
     scatter = dromas_plot_data(group_plot),

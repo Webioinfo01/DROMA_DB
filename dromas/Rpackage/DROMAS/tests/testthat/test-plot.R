@@ -326,6 +326,49 @@ test_that("the hero theme draws the card's grid and axis edges", {
   expect_equal(th$axis.line.y$colour, "#668D7C")
 })
 
+test_that("the card surface keeps the card layout with dark marks", {
+  # The front page card is a white plate on a warm band: same card layout as
+  # the dark plate (no panel border, no ticks, KDE onion, big type), but the
+  # marks have to be dark enough to read on white.
+  pairs <- list(A = list(expression = rnorm(30), drug = rnorm(30)))
+  p <- plotCorrelation(pairs$A, surface = "card")
+  layer_colour <- function(p, geom) {
+    hit <- Filter(function(l) inherits(l$geom, geom), p$layers)
+    if (!length(hit)) return(NA_character_)
+    hit[[1]]$aes_params$colour %||% NA_character_
+  }
+  expect_match(layer_colour(p, "GeomPoint"), "^#2E7FB0")
+  expect_match(layer_colour(p, "GeomDensity2d"), "^#D9584E")
+  expect_true(any(vapply(p$layers, function(l) {
+    inherits(l$geom, "GeomPolygon")
+  }, logical(1))))
+  # transparent, like the dark card: the plate shows through.
+  expect_equal(DROMAS:::.dromas_surface("card")$background, "transparent")
+  th <- p$theme
+  expect_false(is.null(th$panel.border))
+  expect_true(inherits(th$panel.border, "element_blank"))
+})
+
+test_that("the card event figure uses the two card group colours", {
+  pair <- list(no_values = rnorm(40), event_values = rnorm(12))
+  p <- plotEventComparison(pair, surface = "card")
+  points <- Filter(function(l) inherits(l$geom, "GeomPoint"), p$layers)
+  colours <- vapply(points, function(l) l$aes_params$colour, character(1))
+  expect_equal(sort(unique(colours)), sort(c("#2E7FB0", "#D9584E")))
+})
+
+test_that("the card theme draws warm grid and axis edges", {
+  th <- DROMAS:::.dromas_hero_theme(surface = "card")
+  expect_equal(th$panel.grid.major$colour, "#EFE6DD")
+  expect_equal(th$axis.line.x$colour, "#D2C2B6")
+  expect_equal(th$axis.title.y$colour, "#261E1B")
+})
+
+test_that("surface rejects values outside light, dark and card", {
+  expect_error(plotCorrelation(list(expression = 1:5, drug = 1:5), surface = "neon"),
+               "arg'")
+})
+
 test_that("the pair API honours the surface parameter", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
@@ -340,6 +383,32 @@ test_that("the pair API honours the surface parameter", {
   img <- png::readPNG(tmp)
   expect_equal(dim(img)[3], 4L)
   expect_lt(min(img[, , 4]), 1)
+})
+
+test_that("the pair API renders the card surface", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- dromas_api_pair(con, list(project = "CCLE", drug = "Paclitaxel",
+                                    feature = "CACNA1H", surface = "card"))
+  raw <- base64enc::base64decode(res$plots$scatter)
+  tmp <- tempfile(fileext = ".png")
+  on.exit(unlink(tmp), add = TRUE)
+  writeBin(raw, tmp)
+  img <- png::readPNG(tmp)
+  # the card plate shows through, and the card figure is the wide 8 x 4.05 in
+  expect_equal(dim(img)[3], 4L)
+  expect_lt(min(img[, , 4]), 1)
+  expect_lte(abs(nrow(img) - 4.05 * 150), 1)
+
+  event <- dromas_api_pair(con, list(project = "CTRP1", omic_project = "CCLE",
+                                     drug = "BRD6368", feature = "PCBP2--MT-ND2",
+                                     feature_type = "fusion", surface = "card"))
+  expect_equal(event$data$n_event, 18L)
+  expect_error(dromas_api_pair(con, list(project = "CCLE", drug = "Paclitaxel",
+                                         feature = "CACNA1H", surface = "neon")),
+               "'surface' must be")
 })
 
 test_that("the volcano carries the mark sizes a page needs", {

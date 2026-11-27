@@ -8,22 +8,24 @@
 #' @importFrom ggrepel geom_text_repel
 NULL
 
-#' Figure surface: light page or dark overlay
+#' Figure surface: light page, dark overlay or front-page card
 #'
-#' The web page shows most figures on a white card, but the front page
-#' hero sits on a deep green plate. A figure for that plate needs the
-#' opposite treatment: a transparent background so the plate shows
-#' through, light marks and near-white text so they stay legible on it.
+#' Three treatments of the same figure:
 #'
-#' The dark palette is the site's own, mirrored from the CSS custom
-#' properties (`--plot`, `--plot-text`, `--plot-muted`) and the front
-#' page category-card template, so the R package, the static artwork and
-#' the page cannot drift apart.
+#' * `"light"` (default): the analysis page. White panel, a panel border,
+#'   ticks, an in-figure title, ordinary marks.
+#' * `"dark"`: a transparent background with light marks, for display on a
+#'   dark background. An MCP surface (`drug_omic_pair`, `batch_screen`).
+#' * `"card"`: the front page card. Same card layout as `"dark"` (no panel
+#'   border, no ticks, big type, no in-figure title, the KDE drawn as nested
+#'   bands), but with dark marks for the white card on the warm band.
 #'
-#' @param surface `"light"` (default) or `"dark"`.
+#' `"dark"` and `"card"` share the layout; see [.dromas_is_card()].
+#'
+#' @param surface `"light"`, `"dark"` or `"card"`.
 #' @return A list of colours and the matching PNG background.
 #' @noRd
-.dromas_surface <- function(surface = c("light", "dark")) {
+.dromas_surface <- function(surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   if (surface == "dark") {
     list(
@@ -44,6 +46,28 @@ NULL
       box_line = "#C2D9CB",
       jitter = "#9BC9B8",
       fit = "#F0F8F1"
+    )
+  } else if (surface == "card") {
+    list(
+      # Transparent too: the white card shows through. The marks are the
+      # site's own: a clear blue for the points, the accent coral for the
+      # density and for the "event" group.
+      background = "transparent",
+      panel = "transparent",
+      text = "#261E1B",
+      muted = "#7A6A62",
+      ring = "#261E1B",
+      grid = "#EFE6DD",
+      point = "#2E7FB0",
+      accent = "#C2413B",
+      accent_fill = "#D9584E",
+      up = "#C2413B",
+      down = "#2E7FB0",
+      ns = "grey75",
+      box_fill = c("#2E7FB0", "#D9584E"),
+      box_line = "#261E1B",
+      jitter = "#2E7FB0",
+      fit = "#C2413B"
     )
   } else {
     list(
@@ -67,9 +91,23 @@ NULL
   }
 }
 
+#' Is this the front page card layout?
+#'
+#' `"dark"` and `"card"` are the same figure layout on two plates: no panel
+#' border, no ticks, large type, no in-figure title, the KDE drawn as nested
+#' bands. Only the colours differ. Everything that picks a layout asks this;
+#' everything that picks a colour asks [.dromas_surface()].
+#'
+#' @param surface A validated surface name.
+#' @return `TRUE` for the two card surfaces.
+#' @noRd
+.dromas_is_card <- function(surface) {
+  surface %in% c("dark", "card")
+}
+
 #' Shared plot theme
 #' @noRd
-.dromas_theme <- function(compact = FALSE, surface = c("light", "dark")) {
+.dromas_theme <- function(compact = FALSE, surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   if (surface == "dark") {
@@ -129,19 +167,29 @@ NULL
 #'
 #' The front page cards have no panel border and no tick marks: the
 #' outermost grid lines double as the axes, and the type is the site's
-#' own. This is the dark-surface counterpart of [.dromas_theme()] and is
-#' what makes a live figure sit inside the card instead of on top of it.
+#' own. This is the counterpart of [.dromas_theme()] for the two card
+#' surfaces and is what makes a live figure sit inside the card instead
+#' of on top of it.
 #'
 #' The grid, the axis edges and the two-tone axis titles are the static
 #' artwork's own measurements (`#537263` grid, `#668D7C` axis edges, a
 #' near-white y title over a muted x title), shared by the scatter and
-#' the event cards so the two cannot drift apart.
+#' the event cards so the two cannot drift apart. The `card` surface
+#' keeps the layout and takes warm neutrals for the white card.
 #'
 #' @param base_size Base font size in points.
+#' @param surface `"dark"` or `"card"`; see [.dromas_surface()].
 #' @return A ggplot2 theme.
 #' @noRd
-.dromas_hero_theme <- function(base_size = 16) {
-  pal <- .dromas_surface("dark")
+.dromas_hero_theme <- function(base_size = 16,
+                               surface = c("dark", "card")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
+  chrome <- if (surface == "card") {
+    list(grid = "#EFE6DD", edge = "#D2C2B6")
+  } else {
+    list(grid = "#537263", edge = "#668D7C")
+  }
   ggplot2::theme_bw(base_size = base_size) +
     ggplot2::theme(
       plot.background = ggplot2::element_rect(fill = "transparent",
@@ -150,15 +198,15 @@ NULL
                                                colour = NA),
       panel.border = ggplot2::element_blank(),
       panel.grid.minor = ggplot2::element_blank(),
-      panel.grid.major = ggplot2::element_line(colour = "#537263",
+      panel.grid.major = ggplot2::element_line(colour = chrome$grid,
                                                linewidth = 0.4),
       axis.ticks = ggplot2::element_blank(),
       axis.text = ggplot2::element_text(colour = pal$muted, size = 14),
       axis.title.y = ggplot2::element_text(colour = pal$text, size = 17),
       axis.title.x = ggplot2::element_text(colour = pal$muted, size = 17),
-      axis.line.x = ggplot2::element_line(colour = "#668D7C",
+      axis.line.x = ggplot2::element_line(colour = chrome$edge,
                                           linewidth = 0.7),
-      axis.line.y = ggplot2::element_line(colour = "#668D7C",
+      axis.line.y = ggplot2::element_line(colour = chrome$edge,
                                           linewidth = 0.7),
       plot.title = ggplot2::element_blank(),
       plot.subtitle = ggplot2::element_blank(),
@@ -222,17 +270,21 @@ NULL
 #'
 #' Mirrors the front page category card: one column per group, points on
 #' the left of the group centre, a half violin on the right, and a narrow
-#' IQR box with a light median line. Group names and n counts sit below
-#' the panel in the card's own type.
+#' IQR box with a median line. Group names and n counts sit below the
+#' panel in the card's own type.
 #'
 #' @param df Data frame with `group` (factor) and `value`.
 #' @param y_label Axis label.
 #' @param groups Group order (levels of `df$group`).
-#' @param tints One tint per group.
+#' @param surface `"dark"` or `"card"`; picks the plate's text colours and
+#'   the two group tints, see [.dromas_surface()].
 #' @return A ggplot object.
 #' @noRd
-.dromas_hero_event_plot <- function(df, y_label, groups, tints) {
-  pal <- .dromas_surface("dark")
+.dromas_hero_event_plot <- function(df, y_label, groups,
+                                    surface = c("dark", "card")) {
+  surface <- match.arg(surface)
+  pal <- .dromas_surface(surface)
+  tints <- pal$box_fill
   centers <- seq_along(groups)
   rng <- range(df$value)
   auc_like <- rng[1] >= 0 && rng[2] <= 1
@@ -252,12 +304,17 @@ NULL
     ) +
     ggplot2::coord_cartesian(ylim = ylim, clip = "off") +
     ggplot2::labs(x = NULL, y = y_label) +
-    .dromas_hero_theme() +
+    .dromas_hero_theme(surface = surface) +
     ggplot2::theme(
       panel.grid.major.x = ggplot2::element_blank(),
       axis.text.x = ggplot2::element_blank(),
       plot.margin = ggplot2::margin(8, 12, 78, 4)
     )
+
+  # Dark marks on the white card need more presence than light marks on
+  # the dark plate, which already glow against it.
+  point_alpha <- if (surface == "card") c(many = 0.5, few = 0.72) else c(many = 0.34, few = 0.62)
+  count_colour <- if (surface == "card") pal$muted else NULL
 
   label_y <- ylim[1] - diff(ylim) * 0.10
   long <- any(nchar(groups) > 26)
@@ -302,14 +359,17 @@ NULL
     span <- 0.065 + 0.235 * sqrt(local)
     set.seed(20261123 + i)
     x <- center - 0.193 + span * stats::runif(length(values), -0.5, 0.5)
+    many <- length(values) > 100
     p <- p + ggplot2::geom_point(
       data = data.frame(x = x, y = values),
       ggplot2::aes(x = .data$x, y = .data$y),
-      colour = tint, alpha = if (length(values) > 100) 0.34 else 0.62,
-      size = if (length(values) > 100) 0.8 else 1.05
+      colour = tint,
+      alpha = point_alpha[[if (many) "many" else "few"]],
+      size = if (many) 0.8 else 1.05
     )
 
-    # Mini box: IQR only, no whiskers, white median line.
+    # Mini box: IQR only, no whiskers, median line in the card's text colour
+    # (near-white on the dark plate, ink on the white card).
     q <- stats::quantile(values, c(0.25, 0.5, 0.75), names = FALSE)
     p <- p +
       ggplot2::annotate("rect", xmin = center - 0.016, xmax = center + 0.042,
@@ -328,7 +388,8 @@ NULL
                         fontface = "bold", vjust = 1, lineheight = 1.05) +
       ggplot2::annotate("text", x = center, y = count_y,
                         label = sprintf("n = %d", length(values)),
-                        colour = tint, size = 4.3, vjust = 1)
+                        colour = if (is.null(count_colour)) tint else count_colour,
+                        size = 4.3, vjust = 1)
   }
   p
 }
@@ -342,16 +403,16 @@ NULL
 #' @param x_label,y_label Axis labels.
 #' @param title Plot title.
 #' @param method Correlation method passed to [stats::cor.test()].
-#' @param surface `"light"` (white card) or `"dark"` (transparent background
-#'   with light marks and the front page hero's KDE density bands, for the
-#'   hero plate).
+#' @param surface `"light"` (white card), `"dark"` (transparent background
+#'   with light marks) or `"card"` (the front page card: transparent with
+#'   dark marks). The two card surfaces draw the hero's KDE density bands.
 #' @return A ggplot object.
 #' @export
 plotCorrelation <- function(x, y = NULL,
                             x_label = "Feature expression",
                             y_label = "Drug response",
                             title = NULL, method = "spearman",
-                            surface = c("light", "dark")) {
+                            surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   pair <- NULL
@@ -382,13 +443,19 @@ plotCorrelation <- function(x, y = NULL,
                       method, unname(test$estimate), test$p.value,
                       nrow(df))
 
-  if (surface == "dark") {
+  if (.dromas_is_card(surface)) {
     # Front page card: the static artwork is a 2-D KDE onion -- nested
     # translucent bands with a thin contour at each band edge, under a
     # scatter -- so the live figure draws the same thing rather than bare
     # contour lines, and carries no in-figure title or subtitle (the card
     # supplies both in its own type).
     rng <- range(df$y)
+    # How solid the density bands, their contour and the scatter are. The
+    # dark plate keeps its published values; the white card wants the
+    # bands a little lighter so the dense corner still shows its rings,
+    # and the points a little firmer to hold their own on white.
+    band <- if (surface == "card") c(0.02, 0.40, 0.50) else c(0.03, 0.50, 0.65)
+    point_alpha <- if (surface == "card") 0.38 else 0.35
     p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y))
     # Below ~10 points a 2-D KDE is noise, not shape; the card path
     # rejects thin draws upstream, the analysis path still gets points.
@@ -399,18 +466,18 @@ plotCorrelation <- function(x, y = NULL,
           geom = "polygon", bins = 9L, n = 200, colour = NA
         ) +
         ggplot2::scale_fill_gradient(
-          low = .dromas_alpha(pal$point, 0.03),
-          high = .dromas_alpha(pal$point, 0.5)
+          low = .dromas_alpha(pal$accent_fill, band[[1]]),
+          high = .dromas_alpha(pal$accent_fill, band[[2]])
         ) +
-        ggplot2::geom_density_2d(colour = .dromas_alpha(pal$point, 0.65),
+        ggplot2::geom_density_2d(colour = .dromas_alpha(pal$accent_fill, band[[3]]),
                                  linewidth = 0.45, bins = 9L, n = 200)
     }
     p <- p +
-      ggplot2::geom_point(colour = .dromas_alpha(pal$point, 0.35),
+      ggplot2::geom_point(colour = .dromas_alpha(pal$point, point_alpha),
                           size = 1.05) +
       ggplot2::labs(x = x_label, y = y_label) +
       ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.02)) +
-      .dromas_hero_theme()
+      .dromas_hero_theme(surface = surface)
     if (rng[1] >= 0 && rng[2] <= 1) {
       p <- p + ggplot2::scale_y_continuous(
         limits = c(0, 1), breaks = c(0, 0.25, 0.5, 0.75, 1),
@@ -446,15 +513,14 @@ plotCorrelation <- function(x, y = NULL,
 #' @param meta Optional pooled meta data.frame (defaults to `x$meta`).
 #' @param effect_label Axis label for the effect size.
 #' @param title Plot title.
-#' @param surface `"light"` (white card) or `"dark"` (transparent background
-#'   with light marks, for the front page hero plate).
+#' @param surface `"light"`, `"dark"` or `"card"`; see [plotCorrelation()].
 #' @return A ggplot object.
 #' @export
 createForestPlot <- function(x, meta = NULL,
                              effect_label = "Spearman rho",
                              title = "Per-dataset effects",
                              se = NULL,
-                             surface = c("light", "dark")) {
+                             surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   if (is.list(x) && !is.data.frame(x)) {
@@ -680,8 +746,7 @@ createForestPlot <- function(x, meta = NULL,
 #'   did not pass the thresholds is labelled like any other (the point keeps
 #'   its own colour, so the reader can see it is not a hit).
 #' @param title Plot title.
-#' @param surface `"light"` (white card) or `"dark"` (transparent background
-#'   with light marks, for a dark background).
+#' @param surface `"light"`, `"dark"` or `"card"`; see [plotCorrelation()].
 #' @param use_q Use `q_value` for the vertical axis and significance cutoff.
 #' @param point_size Size of a point, in mm. The browser figure keeps the
 #'   default; a manuscript panel at 17 pt type and a wider page can raise it.
@@ -693,7 +758,7 @@ createForestPlot <- function(x, meta = NULL,
 plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
                             label_top = 5, labels = NULL,
                             title = "Drug-omic screen",
-                            surface = c("light", "dark"), use_q = FALSE,
+                            surface = c("light", "dark", "card"), use_q = FALSE,
                             point_size = 2.3, label_size = 3.4) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
@@ -1014,8 +1079,7 @@ plotGroupComparison <- function(x, yes = NULL,
 #' @param y_label Axis label.
 #' @param title Plot title.
 #' @param subtitle Extra subtitle text.
-#' @param surface `"light"` (white card) or `"dark"` (transparent background
-#'   with light marks, for the front page hero plate).
+#' @param surface `"light"`, `"dark"` or `"card"`; see [plotCorrelation()].
 #' @return A ggplot object.
 #' @export
 plotEventComparison <- function(x, event_values = NULL,
@@ -1023,7 +1087,7 @@ plotEventComparison <- function(x, event_values = NULL,
                                 y_label = "Drug response",
                                 title = "Event vs drug response",
                                 subtitle = NULL,
-                                surface = c("light", "dark")) {
+                                surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   if (is.list(x)) {
@@ -1050,12 +1114,11 @@ plotEventComparison <- function(x, event_values = NULL,
     df$value[df$group == group_labels[[1]]]
   ))
 
-  if (surface == "dark") {
+  if (.dromas_is_card(surface)) {
     # Front page card: two columns with the points, half violin and mini
     # box of the static artwork; names and n counts below the panel.
     return(.dromas_hero_event_plot(
-      df, y_label = y_label, groups = group_labels,
-      tints = c("#9BC9B8", "#BDEDBC")
+      df, y_label = y_label, groups = group_labels, surface = surface
     ))
   }
 
@@ -1084,7 +1147,7 @@ plotEventComparison <- function(x, event_values = NULL,
 #' @export
 plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
                                          title = NULL,
-                                         surface = c("light", "dark")) {
+                                         surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   parts <- lapply(names(pairs), function(nm) {
@@ -1131,7 +1194,7 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
 plotMultipleCorrelations <- function(pairs, x_label = "Expression",
                                      y_label = "Drug response",
                                      common_axes = TRUE, nrow = NULL,
-                                     surface = c("light", "dark")) {
+                                     surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
   df <- do.call(rbind, lapply(names(pairs), function(nm) {

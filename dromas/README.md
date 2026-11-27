@@ -97,14 +97,17 @@ skipped rather than silently analysed. On the advanced batch screen it also
 covers the pooled table: 10 genes requested means 10 pooled rows.
 
 Figures carry a `surface`: `light` (default, white background) for the
-analysis pages, `dark` for the front page hero plate and for dark-mode
-clients. `dark` is not a recoloured analysis chart: it is the hero card's
-own visual language — a transparent background, the card's light green
-palette, density contours for a continuous pair and the card's
-beeswarm + half-violin + mini-box for an event pair, with no in-figure
-title because the card supplies its own. The numbers behind a figure are
-identical either way. The web front page requests `surface: "dark"`, and
-the MCP `drug_omic_pair` / `batch_screen` tools expose it as an argument.
+analysis pages, `dark` for dark-mode clients and `card` for the front page
+card. The two card surfaces are not recoloured analysis charts: they are the
+card's own visual language — a transparent background, no panel border, no
+ticks, large type, density contours for a continuous pair and the card's
+beeswarm + half-violin + mini-box for an event pair, with no in-figure title
+because the card supplies its own. `dark` draws that layout in the plate's
+light green palette; `card` draws it in dark marks (blue points, coral
+density) for the white card on the warm band. The numbers behind a figure are
+identical either way. The web front page requests `surface: "card"`, and the
+MCP `drug_omic_pair` tool exposes `light` / `dark` / `card` while
+`batch_screen` exposes `light` / `dark` (a volcano has no card layout).
 
 `GET /api/table_preview` is a test/debug endpoint and is deliberately not
 exposed to any user interface.
