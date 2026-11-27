@@ -906,24 +906,20 @@ function significanceReply(reply, settings) {
 // ---- The rows a result table can show -------------------------------------
 //
 // A screen produces one table of tested rows, and several questions about
-// it: what was tested, what passed the figure's thresholds (the points the
-// volcano colours), and what each enrichment test took in. The views name
-// those row sets, so the figures and the table cannot drift apart.
+// it: what was tested, and what passed the figure's thresholds (the points
+// the volcano colours). The selector names those row sets, so the figures
+// and the table cannot drift apart.
 //
-// The selector lists the four row sets a reader picks between. The two
-// enrichment inputs are reached from their cards' "View input": they are not
-// a choice of filter but a look at what a test used, and ORA input equals
-// Hits until a side is chosen.
+// The enrichment tests read the same rows: GSEA ranks everything the screen
+// tested, ORA reads the hits (one side of them when the reader picks Up or
+// Down). Each card says that in words instead of opening a second copy of
+// the table, because the selector below already holds exactly those rows.
 const SCREEN_VIEWS = [
   { key: "all", label: "All tested" },
   { key: "hits", label: "Hits" },
   { key: "up", label: "Up hits" },
   { key: "down", label: "Down hits" }
 ];
-const SCREEN_INPUT_VIEWS = {
-  ora: "ORA input",
-  gsea: "GSEA input"
-};
 
 // The rows the figure's thresholds flag: the same rule the volcano colours
 // with, and the same one the enrichment block counts.
@@ -939,45 +935,26 @@ function screenHits(rows, settings) {
   });
 }
 
-// GSEA ranks by sign(effect) x -log10(p): the statistic the engine uses.
-function screenRankScore(row) {
-  const p = Number(row.p_value);
-  const effect = Number(row.effect_size);
-  if (!Number.isFinite(p) || p <= 0 || !Number.isFinite(effect)) return -Infinity;
-  return Math.sign(effect) * -Math.log10(p);
-}
-
-function screenViewRows(key, rows, settings, direction) {
+// The rows a view holds: "all" is everything tested; the rest are the hits,
+// narrowed to one side when a view names one.
+function screenViewRows(key, rows, settings) {
   if (key === "all") return rows;
-  if (key === "gsea") {
-    return rows.slice().sort((left, right) =>
-      screenRankScore(right) - screenRankScore(left));
-  }
   const hits = screenHits(rows, settings);
-  const up = hits.filter(row => Number(row.effect_size) > 0);
-  const down = hits.filter(row => Number(row.effect_size) < 0);
   if (key === "hits") return hits;
-  if (key === "up") return up;
-  if (key === "down") return down;
-  if (key === "ora") {
-    if (direction === "positive") return up;
-    if (direction === "negative") return down;
-    return hits;
-  }
+  if (key === "up") return hits.filter(row => Number(row.effect_size) > 0);
+  if (key === "down") return hits.filter(row => Number(row.effect_size) < 0);
   return rows;
 }
 
-function screenViewCount(key, rows, settings, direction) {
-  if (key === "all" || key === "gsea") return rows.length;
-  return screenViewRows(key, rows, settings, direction).length;
+function screenViewCount(key, rows, settings) {
+  if (key === "all") return rows.length;
+  return screenViewRows(key, rows, settings).length;
 }
 
 // The default order of a view. Significance is the natural order of "all
 // tested" and "hits"; a view that is already one side of the screen is read
-// by the strength of the effect, which is what puts a row in it. The GSEA
-// input is the ranking itself.
+// by the strength of the effect, which is what puts a row in it.
 function screenViewSort(key) {
-  if (key === "gsea") return null;
   if (key === "up") return { key: "effect_size", dir: "desc" };
   if (key === "down") return { key: "effect_size", dir: "asc" };
   return "significance";
@@ -987,34 +964,25 @@ function screenViewSort(key) {
 // itself. The selector sits outside the table because a view is not a
 // filter -- it replaces the rows the table holds.
 function screenResultTable(options) {
-  const { rows, settings, view, direction, columns, label, filename, rowAction,
+  const { rows, settings, view, columns, label, filename, rowAction,
           searchKeys, onView } = options;
-  const input = SCREEN_INPUT_VIEWS[view];
   const host = document.createElement("div");
   host.className = "screen-results";
   const id = `screen-view-${++plotViewerCount}`;
   const bar = document.createElement("div");
   bar.className = "table-views";
-  // In an enrichment input the selector is replaced by a note on where the
-  // rows came from and the way back: two "All tested" side by side (the
-  // selected option and the back button) read as two different things.
   const counts = key => {
-    const count = screenViewCount(key, rows, settings, direction);
+    const count = screenViewCount(key, rows, settings);
     return count ? ` (${fmt(count)})` : "";
   };
-  bar.innerHTML = input
-    ? `<label for="${id}">Show</label><input id="${id}" class="table-views-input" value="${esc(input)}" readonly aria-readonly="true">` +
-      `<button class="text-button" type="button" data-screen-back>Back to All tested</button>`
-    : `<label for="${id}">Show</label><select id="${id}">${
-      SCREEN_VIEWS.map(entry =>
-        `<option value="${esc(entry.key)}"${entry.key === view ? " selected" : ""}>${esc(entry.label + counts(entry.key))}</option>`
-      ).join("")}</select>`;
-  bar.querySelector("select")?.addEventListener("change", event =>
+  bar.innerHTML = `<label for="${id}">Show</label><select id="${id}">${
+    SCREEN_VIEWS.map(entry =>
+      `<option value="${esc(entry.key)}"${entry.key === view ? " selected" : ""}>${esc(entry.label + counts(entry.key))}</option>`
+    ).join("")}</select>`;
+  bar.querySelector("select").addEventListener("change", event =>
     onView(event.target.value));
-  bar.querySelector("[data-screen-back]")?.addEventListener("click", () =>
-    onView("all"));
   host.append(bar);
-  const shown = screenViewRows(view, rows, settings, direction);
+  const shown = screenViewRows(view, rows, settings);
   if (!shown.length) {
     const note = document.createElement("p");
     note.className = "note";
@@ -1023,8 +991,7 @@ function screenResultTable(options) {
     return host;
   }
   // The table is the point of the panel: it starts open, so a Show switch
-  // or a "View input" click is immediately visible instead of folding rows
-  // into a closed drawer.
+  // is immediately visible instead of folding rows into a closed drawer.
   const sort = screenViewSort(view);
   const table = pagedDetails(shown, columns, label, 10, filename, rowAction, {
     sort: sort === "significance"
@@ -1166,10 +1133,9 @@ function volcanoUnmatchedNote(names) {
 // screen and refreshed when the cuts move: `refresh(settings, data)` keeps
 // the collection the reader chose, the Both / Up / Down choice and a result
 // that already ran, and only moves the counts and the disabled buttons.
-// `options.onInput` is called with the test whose input the reader wants to
-// see ("gsea" or "ora") and the ORA direction, so the result table can show
-// the rows that test actually used.
-function enrichBlock(initialSettings, initialData, options = {}) {
+// Neither test has an input of its own to show: each card names the rows it
+// reads, and the table below already holds those rows.
+function enrichBlock(initialSettings, initialData) {
   if (initialSettings.direction !== "features" ||
       ["pathway", "mutation_site", "fusion"].includes(initialData.feature_type)) return null;
   if (!initialData.n_features) return null;
@@ -1179,7 +1145,8 @@ function enrichBlock(initialSettings, initialData, options = {}) {
   block.className = "enrich-block";
   block.innerHTML = `
     <h3>Gene set enrichment</h3>
-    <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.</p>
+    <p class="note">Both tests use this screen's own ranking and thresholds — nothing to re-enter.
+    The rows they read are the table's All tested (GSEA) and Hits (ORA, or Up/Down hits for one side).</p>
     <div class="collection-row">
       <label for="enrich-collection">Gene set collection</label>
       <select id="enrich-collection" class="gene-collection" data-collection-context="enrich"></select>
@@ -1191,7 +1158,6 @@ function enrichBlock(initialSettings, initialData, options = {}) {
         <h4>GSEA</h4>
         <p data-enrich-count="gsea"></p>
         <div class="enrich-actions">
-          <button class="button secondary" type="button" data-enrich-input="gsea">View input</button>
           <button class="button secondary" type="button" data-enrich-method="gsea">Run GSEA</button>
         </div>
       </div>
@@ -1206,7 +1172,6 @@ function enrichBlock(initialSettings, initialData, options = {}) {
         </fieldset>
         <p class="enrich-direction-note" data-enrich-note hidden></p>
         <div class="enrich-actions">
-          <button class="button secondary" type="button" data-enrich-input="ora">View input</button>
           <button class="button secondary" type="button" data-enrich-method="ora">Run ORA</button>
         </div>
       </div>
@@ -1288,22 +1253,10 @@ function enrichBlock(initialSettings, initialData, options = {}) {
         : "Up = higher feature values go with higher response (resistance); down = sensitivity.")
       : "";
     for (const [method, ready] of [["gsea", gseaReady], ["ora", oraReady]]) {
-      block.querySelector(`[data-enrich-input="${method}"]`).disabled = !ready;
       block.querySelector(`[data-enrich-method="${method}"]`).disabled = !ready;
     }
     markStale();
   };
-  // "View input" sends the reader to the rows the test took in, so the list
-  // can be checked instead of taken on trust.
-  block.querySelectorAll("[data-enrich-input]").forEach(button => {
-    button.addEventListener("click", () => {
-      options.onInput?.(button.dataset.enrichInput, chosenDirection());
-    });
-  });
-  // The direction splits the ORA input, so the table follows it.
-  directionInputs.forEach(input => input.addEventListener("change", () => {
-    options.onDirection?.(chosenDirection());
-  }));
   block.querySelectorAll("[data-enrich-method]").forEach(button => {
     button.addEventListener("click", async () => {
       const method = button.dataset.enrichMethod;
@@ -3435,18 +3388,16 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
       let state = data;
       let view = payload;
       let tableView = "all";
-      let tableDirection = "both";
       const body = document.createElement("div");
       const tableHost = document.createElement("div");
       let enrich = null;
-      const drawTable = (reveal = false) => {
+      const drawTable = () => {
         tableHost.replaceChildren();
         if (!state.data.length) return;
         tableHost.append(screenResultTable({
           rows: state.data,
           settings: view,
           view: tableView,
-          direction: tableDirection,
           columns: [
             { key: "feature_id", label: features ? "Feature" : "Drug" },
             { key: "effect_size", label: event ? "Cliff's delta" : "Spearman rho", digits: 4 },
@@ -3467,9 +3418,6 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
             drawTable();
           }
         }));
-        // "View input" is clicked beside the figure, and the table can be a
-        // screen below it: bring the rows it named into view.
-        if (reveal) tableHost.scrollIntoView({ block: "start" });
       };
       const draw = () => {
         body.replaceChildren();
@@ -3486,17 +3434,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
               .then(reply => reply.plots)
           } });
         if (!enrich) {
-          enrich = enrichBlock(view, state, {
-            onInput: (method, direction) => {
-              tableDirection = direction;
-              tableView = method;
-              drawTable(true);
-            },
-            onDirection: direction => {
-              tableDirection = direction;
-              if (tableView === "ora") drawTable();
-            }
-          });
+          enrich = enrichBlock(view, state);
         } else {
           enrich.refresh(view, state);
         }
@@ -3934,7 +3872,6 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       let state = data;
       let view = payload;
       let tableView = "all";
-      let tableDirection = "both";
       const body = document.createElement("div");
       const tableHost = document.createElement("div");
       let enrich = null;
@@ -3943,7 +3880,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
       // could test is not ranked against them, so it is not in the same
       // table; a screen that pooled nothing at all shows those rows instead,
       // or the result would look empty.
-      const drawTable = (reveal = false) => {
+      const drawTable = () => {
         tableHost.replaceChildren();
         const pooled = state.data || [];
         const single = state.single || [];
@@ -3974,7 +3911,6 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
           rows,
           settings: view,
           view: tableView,
-          direction: tableDirection,
           columns,
           label: pooled.length ? "Pooled results" : "One-combination results",
           filename: pooled.length
@@ -3991,9 +3927,6 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             drawTable();
           }
         }));
-        // "View input" is clicked beside the figure, and the table can be a
-        // screen below it: bring the rows it named into view.
-        if (reveal) tableHost.scrollIntoView({ block: "start" });
       };
       const draw = () => {
         body.replaceChildren();
@@ -4008,17 +3941,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
             file: format => getResult(view, { format }).then(reply => reply.plots)
           } });
         if (!enrich) {
-          enrich = enrichBlock(view, state, {
-            onInput: (method, direction) => {
-              tableView = method;
-              tableDirection = direction;
-              drawTable(true);
-            },
-            onDirection: direction => {
-              tableDirection = direction;
-              if (tableView === "ora") drawTable();
-            }
-          });
+          enrich = enrichBlock(view, state);
         } else {
           enrich.refresh(view, state);
         }

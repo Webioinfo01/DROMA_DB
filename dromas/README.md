@@ -67,7 +67,7 @@ so nothing is web-only or MCP-only:
 | F: choose which hits the volcano labels (≤20) and follow them into the CSV | Batch result → plot settings beside the figure | `plotMetaVolcano(labels=, label_top=)` | `POST /api/batch`, `POST /api/batch_advanced`, `GET /api/tasks/<id>/result` (`label_top=`, `labels=`) | `batch_screen(labels=)`, `batch_screen_advanced(labels=)` |
 | Filter study and screen results by raw p-value or adjusted q-value | Cross and both Batch result tables have a p/q cutoff. Both Batch forms and volcano settings use the selected value for hits, the plot and ORA. | `analyzeDrugOmicCross()` returns study-level `p` and `q`. `batchScreen()`, `getSignificantFeatures()`, `plotMetaVolcano()` and `dromas_enrich()` accept `use_q`. | `POST /api/cross` returns both values. Batch endpoints and task results accept `use_q`. ORA reads `source.use_q`. | `cross_dataset_pair` returns both values. `batch_screen` and `batch_screen_advanced` accept `use_q`. `enrich` reads `source.use_q`. |
 | F: read the whole screen, not a preview: the search, the sort and the CSV cover every tested row | Batch result table; `Show` picks All tested / Hits / Up hits / Down hits | — (the screen table is already complete; `top_n = 0` returns it whole) | `POST /api/batch`, `/api/batch_advanced`, `GET /api/tasks/<id>/result` (`top_n=0`) | `batch_screen(top_n=0)`, `batch_screen_advanced(top_n=0)` |
-| F: see which genes each enrichment test took in | `View input` on the GSEA and ORA cards replaces the selector with that test's rows and a way back | `dromas_enrich()` ranking and hit rule | `POST /api/enrich` (`source`) | `enrich` (`source`) |
+| F: see which genes each enrichment test took in | The table's `Show` views hold them: GSEA reads All tested, ORA reads Hits (Up hits or Down hits for one side), and each card names the rows it reads | `dromas_enrich()` ranking and hit rule | `POST /api/enrich` (`source`) | `enrich` (`source`) |
 | Check a pasted feature list against the datasets | Choose… dialog marks unknown names | `dromas_api_feature_match()` | `POST /api/feature_match` | — (the batch tools return `feature_match` with unmatched names) |
 | Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`, `?p_threshold=&effect_threshold=&label_top=&labels=` retunes a finished screen) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
 | G: CTRDB clinical validation + ROC/box figures | Clinical validation tab | `analyzeClinicalDrugResponse()` + `plot*()` | `POST /api/clinical` | `clinical_validate` |
@@ -233,10 +233,10 @@ rows in the browser.
 The rows a batch table holds can be switched without re-running the screen:
 the `Show` selector lists All tested, Hits (the rows the volcano colours),
 Up hits and Down hits, and the up/down views sort by effect size, strongest
-first. The enrichment block sits above the table, and `View input` on either
-test swaps the selector for that test's rows — the ORA input follows the
-Both / Up / Down choice — with a way back to All tested. A retune of the
-figure's cuts redraws the figure and the table; the enrichment block keeps
+first. The enrichment block sits above the table; each card names the rows
+its test reads (GSEA: All tested, ORA: Hits or one side of them) instead of
+opening a second copy of them. A retune of
+the figure's cuts redraws the figure and the table; the enrichment block keeps
 its collection, its side and a result that already ran, and a result made
 under other cuts says which. Advanced shows one pooled table; an item that
 only one dataset combination could test is counted in the status line and is
