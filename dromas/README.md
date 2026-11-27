@@ -143,6 +143,13 @@ Drug and feature fields search as you type. An empty field names the catalogue
 size instead of showing an arbitrary first page, and a query that fills the
 result cap says how many matches are shown.
 
+A result is never cleared just because the form changed. The panel keeps it on
+screen, dimmed, with a line naming the inputs that moved (`Minimum samples
+3 → 5`), and the run button becomes **Update results** until the form and the
+result agree again. Its tables and downloads still work. A run still in flight
+when the form changes is stopped and discarded, since its answer would describe
+a form that no longer exists.
+
 **Event features** (`mutation_gene`, `mutation_site`, `fusion`) use a group
 comparison instead of a correlation. Event tables store only observed events,
 so "not profiled" cannot be told apart from "assayed with no event". The

@@ -1942,7 +1942,9 @@ function checkPairSelection({ clearUnavailable = false, delay = 0 } = {}) {
   clearTimeout(pairCheckTimer);
   pairCheck?.abort();
   pairSelection = null;
-  pairAnalysis.reset();
+  // The previous result is not wiped: it is still the answer to the pair
+  // that ran. The Analysis layer dims it once this check settles.
+  pairAnalysis.invalidate();
   if (!activePair) return;
   const { drug_project, omic_project, metric, feature_type } = activePair;
   const drug = pairDrug.value.trim();
@@ -2136,7 +2138,9 @@ function countCompatibleCrossPairs(threshold) {
 }
 
 function refreshCrossSelection() {
-  crossAnalysis.reset();
+  // Chips change the datasets outside any form event; tell the Analysis
+  // layer directly so the old grid is marked rather than wiped.
+  crossAnalysis.invalidate();
   const total = crossState.drug.size * crossState.omic.size;
   const event = isEventType(crossType.value);
   const threshold = minSamples(el("cross-min-samples")) * (event ? 2 : 1);
@@ -2480,11 +2484,31 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
   };
 }, () => Boolean(crossDrug.value.trim() && crossFeature.value.trim() &&
   crossState.drug.size && crossState.omic.size),
-  true, { stopLabel: "Stop comparing" });
+  true, {
+    stopLabel: "Stop comparing",
+    // The dataset chips are buttons, so the form's own events cannot see
+    // them; `refreshCrossSelection` calls `invalidate` explicitly.
+    settings: () => {
+      const rows = [
+        ["Drug response datasets", [...crossState.drug].sort().map(projectLabel).join(", ")],
+        ["Omic datasets", [...crossState.omic].sort().map(projectLabel).join(", ")],
+        ["Drug", crossDrug.value.trim()],
+        ["Feature", crossFeature.value.trim()],
+        ["Feature type", featureLabel(crossType.value)],
+        ["Drug sensitivity metric", metricLabel(crossMetric.value)],
+        ["Tumor type", tumorLabel(crossTumor.value)],
+        ["Minimum samples", minSamples(el("cross-min-samples"))]
+      ];
+      if (crossType.value === "pathway") {
+        rows.push(["Pathway collection", collectionLabel(currentCollection("cross"))]);
+      }
+      return rows;
+    }
+  });
 
-// The minimum-sample threshold changes which combinations are analysed, so a
-// result computed under another threshold must not stay on screen, and the
-// "x of y combinations" note counts against it.
+// The minimum-sample threshold changes which combinations are analysed, so
+// the "x of y combinations" note counts against it; the Analysis layer marks
+// the old grid out of date on the same event.
 watchMinSamples(el("cross-min-samples"), refreshCrossSelection);
 
 const clinDrug = el("clin-drug");
@@ -2588,6 +2612,26 @@ el("clin-drug").addEventListener("input", closeClinicalGene);
 el("clin-drug").addEventListener("change", closeClinicalGene);
 el("clin-tumor").addEventListener("change", closeClinicalGene);
 
+// The settings a run was made under, and the settings in the form now.
+// Their difference is what makes a result out of date. The button leads to
+// the fix, so it is named once and used in both the note and the label.
+const UPDATE_TEXT = "Update results";
+const UPDATE_LABEL = `${UPDATE_TEXT} <span aria-hidden="true">&rarr;</span>`;
+
+// The settings that changed between two runs, as "label: before → after".
+// Labels are the panel's own words ("Minimum samples"), so the note names
+// the input the reader moved rather than a field name.
+function settingsDiff(before, after) {
+  const was = new Map(before.map(([label, value]) => [label, value]));
+  const changes = [];
+  for (const [label, value] of after) {
+    const previous = was.get(label);
+    if (previous === undefined || previous === value) continue;
+    changes.push({ label, before: previous, after: value });
+  }
+  return changes;
+}
+
 function wireAnalysis(id, progress, analyze, ready = () => true,
                       revealResults = false, options = {}) {
   const form = el(`${id}-form`);
@@ -2595,11 +2639,23 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
   const result = el(`${id}-result`);
   const stopLabel = options.stopLabel || "";
   const runLabel = button.innerHTML;
+  // A result is not thrown away when the form moves. The Analysis layer
+  // remembers the settings it was computed under and, when they differ from
+  // the form, keeps the result on screen, dims it and names what changed.
+  // Each screen declares its settings; it does not handle staleness itself.
+  const settings = options.settings || null;
   let request;
   let stopping = false;   // the stop was asked for; the partial result is on its way
   const statusId = `${id}-status`;
   let busyTimer = null;
   let busyMessage = "";
+  let snapshot = null;    // settings sent with the request in flight
+  let rendered = null;    // settings the visible result was computed under
+  let touched = false;    // the reader edited the form since the last run
+  let settled = false;    // the work returned; the answer is in
+  let superseded = false; // the form moved; this run's answer is not wanted
+  let staleTimer = null;
+  let staleNote = null;
   const clearBusy = () => {
     clearTimeout(busyTimer);
     busyTimer = null;
@@ -2619,19 +2675,83 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
   // A stage change from inside the work (Cross: waiting, then comparing).
   const report = message => {
     busyMessage = message;
+    if (superseded) return;
     if (request) setBusyStatus(statusId, message);
     else setStatus(statusId, message);
   };
   const refresh = () => {
+    // The button points at the next action: while the result is out of date
+    // it says so, and the emphasis keeps the eye on it rather than on the
+    // dimmed result. A run in flight still owns the button.
+    const update = Boolean(staleNote) && !request;
+    button.classList.toggle("is-update", update);
     if (stopLabel) {
       // one button: it starts the screen, and stops it while it runs. Once
       // the stop is asked for it waits for the partial result.
       button.disabled = Boolean(request) ? stopping : !ready();
-      button.innerHTML = request ? (stopping ? "Stopping…" : stopLabel) : runLabel;
+      button.innerHTML = request ? (stopping ? "Stopping…" : stopLabel)
+        : (update ? UPDATE_LABEL : runLabel);
     } else {
       button.disabled = Boolean(request) || !ready();
+      button.innerHTML = update ? UPDATE_LABEL : runLabel;
     }
   };
+  // A long setting (a feature list) is compared in full but shown as its
+  // beginning: the note is a pointer to what moved, not a data dump.
+  const showSetting = value => {
+    const text = String(value ?? "");
+    return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+  };
+  const showStale = changes => {
+    if (!changes.length) {
+      staleNote?.remove();
+      staleNote = null;
+      result.classList.remove("is-stale");
+      refresh();
+      return;
+    }
+    if (!staleNote) {
+      staleNote = document.createElement("p");
+      staleNote.className = "stale-note";
+      staleNote.setAttribute("role", "status");
+      // Below the heading when the heading leads the result (the run scrolls
+      // to it, so the note lands in view); above everything when figures come
+      // first (the clinical panel).
+      const heading = result.querySelector("h3");
+      if (heading && result.firstElementChild === heading) heading.after(staleNote);
+      else result.prepend(staleNote);
+    }
+    const list = changes.map(({ label, before, after }) =>
+      `<strong>${esc(label)}</strong> ${esc(showSetting(before))} &rarr; ${esc(showSetting(after))}`);
+    staleNote.innerHTML = `Computed before the change: ${list.join(" · ")}. ` +
+      `Press <strong>${UPDATE_TEXT}</strong> to refresh it.`;
+    result.classList.add("is-stale");
+    refresh();
+  };
+  const evaluate = () => {
+    if (!settings) return;
+    const current = settings();
+    // A run whose form has moved would only produce another stale result,
+    // so it is stopped. What is already on screen is left alone.
+    if (request && snapshot && !settled && settingsDiff(snapshot, current).length) {
+      // The run is no longer wanted. It drains on its own server-side, but
+      // its progress must not repaint the status: the reader has moved on.
+      superseded = true;
+      request.abort();
+      setStatus(statusId, "");
+    }
+    showStale(rendered ? settingsDiff(rendered, current) : []);
+  };
+  // Input arrives per keystroke; the form is read once it settles.
+  const invalidate = () => {
+    if (!settings) return;
+    touched = true;
+    clearTimeout(staleTimer);
+    staleTimer = setTimeout(evaluate, 400);
+  };
+  if (settings) {
+    for (const type of ["input", "change"]) form.addEventListener(type, invalidate);
+  }
   if (options.validate) form.noValidate = true;
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -2649,18 +2769,34 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
     const controller = new AbortController();
     request = controller;
     stopping = false;
+    touched = false;
+    settled = false;
+    superseded = false;
+    snapshot = settings ? settings() : null;
     refresh();
-    result.replaceChildren();
     setBusy(progress);
     try {
       const { status, content, mount } = await analyze(controller.signal, report);
+      settled = true;
       // A stop is not an abandonment: the screen handed back what it
       // computed, and that is rendered like any result.
       if (controller.signal.aborted && !stopping) return;
+      // A panel writes its canonical picks back into the form (a drug typed
+      // in lower case comes back capitalised). Those are the same run, so
+      // they are adopted; an edit the reader made is not.
+      rendered = content
+        ? (touched ? snapshot : (settings ? settings() : null))
+        : null;
+      staleNote?.remove();
+      staleNote = null;
+      result.classList.remove("is-stale");
       result.innerHTML = `<h3 tabindex="-1">Results</h3>${content}`;
       mount?.(result);
       clearBusy();
       setStatus(statusId, status);
+      // A change made during the run is normally aborted above; this also
+      // catches one whose debounce has not fired yet.
+      if (settings) evaluate();
       if (revealResults) {
         const plot = result.querySelector("img");
         if (plot) await plot.decode().catch(() => {});
@@ -2670,28 +2806,47 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
         }
       }
     } catch (error) {
+      settled = true;
       clearBusy();
       if (error.name === "AbortError") {
         if (stopping) setStatus(statusId, "Stopped.");
-      } else if (!controller.signal.aborted || stopping) {
+      } else if (!superseded && (!controller.signal.aborted || stopping)) {
         setStatus(statusId, error.message, true);
       }
     } finally {
       if (request === controller) {
         request = null;
         stopping = false;
+        settled = false;
+        superseded = false;
+        snapshot = null;
         clearBusy();
+        // The run is over either way; the form decides whether what is on
+        // screen still describes it.
+        if (settings) evaluate();
         refresh();
       }
     }
   });
   return {
     refresh,
+    // The form moved away from the result: keep it, mark it, and stop a run
+    // whose answer would already be out of date.
+    invalidate,
     reset() {
+      clearTimeout(staleTimer);
       request?.abort();
       request = null;
       stopping = false;
+      settled = false;
+      superseded = false;
+      snapshot = null;
+      rendered = null;
+      touched = false;
       clearBusy();
+      staleNote?.remove();
+      staleNote = null;
+      result.classList.remove("is-stale");
       result.replaceChildren();
       setStatus(statusId, "");
       refresh();
@@ -2759,7 +2914,27 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
         filters: [{ key: "dataset_type", label: "Model type" }]
       }) + pooled
   };
-}, () => pairSelection?.ready === true, true);
+}, () => pairSelection?.ready === true, true, {
+  // What a run consumes, in the panel's words. The values come from the
+  // state the request is built from (`activePair`, `pairSelection`), so the
+  // note compares what was sent rather than what is half-typed in a field.
+  settings: () => {
+    if (!activePair) return [];
+    const rows = [
+      ["Drug response dataset", projectLabel(activePair.drug_project)],
+      ["Drug sensitivity metric", metricLabel(activePair.metric)],
+      ["Omic dataset", projectLabel(activePair.omic_project)],
+      ["Feature type", featureLabel(activePair.feature_type)],
+      ["Drug", pairSelection?.drug ?? pairDrug.value.trim()],
+      ["Feature", pairSelection?.feature ?? pairFeature.value.trim()],
+      ["Tumor type", tumorLabel(tumorSelect.value)]
+    ];
+    if (activePair.feature_type === "pathway") {
+      rows.push(["Pathway collection", collectionLabel(currentCollection("pair"))]);
+    }
+    return rows;
+  }
+});
 
 // Surprise me ---------------------------------------------------------------
 // The hero shows one worked example. Rolling replaces it with a random real
@@ -3224,7 +3399,7 @@ async function refreshBatchAnchor(autoPick = false) {
   batchCheck?.abort();
   const controller = new AbortController();
   batchCheck = controller;
-  batchAnalysis.reset();
+  batchAnalysis.invalidate();
   const features = batchDirectionValue() === "features";
   const nodes = batchAnchorNodes(features);
   const frame = batchFrame(features);
@@ -3306,7 +3481,6 @@ for (const input of [batchDrug, batchFeature]) {
     const value = input.value.trim();
     batchAnchorState = { value, ok: null, canonical: null };
     clearAnchorWarning(batchAnchorNodes(input === batchDrug));
-    batchAnalysis.reset();
   });
   // An arrow, not the function itself: the change event would arrive as the
   // autoPick argument and turn a typed value into an automatic pick.
@@ -3461,14 +3635,33 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   el("batch-omic-project").value && el("batch-ftype").value &&
   batchAnchorState.ok !== false &&
   (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()),
-  false);
+  false, {
+    settings: () => {
+      const features = batchDirectionValue() === "features";
+      const rows = [
+        ["Screen", features ? "Features of one drug" : "Drugs of one feature"],
+        ["Drug response dataset", projectLabel(el("batch-project").value)],
+        ["Omic dataset", projectLabel(el("batch-omic-project").value)],
+        ["Drug sensitivity metric", metricLabel(el("batch-metric").value)],
+        ["Feature type", featureLabel(el("batch-ftype").value)],
+        [features ? "Fixed drug" : "Fixed feature",
+          (features ? batchDrug : batchFeature).value.trim()],
+        ["Minimum samples", minSamples(el("batch-min-samples"))],
+        screenLimitSetting("batch")
+      ];
+      if (el("batch-ftype").value === "pathway") {
+        rows.push(["Pathway collection", collectionLabel(currentCollection("batch"))]);
+      }
+      return rows;
+    }
+  });
 
-// A result computed under another minimum-sample threshold must not stay on
-// screen, so every panel that sends the threshold resets when it changes.
+// A result computed under another minimum-sample threshold is not silently
+// trusted: the panel that sends the threshold marks the old result instead.
 function watchMinSamples(input, onChange) {
   for (const type of ["input", "change"]) input.addEventListener(type, onChange);
 }
-watchMinSamples(el("batch-min-samples"), () => batchAnalysis.reset());
+watchMinSamples(el("batch-min-samples"), () => batchAnalysis.invalidate());
 
 // Advanced multi-dataset screen -------------------------------------------
 const batchAdv = {
@@ -3491,7 +3684,7 @@ function syncBatchAdvAnchor() {
     node.hidden = (node.dataset.batchAdvAnchor === "drug") !== features;
   }
   renderFeatureLimit("batch-adv");
-  batchAdvAnalysis.reset();
+  batchAdvAnalysis.invalidate();
   refreshBatchAdvAnchor(true);
   refreshBatchAdvStatus();
 }
@@ -3538,7 +3731,9 @@ function countBatchAdvPairs() {
 }
 
 function refreshBatchAdvStatus() {
-  batchAdvAnalysis.reset();
+  // Dataset chips are buttons, not inputs, so the form events never see a
+  // toggle; the Analysis layer is told here instead.
+  batchAdvAnalysis.invalidate();
   const total = batchAdv.drugSet.size * batchAdv.omicSet.size;
   const matched = countBatchAdvPairs();
   // The run button also needs an anchor; changing the feature type clears the
@@ -3753,7 +3948,6 @@ el("batch-adv-collection").addEventListener("change", () => {
   refreshBatchAdvAnchor(true);
 });
 for (const input of [batchAdv.drug, batchAdv.feature]) {
-  input.addEventListener("input", () => batchAdvAnalysis.reset());
   input.addEventListener("change", () => batchAdvAnalysis.refresh());
 }
 let batchAdvAnchorTimer;
@@ -3987,9 +4181,31 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   };
 }, () => Boolean(batchAdv.drugSet.size && batchAdv.omicSet.size &&
   (batchAdvFeatures() ? batchAdv.drug : batchAdv.feature).value.trim()),
-  false, { stopLabel: "Stop screening" });
+  false, {
+    stopLabel: "Stop screening",
+    // The chips are buttons, so their toggles call `invalidate` explicitly;
+    // everything else here is a form control and arrives on its own.
+    settings: () => {
+      const features = batchAdvFeatures();
+      const rows = [
+        ["Screen", features ? "Features of one drug" : "Drugs of one feature"],
+        ["Drug response datasets", [...batchAdv.drugSet].sort().map(projectLabel).join(", ")],
+        ["Omic datasets", [...batchAdv.omicSet].sort().map(projectLabel).join(", ")],
+        ["Feature type", featureLabel(batchAdv.ftype.value)],
+        ["Drug sensitivity metric", metricLabel(batchAdv.metric.value)],
+        [features ? "Fixed drug" : "Fixed feature",
+          (features ? batchAdv.drug : batchAdv.feature).value.trim()],
+        ["Minimum samples", minSamples(el("batch-adv-min-samples"))],
+        screenLimitSetting("batch-adv")
+      ];
+      if (batchAdv.ftype.value === "pathway") {
+        rows.push(["Pathway collection", collectionLabel(currentCollection("batch-adv"))]);
+      }
+      return rows;
+    }
+  });
 
-watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.reset());
+watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.invalidate());
 
 // ---- Feature lists for the batch screens ---------------------------------
 //
@@ -4113,6 +4329,23 @@ function featureLimitText(context) {
       : ` · only ${fmt(min)} in every dataset`;
   }
   return `${fmt(matched)} feature${matched === 1 ? "" : "s"} from the list${skipped}${coverage}`;
+}
+
+// The limit is one setting with two shapes: a number of rows, or an explicit
+// list of feature names. Both use the control's own label so switching
+// between them is still a change the note can name.
+function screenLimitSetting(context) {
+  const asFeatures = context === "batch"
+    ? batchDirectionValue() === "features"
+    : batchAdvFeatures();
+  const label = el(featureLimitLabels[context]).textContent.trim() ||
+    (asFeatures ? "Feature limit" : "Drug limit");
+  if (asFeatures && featureSetActive(context)) {
+    const names = featureSet(context).names;
+    return [label, `${fmt(names.length)} selected: ${names.join(", ")}`];
+  }
+  const cap = el(featureLimitInputs[context]).value.trim();
+  return [label, cap ? Number(cap) : "All"];
 }
 
 function renderFeatureLimit(context) {
@@ -4281,7 +4514,7 @@ function clearFeatureSet(context) {
   state.controller = null;
   clearTimeout(state.timer);
   renderFeature(context);
-  (context === "batch" ? batchAnalysis : batchAdvAnalysis).reset();
+  (context === "batch" ? batchAnalysis : batchAdvAnalysis).invalidate();
 }
 
 function featureScopeChanged(context) {
@@ -4497,7 +4730,7 @@ el("feature-dialog-use").addEventListener("click", async () => {
   renderFeature(context);
   featureDialogSnapshot = null;
   el("feature-dialog").close();
-  (context === "batch" ? batchAnalysis : batchAdvAnalysis).reset();
+  (context === "batch" ? batchAnalysis : batchAdvAnalysis).invalidate();
   setStatus(context === "batch" ? "batch-status" : "batch-adv-status",
     `${fmt(match.matched.length)} features selected. Run the screen to use them.`);
 });
@@ -4629,6 +4862,14 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
       });
     }
   };
+}, () => true, false, {
+  settings: () => [
+    ["Drug", clinDrug.value.trim()],
+    ["Gene", clinFeature.value.trim()],
+    ["Tumor type", tumorLabel(el("clin-tumor").value || "all")],
+    ["Normalization", el("clin-norm").selectedOptions[0]?.textContent.trim() ||
+      el("clin-norm").value]
+  ]
 });
 
 // ---- Browse: generic picker (Browse all drugs / features) ----
