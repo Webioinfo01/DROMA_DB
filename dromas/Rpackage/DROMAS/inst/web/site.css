@@ -14,19 +14,19 @@
 
 :root {
   color-scheme: light;
-  --paper: #fcfdfa;
+  --paper: #fcf9f4;
   --surface: #ffffff;
-  --ink: #182e28;
-  --muted: #4d645b;
-  --accent: #235e4b;
-  --accent-hover: #194a3a;
-  --tint: #e8f1ea;
-  --line: #d8e3dc;
-  --control-border: #81968a;
-  --error: #a12d34;
-  --plot: #18362d;
-  --plot-text: #f0f8f1;
-  --plot-muted: #c2d9cb;
+  --ink: #261e1b;
+  --muted: #6b5d56;
+  --accent: #c2413b;
+  --accent-hover: #a3322d;
+  --tint: #fdf0e6;
+  --line: #eae0d5;
+  --control-border: #9c8a82;
+  --error: #9c2b33;
+  --plot: #261e1b;
+  --plot-text: #fdf0e6;
+  --plot-muted: #6b5d56;
   --radius: 10px;
   --gutter: clamp(16px, 4vw, 48px);
   --sans: "Source Sans 3", "Segoe UI", sans-serif;
@@ -118,7 +118,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 .hero-band {
   border-bottom: 1px solid var(--line);
-  background: linear-gradient(115deg, #f3f7ee, #eef5ef 58%, #eaf2ed);
+  background: linear-gradient(115deg, #fff8ef, #fceee5 58%, #f8efe6);
 }
 .hero {
   display: grid;
@@ -186,13 +186,14 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 
 .hero-figure {
   padding: clamp(16px, 2.1vw, 26px);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: radial-gradient(ellipse at 32% 65%, #234b3d, transparent 68%), var(--plot);
-  color: var(--plot-text);
-  box-shadow: 0 18px 42px -24px #1e4c3e88;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 18px 42px -26px #7a554073;
 }
 .hero-figure figcaption { margin-bottom: 10px; }
-.figure-kicker, .figure-note { color: var(--plot-muted); font-size: 0.86rem; }
+.figure-kicker, .figure-note { color: var(--muted); font-size: 0.86rem; }
 .figure-kicker { display: block; margin-bottom: 2px; }
 .hero-figure strong {
   display: block;
@@ -207,25 +208,25 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
 .hero-figure.is-rolling img { opacity: 0.45; }
 .figure-note { margin-top: 10px; }
 
-/* Surprise me lives on the dark card, so the light-surface button and link
-   colours need dark-card counterparts. */
+/* The card is a white plate on the warm band, so its controls take the
+   page's own colours instead of the dark plate's light ones. */
 .hero-figure .hero-actions { margin-top: 16px; }
 .hero-figure .button.secondary {
-  border-color: #6f9384;
-  background: #ffffff0f;
-  color: var(--plot-text);
+  border-color: var(--control-border);
+  background: var(--surface);
+  color: var(--accent);
 }
-.hero-figure .button.secondary:hover { background: #ffffff1f; }
+.hero-figure .button.secondary:hover { background: var(--tint); color: var(--accent-hover); }
 .hero-figure .button:disabled {
-  background: #ffffff1f;
-  border-color: #ffffff2e;
-  color: #9db8ab;
+  background: var(--tint);
+  border-color: var(--line);
+  color: var(--muted);
 }
-.hero-figure .hero-open { color: var(--plot-muted); }
-.hero-figure .hero-open:hover { color: var(--plot-text); }
-.hero-status { margin-top: 10px; font-size: 0.86rem; color: var(--plot-muted); }
+.hero-figure .hero-open { color: var(--accent); }
+.hero-figure .hero-open:hover { color: var(--accent-hover); }
+.hero-status { margin-top: 10px; font-size: 0.86rem; color: var(--muted); }
 .hero-status:empty { display: none; }
-.hero-status.error { color: #f3b8bd; }
+.hero-status.error { color: var(--error); }
 
 .coverage {
   display: grid;
@@ -421,7 +422,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 8px 22px #18362d20;
+  box-shadow: 0 8px 22px #2a1c1820;
 }
 .suggest-popup.above { inset-block: auto calc(100% + 6px); }
 .suggest-popup ul {
@@ -475,9 +476,9 @@ input::placeholder { color: var(--muted); opacity: 1; }
   gap: 8px;
   margin-top: 10px;
   padding: 9px 12px 10px;
-  border: 1px solid #e7c3c5;
+  border: 1px solid #e8c8c4;
   border-radius: var(--radius);
-  background: #fdf3f3;
+  background: #fdf4f2;
   color: var(--error);
   font-size: 0.91rem;
 }
@@ -485,7 +486,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .anchor-choice {
   min-height: 32px;
   padding: 2px 11px;
-  border: 1px solid #dfb3b6;
+  border: 1px solid #e0b8b4;
   border-radius: 999px;
   background: var(--surface);
   color: var(--error);
@@ -493,7 +494,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
   font-weight: 600;
   cursor: pointer;
 }
-.anchor-choice:hover { border-color: var(--error); background: #fbe9ea; }
+.anchor-choice:hover { border-color: var(--error); background: #fbecea; }
 
 .form-actions { gap: 12px 18px; margin-top: 22px; }
 .status, .note { color: var(--muted); }
@@ -1027,7 +1028,7 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   align-items: flex-start;
   justify-content: center;
   padding: clamp(16px, 6vh, 64px) var(--gutter);
-  background: #0e1f1a99;
+  background: #2a1c1888;
   overflow-y: auto;
 }
 .picker {
@@ -1038,7 +1039,7 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  box-shadow: 0 18px 48px #0e1f1a45;
+  box-shadow: 0 18px 48px #2a1c1845;
 }
 .picker-head {
   display: flex;
@@ -1264,7 +1265,7 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   width: calc(100vw - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
-  box-shadow: 0 18px 48px #0e1f1a45;
+  box-shadow: 0 18px 48px #2a1c1845;
 }
 #geneset-dialog::backdrop, #feature-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
 .geneset-dialog-body { padding: 18px 20px 20px; display: grid; gap: 12px; }

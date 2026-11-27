@@ -75,6 +75,9 @@ Input/*.sqlite-wal
 *.png
 *.pdf
 *.svg
+# 网页的品牌资源不是产物：logo 与 favicon 要跟着页面走
+!dromas/Rpackage/DROMAS/inst/web/droma-mark.png
+!dromas/Rpackage/DROMAS/inst/web/favicon.png
 # 逐样本预测明细（体积大头，可由 run 目录回溯）
 preds/
 *_predictions.parquet

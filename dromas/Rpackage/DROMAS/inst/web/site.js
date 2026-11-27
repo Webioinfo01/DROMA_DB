@@ -2908,10 +2908,11 @@ async function rollSurprise() {
       const data = await post("/api/pair", {
         project: drug_project, omic_project, drug, feature,
         feature_type, metric, tumor_type: "all",
-        // The hero card is a deep green plate, so the figure is rendered
-        // for that surface: transparent background, light marks. A white
-        // figure on this card reads as a sheet of paper taped on.
-        surface: "dark"
+        // The hero card is a white plate, so the figure is rendered for that
+        // surface: transparent background, dark marks, the card's own layout
+        // (no panel border, no ticks, no in-figure title). A plain analysis
+        // figure would carry a title and a border the card does not have.
+        surface: "card"
       });
       // A card needs a readable shape: six dots in one group or an AUC
       // pinned at 1.0 draws as an empty panel. Keep the last draw so the

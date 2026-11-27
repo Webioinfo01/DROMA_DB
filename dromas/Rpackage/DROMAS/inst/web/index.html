@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Explore drug response and molecular profiles across cancer cell lines, patient-derived models, and clinical cohorts.">
-  <title>DROMAS | Cancer pharmacogenomics</title>
-  <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css?v=2026-11-23a">
+  <title>droma | Cancer pharmacogenomics</title>
+  <link rel="icon" href="favicon.png" type="image/png">
+  <link rel="stylesheet" href="site.css?v=2026-11-27a">
   <script src="suggestions.js?v=2026-11-23a" defer></script>
   <script src="tables.js?v=2026-11-26a" defer></script>
-  <script src="site.js?v=2026-11-23a" defer></script>
+  <script src="site.js?v=2026-11-27a" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="#overview" aria-label="DROMAS home">
-        <img src="logo.svg" alt="" width="42" height="42">
-        <span>DROMAS</span>
+      <a class="brand" href="#overview" aria-label="droma home">
+        <img src="droma-mark.png" alt="" width="42" height="42">
+        <span>droma</span>
       </a>
       <nav class="site-nav" aria-label="Main navigation">
         <a href="#overview" data-page-link="overview" aria-current="page">Overview</a>
@@ -40,14 +40,15 @@
               <a class="button secondary" href="#analysis">Run an analysis</a>
             </div>
           </div>
-          <!-- Binned sample density from the CCLE pair in droma_v1.0.0.sqlite. -->
+          <!-- The card artwork, drawn by the R package with surface = "card":
+               the same figure a roll produces, on the same CCLE pair. -->
           <figure class="hero-figure" id="hero-figure">
             <figcaption>
               <span class="figure-kicker" id="hero-kicker">CCLE example</span>
               <strong id="hero-title">Paclitaxel and CACNA1H</strong>
             </figcaption>
-            <img id="hero-image" src="ccle-density.webp" width="1080" height="546" alt="Smoothed sample density by standardized CACNA1H expression and paclitaxel AUC. The highest density is among cell lines with low expression.">
-            <p class="figure-note" id="hero-note">467 matched cell lines from the DROMAS reference snapshot</p>
+            <img id="hero-image" src="ccle-density.webp" width="1200" height="607" alt="Sample density by standardized CACNA1H expression and paclitaxel AUC across 467 CCLE cell lines. The highest density is among cell lines with low expression.">
+            <p class="figure-note" id="hero-note">467 matched cell lines from the reference snapshot</p>
             <div class="hero-actions">
               <button class="button secondary" id="hero-surprise" type="button"><span aria-hidden="true">🎲</span> Surprise me</button>
               <a class="text-button hero-open" id="hero-open" href="#pair" hidden>Open in Pair analysis <span aria-hidden="true">&rarr;</span></a>
@@ -725,8 +726,8 @@
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p><strong>DROMAS</strong> <span>Drug Response and Multi-omics Association Analysis</span></p>
-      <p>Named after the crab plover (<i>Dromas ardeola</i>).</p>
+      <p><strong>droma</strong> <span>Drug Response and Multi-omics Association Analysis</span></p>
+      <p>droma is the girl the site is named after; the R package and the API keep the name DROMAS.</p>
     </div>
   </footer>
 </body>
