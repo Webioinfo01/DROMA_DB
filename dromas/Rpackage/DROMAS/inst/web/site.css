@@ -913,6 +913,8 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 #landscape-moa .figures { grid-template-columns: minmax(0, 1fr); }
 #landscape-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 @media (max-width: 760px) {
+  #inventory-plots .figures figure { overflow-x: auto; }
+  #inventory-plots .figures img { min-width: 900px; }
   #landscape-plots { grid-template-columns: minmax(0, 1fr); }
 }
 

@@ -6264,9 +6264,9 @@ async function loadInventoryFigure(view) {
 }
 
 const INVENTORY_CAPTIONS = {
-  matrix: "Omics data collected per dataset (filled dot); faint dot = not collected",
-  counts: "Models and drug names per dataset, log scale (NCI60 lists 54,773 compound names)",
-  tumor_type: "Unique models per tumor type, grouped by organ system (Cellosaurus-deduplicated)"
+  matrix: "Dataset coverage: filled shapes indicate data collected; faint dots indicate data not collected",
+  counts: "Samples and drug names per dataset; totals are dataset entries and include repeats across datasets",
+  tumor_type: "Samples with known tumor type, deduplicated by Cellosaurus ID or sample ID"
 };
 
 async function showInventoryFigure(view) {
@@ -6284,7 +6284,7 @@ async function showInventoryFigure(view) {
     el("inventory-note").hidden = view !== "matrix";
     if (view === "matrix") {
       el("inventory-note").textContent =
-        "Sparse event lists are marked (sparse) in the table and CSV. Event analyses compare drug response by recorded event status.";
+        "CTRDB expression is recorded in the dataset catalogue and stored in the clinical database; clinical responses are stored separately from model drug-response matrices. Event analyses compare response by recorded event status.";
     }
   } catch (error) {
     setStatus("inventory-status", `Could not load figure. ${error.message}`, true);
