@@ -689,8 +689,11 @@ def drug_response_profile(
     project: str | None = None,
     tumor_type: str = "all",
     data_type: str = "all",
+    view: str = "datasets",
+    highlight: str | None = None,
 ) -> list[TextContent | ImageContent]:
-    """Show how one drug's response is distributed across datasets.
+    """Show how one drug's response is distributed across datasets, or
+    grouped inside one dataset.
 
     Returns per-dataset sample counts (n_samples / n_measured) and the
     R-rendered distribution figure the web Drug Feature page shows. Raw
@@ -703,6 +706,14 @@ def drug_response_profile(
         project: restrict to one project; None = every measuring dataset.
         tumor_type: "all" or a tumor type filter.
         data_type: "all" or a model type filter (cell line / organoid ...).
+        view: "datasets" (across datasets, default), "tumor_type",
+            "subtype", "gender", or "age" (donor age against response,
+            with a fitted line). The grouped views need exactly one
+            `project`; read `highlight_options` in the summary for the
+            tumor types that project measures.
+        highlight: optional tumor type to mark in the "tumor_type" and
+            "age" views; one value from `highlight_options`. A name the
+            project does not measure is an error, not a silent no-op.
     """
     params: dict[str, Any] = {
         "drug": drug,
@@ -733,12 +744,22 @@ def drug_response_profile(
     # or tumor/model filter that only narrowed the summary would leave the
     # picture showing a different population than the counts beside it.
     plot_params: dict[str, Any] = {
-        "drug": drug, "metric": metric, "view": "datasets",
+        "drug": drug, "metric": metric, "view": view,
         "tumor_type": tumor_type, "data_type": data_type,
     }
     if project is not None:
         plot_params["project"] = project
-    png = _get("/api/drug_feature_plot", plot_params).get("plot")
+    if highlight is not None:
+        plot_params["highlight"] = highlight
+    plot = _get("/api/drug_feature_plot", plot_params)
+    # The figure states which tumour types it could have marked, so a caller
+    # discovers the valid `highlight` values by asking, not by guessing.
+    blocks.append(_text({
+        "view": plot.get("view", view),
+        "highlight": plot.get("highlight"),
+        "highlight_options": plot.get("highlight_options", []),
+    }))
+    png = plot.get("plot")
     if png:
         blocks.append(_image(png))
     return blocks
