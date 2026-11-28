@@ -5022,7 +5022,8 @@ wireAnalysis("clin", "Validating in clinical cohorts…", async () => {
     : "";
   const clinicalCharts = [
     ["forest", "Effect sizes", "Per-cohort AUROC with the meta-pooled estimate"],
-    ["cohorts", "Cohorts", "Expression by response in each cohort"]
+    ["cohorts", "Cohorts", "Expression by response in each cohort: distribution, box plot and individual samples"],
+    ["roc", "ROC", "Within-cohort ROC curves with AUROC and 95% confidence intervals; score direction is selected separately in each cohort"]
   ];
   const pooledAuc = aucMeta && isFinite(aucMeta.effect_size) ? aucMeta.effect_size : data.roc_auc;
   const aucNote = aucMeta && isFinite(aucMeta.ci_lower)

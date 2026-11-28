@@ -26,7 +26,7 @@ requests and formats responses; all statistics and figures are produced by the
 | `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: compare datasets, return raw `p` and BH-adjusted `q` for studies used in pooling, and draw grid and forest plots |
 | `batch_screen(project, drug, feature_type, metric, p_threshold, ..., use_q)` | F group: screen features or drugs and draw a volcano plot. `features` screens an explicit list. |
 | `batch_screen_advanced(drug_projects, omic_projects, ..., use_q)` | F+ group: screen the anchor across dataset pairs and pool per item. Items testable in one dataset appear in `single_hits`. |
-| `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB cohort validation + ROC & box plots |
+| `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB validation with the AUROC forest, per-cohort violin/box/sample distributions and within-cohort ROC curves with 95% CIs |
 
 ## Metric semantics
 

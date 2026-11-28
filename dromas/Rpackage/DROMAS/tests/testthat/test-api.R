@@ -297,7 +297,7 @@ test_that("dromas_api_batch_advanced() labels and returns the figure's marks", {
                     names(res$plot_data$volcano)))
 })
 
-test_that("dromas_api_clinical() returns the pooled and per-cohort figures", {
+test_that("dromas_api_clinical() returns forest, distributions and cohort ROC", {
   skip_if_no_db()
   skip_if_no_ctrdb()
   con <- dromas_connect(dromas_test_db())
@@ -321,9 +321,14 @@ test_that("dromas_api_clinical() returns the pooled and per-cohort figures", {
   expect_identical(length(res$sample_ledger), 0L)
   # tab 1: forest of per-cohort AUROC + pooled estimate
   # tab 2: one expression panel per cohort
-  expect_setequal(names(res$plots), c("forest", "cohorts"))
+  # tab 3: ROC curves computed within each cohort
+  expect_setequal(names(res$plots), c("forest", "cohorts", "roc"))
   expect_gt(nchar(res$plots$forest), 1000)
   expect_gt(nchar(res$plots$cohorts), 1000)
+  expect_gt(nchar(res$plots$roc), 1000)
+  expect_setequal(names(res$plot_data), c("forest", "cohorts", "roc"))
+  expect_setequal(unique(res$plot_data$roc$cohort), res$data$cohort)
+  expect_equal(nrow(res$plot_data$roc), sum(res$data$n_samples) + nrow(res$data))
   # sample-level rows are consumed by the figure and not shipped as JSON
   expect_null(res$cohort_values)
 })

@@ -283,7 +283,7 @@ async def main() -> None:
         # numbers moved when the CTRDB cohort set was rebuilt.
         assert abs(clinical_data["roc_auc"] - 0.627) < 0.02
         assert abs(clinical_data["merged_roc_auc"] - 0.682) < 0.01
-        assert _count_images(clinical) == 2
+        assert _count_images(clinical) == 3
 
         # Figures can be rendered for a dark background: the web front page
         # needs it and an MCP client may show them in a dark UI.

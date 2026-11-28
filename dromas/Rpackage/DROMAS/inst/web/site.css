@@ -927,6 +927,10 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   margin-block: 12px 16px;
 }
 #cross-plot-grid .figures { max-width: none; }
+#clin-result .figures {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 60rem;
+}
 .result-query { font-size: 1.15rem; font-weight: 650; overflow-wrap: anywhere; }
 .result-query span, .result-counts { color: var(--muted); font-size: 0.95rem; }
 .result-query span { margin-inline-start: 8px; font-weight: 400; }

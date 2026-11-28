@@ -1231,7 +1231,11 @@ def clinical_validate(
 
     Cohorts are compared with Cliff's delta (responders vs non-responders) and
     pooled with an inverse-variance meta-analysis. Returns per-cohort effects,
-    the pooled effect, and two figures (ROC curve, response box plot).
+    the pooled effect, and three manuscript-style figures: the AUROC forest,
+    per-cohort response distributions (violin, box and individual samples),
+    and per-cohort ROC curves with 95% CIs. ROC directions are chosen within
+    each cohort; raw expression from different cohorts is not pooled into
+    one curve. ROC CIs use the forest's Hanley-McNeil logit-scale method.
 
     Two discrimination numbers are reported and they are not interchangeable:
     `roc_auc` is the meta-pooled per-cohort AUC (the headline number, 0.61
@@ -1268,7 +1272,7 @@ def clinical_validate(
         "merged_roc_auc": data.get("merged_roc_auc"),
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("cohorts", "forest", "roc", "box"))
+    blocks += _plot_blocks(data.get("plots"), ("forest", "cohorts", "roc", "box"))
     return blocks
 
 

@@ -1771,7 +1771,8 @@ dromas_api_batch_advanced <- function(con, params) {
 #' @return A list with `data` (per-cohort stats including `auc`), `meta`
 #'   (pooled Cliff's delta), `auc_meta` (pooled AUC), `roc_auc`, `sample_ledger`
 #'   (labelled cohorts excluded or only partially represented, and why),
-#'   `plots` (`forest` = pooled evidence, `cohorts` = per-cohort panels) and
+#'   `plots` (`forest` = pooled evidence, `cohorts` = response distributions,
+#'   `roc` = within-cohort ROC curves) and
 #'   `plot_data` (the table behind each figure).
 #' @export
 dromas_api_clinical <- function(con, ctrdb, params) {
@@ -1799,16 +1800,24 @@ dromas_api_clinical <- function(con, ctrdb, params) {
 
   forest_plot <- plotClinicalAucForest(res)
   cohorts_plot <- plotClinicalCohorts(res)
+  roc_plot <- plotClinicalDrugResponseRoc(res)
   format <- .dromas_param_format(params)
+  n_cohorts <- nrow(res$data)
+  panel_width <- if (n_cohorts == 1L) 6 else 9
+  panel_height <- max(5.5, 3.3 * ceiling(n_cohorts / 3) + 1.5)
   res$plots <- list(
     # Tab 1: the pooled evidence (per-cohort AUCs + meta estimate).
-    # Tab 2: the same cohorts side by side, one panel each.
+    # Tabs 2 and 3 keep distributions and ROC curves within each cohort.
     forest = dromas_to_base64(forest_plot, format = format),
-    cohorts = dromas_to_base64(cohorts_plot, format = format)
+    cohorts = dromas_to_base64(cohorts_plot, format = format,
+                              width = panel_width, height = panel_height),
+    roc = dromas_to_base64(roc_plot, format = format,
+                          width = panel_width, height = panel_height)
   )
   res$plot_data <- list(
     forest = dromas_plot_data(forest_plot),
-    cohorts = dromas_plot_data(cohorts_plot)
+    cohorts = dromas_plot_data(cohorts_plot),
+    roc = dromas_plot_data(roc_plot)
   )
   # sample-level rows back the per-cohort panel; they are not worth shipping
   # over JSON once the figure exists (plot_data carries the plotted subset).

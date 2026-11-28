@@ -18,7 +18,8 @@ dromas_api_clinical(con, ctrdb, params)
 A list with \code{data} (per-cohort stats including \code{auc}), \code{meta}
 (pooled Cliff's delta), \code{auc_meta} (pooled AUC), \code{roc_auc}, \code{sample_ledger}
 (labelled cohorts excluded or only partially represented, and why),
-\code{plots} (\code{forest} = pooled evidence, \code{cohorts} = per-cohort panels) and
+\code{plots} (\code{forest} = pooled evidence, \code{cohorts} = response distributions,
+\code{roc} = within-cohort ROC curves) and
 \code{plot_data} (the table behind each figure).
 }
 \description{
