@@ -146,6 +146,69 @@ NULL
     )
 }
 
+#' Format an effect size the manuscript way
+#'
+#' The minus is U+2212, written as an escape so the source file stays ASCII:
+#' a literal dash in a string reaches the browser as mojibake when the
+#' graphics device locale is not UTF-8.
+#'
+#' @param x A numeric vector.
+#' @param digits Decimal places.
+#' @return A character vector.
+#' @noRd
+.dromas_fmt_num <- function(x, digits = 2) {
+  sub("^-", "\u2212", sprintf(paste0("%.", digits, "f"), x))
+}
+
+#' Format a p-value the manuscript way
+#'
+#' Two significant digits, `< 0.001` below the threshold, the same form the
+#' manuscript panels print.
+#'
+#' @param p A numeric scalar.
+#' @return A character scalar.
+#' @noRd
+.dromas_fmt_p <- function(p) {
+  if (!is.finite(p)) {
+    return("p = NA")
+  }
+  if (p < 0.001) {
+    return("p < 0.001")
+  }
+  sprintf("p = %s", format.pval(p, digits = 2, eps = 0.001))
+}
+
+#' Geometry and text for the forest's value column
+#'
+#' The forest region is laid out from the data, and the value column sits to
+#' its right: the effect with its CI on the first line, the p-value centred
+#' under it on the second. Both share one centre, so a reader cannot attach
+#' the p to the wrong row. Shared by the pair/event forest and the clinical
+#' AUROC forest so the two cannot drift apart.
+#'
+#' @param effect,ci_lower,ci_upper,p Numeric vectors, one row per study.
+#' @return A list with the geometry, the two text columns and the axis-title
+#'   justification that keeps the title under the forest, not under the table.
+#' @noRd
+.dromas_forest_column <- function(effect, ci_lower, ci_upper, p) {
+  span_range <- range(c(ci_lower, ci_upper, 0), na.rm = TRUE)
+  span <- diff(span_range)
+  if (!is.finite(span) || span <= 0) span <- 1
+  forest_x <- c(span_range[1] - 0.03 * span, span_range[2] + 0.03 * span)
+  col_x <- forest_x[2] + 0.30 * span
+  x_max <- forest_x[2] + 0.58 * span
+  list(
+    forest_x = forest_x,
+    col_x = col_x,
+    x_max = x_max,
+    span_range = span_range,
+    title_hjust = (mean(forest_x) - forest_x[1]) / (x_max - forest_x[1]),
+    ci_text = sprintf("%s (%s to %s)", .dromas_fmt_num(effect),
+                      .dromas_fmt_num(ci_lower), .dromas_fmt_num(ci_upper)),
+    p_text = vapply(p, .dromas_fmt_p, character(1))
+  )
+}
+
 #' Is this the front page card layout?
 #'
 #' `"dark"` and `"card"` are the same figure layout on two plates: no panel
@@ -451,6 +514,11 @@ NULL
 
 #' Scatter plot of paired expression and drug response
 #'
+#' The light analysis figure follows the manuscript's panels: one hue for the
+#' points and the fit, censored responses (an IC50 pinned to the assay ceiling)
+#' drawn as triangles and left out of the fit, and an AUC = 1 reference line
+#' when the response is an AUC. The statistics stay in the subtitle.
+#'
 #' @param x Either a list with `expression` and `drug` (one element of
 #'   `analyzeDrugOmicPair()$pairs`) or the full result of
 #'   [analyzeDrugOmicPair()].
@@ -485,6 +553,13 @@ plotCorrelation <- function(x, y = NULL,
   if (!is.null(pair$samples) && length(pair$samples) == nrow(df)) {
     df$sample <- as.character(pair$samples)
   }
+  # A censored response (an IC50 pinned to the assay ceiling) is not a
+  # measurement. The flag travels with the pair, so the figure can draw
+  # those points as triangles and keep them out of the fit instead of
+  # treating the ceiling as a real value.
+  if (!is.null(pair$censor) && length(pair$censor) == nrow(df)) {
+    df$capped <- as.logical(pair$censor)
+  }
   df <- df[is.finite(df$x) & is.finite(df$y), , drop = FALSE]
   # What the figure plots, plus the sample id when the pair carries one:
   # the download is the same points, not a re-query that could disagree.
@@ -492,6 +567,9 @@ plotCorrelation <- function(x, y = NULL,
                           stringsAsFactors = FALSE)
   if (!is.null(df$sample)) {
     plot_data <- cbind(sample = df$sample, plot_data)
+  }
+  if (!is.null(df$capped)) {
+    plot_data$capped <- df$capped %in% TRUE
   }
   test <- suppressWarnings(stats::cor.test(df$x, df$y, method = method))
   subtitle <- sprintf("%s rho = %.3f, p = %.3g, n = %d",
@@ -546,22 +624,61 @@ plotCorrelation <- function(x, y = NULL,
     return(.dromas_with_data(p, plot_data))
   }
 
-  .dromas_with_data(ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-    ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = pal[["point"]]) +
-    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE,
-                         colour = pal[["accent"]], fill = pal[["accent_fill"]],
-                         alpha = 0.15, linewidth = 0.8) +
+  # Manuscript marks: a white-edged point over the fit and its band in the
+  # same hue, an AUC = 1 reference line when the response is an AUC, and
+  # triangles for censored responses. The statistics stay in the subtitle
+  # at the top of the panel -- the position the web figure has always used,
+  # so a reader finds the numbers where they were.
+  paper <- .dromas_paper()
+  organoid <- identical(pair$dataset_type, "PDO")
+  accent <- if (organoid) paper[["amber_dark"]] else paper[["teal_dark"]]
+  band <- if (organoid) paper[["amber"]] else paper[["teal"]]
+  capped <- if (is.null(df$capped)) rep(FALSE, nrow(df)) else df$capped %in% TRUE
+  # A fit through the ceiling would tilt towards the assay's limit, not the
+  # biology; the censored points are drawn but the line uses the measured
+  # ones when there are enough of them.
+  fit_df <- df[!capped, , drop = FALSE]
+  if (nrow(fit_df) < 3L) {
+    fit_df <- df
+  }
+
+  plot <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y))
+  if (identical(pair$drug_metric, "auc")) {
+    plot <- plot + ggplot2::geom_hline(yintercept = 1, linetype = "dashed",
+                                       colour = paper[["ref"]], linewidth = 0.3)
+  }
+  plot <- plot +
+    ggplot2::geom_smooth(
+      data = fit_df, method = "lm", formula = y ~ x, se = TRUE,
+      colour = accent, fill = band, alpha = 0.20, linewidth = 0.7
+    ) +
+    ggplot2::geom_point(
+      data = df[!capped, , drop = FALSE], shape = 21, fill = accent,
+      colour = "white", stroke = 0.25, size = 1.6, alpha = 0.9
+    ) +
     ggplot2::labs(x = x_label, y = y_label, title = title,
                   subtitle = subtitle) +
-    .dromas_theme(surface = surface), plot_data)
+    .dromas_paper_theme()
+  if (any(capped)) {
+    plot <- plot +
+      ggplot2::geom_point(data = df[capped, , drop = FALSE], shape = 24,
+                          fill = band, colour = "white", stroke = 0.25,
+                          size = 1.9) +
+      ggplot2::labs(caption = paste0(
+        format(sum(capped), big.mark = ","), " censored response values ",
+        "(triangles) are shown but excluded from the fit."))
+  }
+  .dromas_with_data(plot, plot_data)
 }
 
 #' Forest plot of per-dataset effects with a pooled estimate
 #'
-#' Study points are sized by random-effects weight. When the pooled result
-#' carries a prediction interval (`pi_lower` / `pi_upper`, k >= 3) it is drawn
-#' as an open diamond behind the pooled point, and heterogeneity (I2, tau2)
-#' is annotated in the subtitle.
+#' Study points are sized by random-effects weight and the pooled estimate is
+#' a coral diamond at the foot of the axis. On the light surface each row also
+#' carries its estimate with the 95% CI and, centred under it, the study's
+#' p-value. When the pooled result carries a prediction interval (`pi_lower` /
+#' `pi_upper`, k >= 3) it is drawn as a pale band behind the pooled row, and
+#' heterogeneity (I2, tau2) is annotated in the subtitle.
 #'
 #' @param x A result of [analyzeDrugOmicPair()] or a data.frame with `study`,
 #'   `effect` and `n`.
@@ -622,10 +739,15 @@ createForestPlot <- function(x, meta = NULL,
   df$size <- 1.6 + 2.6 * df$weight / max(df$weight)
   df$study <- factor(df$study, levels = rev(df$study))
   # The axis shows the display label (CMP (PDO)); the table underneath keeps
-  # the study id.
+  # the study id. "Pooled" is an explicit level at the bottom of the axis --
+  # and the y limits are set from these levels -- so the pooled diamond and
+  # its numbers share one row instead of the scale appending a late level.
+  has_pooled <- !is.null(meta) && is.finite(meta$effect_size)
+  y_levels <- rev(dromas_project_label(levels(df$study)))
+  if (has_pooled) y_levels <- c("Pooled", y_levels)
   df$study_label <- factor(
     dromas_project_label(as.character(df$study)),
-    levels = rev(dromas_project_label(levels(df$study)))
+    levels = y_levels
   )
 
   # prediction interval: open diamonds + pale band at the pooled row. These
@@ -634,21 +756,74 @@ createForestPlot <- function(x, meta = NULL,
   pi_lower <- if (!is.null(meta)) meta$pi_lower else NULL
   has_pi <- !is.null(pi_lower) && is.finite(pi_lower)
 
+  # The light analysis figure follows the manuscript's forest: a warm
+  # frame, slate study marks, a coral pooled diamond, and the numbers in a
+  # column to the right so the eye reads estimate -> interval -> p. Only
+  # the datasets that were actually analysed are drawn; no extra cohort is
+  # added to match a printed panel.
+  light <- identical(surface, "light")
+  paper <- .dromas_paper()
+  if (light) {
+    point_colour <- paper[["slate"]]
+    ci_colour <- paper[["slate"]]
+    pooled_colour <- paper[["coral_dark"]]
+    ref_colour <- paper[["ref"]]
+  } else {
+    point_colour <- pal[["point"]]
+    ci_colour <- pal[["muted"]]
+    pooled_colour <- pal[["accent"]]
+    ref_colour <- pal[["muted"]]
+  }
+
+  # The forest region, and to its right the value column: the effect with
+  # its CI on the first line, the study's p-value centred under it on the
+  # second. Both lines share one centre, so the p sits under the estimate
+  # it belongs to, and they straddle the row's own y, so the pair stays
+  # centred on the row instead of sinking towards the next one.
+  #
+  # The per-study p travels with the pair/event table as `p`; a caller that
+  # supplies only effects and n gets the asymptotic p the CI already
+  # implies, so the column can never disagree with the interval beside it.
+  study_p <- if ("p" %in% names(x)) {
+    as.numeric(x$p)
+  } else if ("p_value" %in% names(x)) {
+    as.numeric(x$p_value)
+  } else if (condis) {
+    2 * stats::pnorm(-abs(df$effect / sqrt((1 - df$effect^2) *
+                                             (x$n1 + x$n2 + 1) /
+                                             (12 * x$n1 * x$n2))))
+  } else {
+    2 * stats::pnorm(-abs(.dromas_fisher_z(df$effect) *
+                            sqrt(pmax(df$n - 3, 1))))
+  }
+  column <- .dromas_forest_column(df$effect, df$ci_lower, df$ci_upper, study_p)
+  forest_x <- column$forest_x
+  col_x <- column$col_x
+  x_max <- column$x_max
+  title_hjust <- column$title_hjust
+  effect_range <- column$span_range
+  effect_breaks <- pretty(c(effect_range, 0), n = 5)
+  effect_breaks <- effect_breaks[effect_breaks >= forest_x[1] &
+                                   effect_breaks <= forest_x[2]]
+  df$ci_text <- column$ci_text
+  df$p_text <- column$p_text
+
   p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study_label)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
-                        colour = pal[["muted"]]) +
+                        colour = ref_colour) +
     ggplot2::geom_errorbar(
       ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-      orientation = "y", width = 0.15, colour = pal[["muted"]]
+      orientation = "y", width = 0.15, colour = ci_colour
     ) +
     ggplot2::geom_point(ggplot2::aes(x = .data$effect, size = .data$size),
-                        colour = pal[["point"]]) +
+                        colour = point_colour) +
     ggplot2::scale_size_identity()
 
+  pooled_text <- NULL
   if (!is.null(meta) && is.finite(meta$effect_size)) {
     pooled <- data.frame(
       study = "Pooled",
-      study_label = "Pooled",
+      study_label = factor("Pooled", levels = y_levels),
       effect = meta$effect_size,
       ci_lower = meta$ci_lower,
       ci_upper = meta$ci_upper,
@@ -660,26 +835,39 @@ createForestPlot <- function(x, meta = NULL,
     }
     p <- p +
       ggplot2::geom_point(data = pooled, ggplot2::aes(x = .data$effect),
-                          shape = 23, size = 3.4, fill = pal[["accent"]]) +
+                          shape = 23, size = 3.4, fill = pooled_colour,
+                          colour = "white", stroke = 0.25) +
       ggplot2::geom_errorbar(
         data = pooled,
         ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-        orientation = "y", width = 0.12, colour = pal[["accent"]], linewidth = 0.9
+        orientation = "y", width = 0.12, colour = pooled_colour, linewidth = 0.9
       ) +
-      ggplot2::geom_hline(yintercept = 0.5, linetype = "dotted",
-                          colour = pal[["muted"]])
+      ggplot2::geom_hline(yintercept = 1.5, linetype = "dotted",
+                          colour = ref_colour)
+    pooled_text <- data.frame(
+      study_label = factor("Pooled", levels = y_levels),
+      ci_text = .dromas_forest_column(
+        meta$effect_size, meta$ci_lower, meta$ci_upper, meta$p_value
+      )$ci_text,
+      p_text = .dromas_fmt_p(meta$p_value),
+      stringsAsFactors = FALSE
+    )
   }
 
   if (has_pi) {
+    # The prediction interval is the spread a future study would land in, so
+    # it belongs behind the pooled row, not on a row of its own: the paper
+    # forest has no extra row and neither does this one.
+    pi_y <- 1
     p <- p +
       ggplot2::annotate(
         "segment", x = meta$pi_lower, xend = meta$pi_upper,
-        y = 0.5, yend = 0.5, linetype = "solid", colour = pal[["accent"]],
+        y = pi_y, yend = pi_y, linetype = "solid", colour = pooled_colour,
         linewidth = 2.2, alpha = 0.18
       ) +
       ggplot2::annotate(
-        "point", x = c(meta$pi_lower, meta$pi_upper), y = 0.5,
-        shape = 18, size = 2.6, colour = pal[["accent"]], alpha = 0.45
+        "point", x = c(meta$pi_lower, meta$pi_upper), y = pi_y,
+        shape = 18, size = 2.6, colour = pooled_colour, alpha = 0.45
       )
   }
 
@@ -717,10 +905,52 @@ createForestPlot <- function(x, meta = NULL,
                        meta$effect_size, ci, p_text)
   }
 
-  p +
+  p <- p +
     ggplot2::labs(x = effect_label, y = NULL, title = title,
                   subtitle = subtitle, caption = caption) +
-    .dromas_theme(surface = surface)
+    ggplot2::scale_y_discrete(limits = y_levels)
+
+  if (!light) {
+    return(p + .dromas_theme(surface = surface))
+  }
+
+  # Value column (light only): the same two-line block per row, plus the
+  # pooled row when it exists. The x range carries the column, so the axis
+  # breaks stay inside the forest and the axis title is nudged under it
+  # rather than under the whole framed panel.
+  p <- p +
+    ggplot2::geom_text(
+      ggplot2::aes(x = col_x, label = .data$ci_text),
+      hjust = 0.5, nudge_y = 0.18, size = 3.0, colour = "black"
+    ) +
+    ggplot2::geom_text(
+      ggplot2::aes(x = col_x, label = .data$p_text),
+      hjust = 0.5, nudge_y = -0.18, size = 2.7, colour = "grey30"
+    )
+  if (!is.null(pooled_text)) {
+    p <- p +
+      ggplot2::geom_text(
+        data = pooled_text, ggplot2::aes(x = col_x, label = .data$ci_text),
+        hjust = 0.5, nudge_y = 0.18, size = 3.0, colour = "black",
+        fontface = "bold"
+      ) +
+      ggplot2::geom_text(
+        data = pooled_text, ggplot2::aes(x = col_x, label = .data$p_text),
+        hjust = 0.5, nudge_y = -0.18, size = 2.7, colour = "grey30",
+        fontface = "bold"
+      )
+  }
+  p +
+    ggplot2::scale_x_continuous(
+      limits = c(forest_x[1], x_max),
+      breaks = effect_breaks
+    ) +
+    .dromas_paper_theme() +
+    ggplot2::theme(
+      axis.title.x = ggplot2::element_text(hjust = title_hjust),
+      panel.grid.major.x = ggplot2::element_line(colour = paper[["grid"]],
+                                                 linewidth = 0.2)
+    )
 }
 
 #' The rows a volcano labels, and the names it could not find
@@ -946,8 +1176,10 @@ plotClinicalDrugResponseRoc <- function(x, title = "Clinical response ROC") {
 #' Forest plot of per-cohort discrimination with the pooled estimate
 #'
 #' One row per cohort: its AUC with a 95% CI (Hanley-McNeil standard error,
-#' logit scale) sized by inverse-variance weight, plus the meta-pooled AUC as an
-#' open diamond. The dashed line at 0.5 is "no discrimination".
+#' logit scale) sized by inverse-variance weight, plus the meta-pooled AUC as a
+#' coral diamond at the foot of the axis. Each row prints its estimate with the
+#' CI and, centred under it, the p-value for AUROC = 0.5. The dashed line at
+#' 0.5 is "no discrimination".
 #'
 #' @param x A result of [analyzeClinicalDrugResponse()].
 #' @param title Plot title.
@@ -974,35 +1206,77 @@ plotClinicalAucForest <- function(x, title = "Discrimination by cohort") {
   df$weight <- 100 * w / sum(w)
   df$size <- 1.6 + 2.6 * df$weight / max(df$weight)
   df$study <- factor(df$study, levels = rev(df$study))
-
+  # Same layout as createForestPlot(): "Pooled" is an explicit level at the
+  # bottom, and the y limits come from these levels, so the pooled diamond
+  # and its numbers share one row.
   meta <- x$auc_meta
-  p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study)) +
+  has_pooled <- !is.null(meta) && is.finite(meta$effect_size)
+  y_levels <- rev(dromas_project_label(levels(df$study)))
+  if (has_pooled) y_levels <- c("Pooled", y_levels)
+  df$study_label <- factor(
+    dromas_project_label(as.character(df$study)),
+    levels = y_levels
+  )
+
+  # Same manuscript forest as createForestPlot(): slate cohorts, a coral
+  # pooled diamond, and the estimate / p in a column to the right. The p
+  # beside a cohort's AUROC tests AUROC = 0.5 on the logit scale -- the same
+  # test the interval around it is built from -- not the Cliff's delta p the
+  # cohort table also carries.
+  paper <- .dromas_paper()
+  cohort_p <- 2 * stats::pnorm(-abs(z / se_logit))
+  column <- .dromas_forest_column(df$auc, df$ci_lower, df$ci_upper, cohort_p)
+  forest_x <- column$forest_x
+  col_x <- column$col_x
+  x_max <- column$x_max
+  title_hjust <- column$title_hjust
+  effect_breaks <- seq(0, 1, 0.25)
+  effect_breaks <- effect_breaks[effect_breaks >= forest_x[1] &
+                                   effect_breaks <= forest_x[2]]
+  df$ci_text <- column$ci_text
+  df$p_text <- column$p_text
+
+  p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study_label)) +
     ggplot2::geom_vline(xintercept = 0.5, linetype = "dashed",
-                        colour = "grey50") +
+                        colour = paper[["ref"]]) +
     ggplot2::geom_errorbar(
       ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-      orientation = "y", width = 0.15, colour = "grey35"
+      orientation = "y", width = 0.15, colour = paper[["slate"]]
     ) +
     ggplot2::geom_point(ggplot2::aes(x = .data$auc, size = .data$size),
-                        colour = "#2C6E9B") +
-    ggplot2::scale_size_identity() +
-    ggplot2::scale_x_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25))
+                        colour = paper[["slate"]]) +
+    ggplot2::scale_size_identity()
 
+  pooled_text <- NULL
   if (!is.null(meta) && is.finite(meta$effect_size)) {
     pooled <- data.frame(
       study = "Pooled",
+      study_label = factor("Pooled", levels = y_levels),
       auc = meta$effect_size,
       ci_lower = if (is.finite(meta$ci_lower)) meta$ci_lower else meta$effect_size,
       ci_upper = if (is.finite(meta$ci_upper)) meta$ci_upper else meta$effect_size
     )
     p <- p +
       ggplot2::geom_point(data = pooled, ggplot2::aes(x = .data$auc),
-                          shape = 23, size = 3.4, fill = "#B23A48") +
+                          shape = 23, size = 3.4, fill = paper[["coral_dark"]],
+                          colour = "white", stroke = 0.25) +
       ggplot2::geom_errorbar(
         data = pooled,
         ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-        orientation = "y", width = 0.12, colour = "#B23A48", linewidth = 0.9
-      )
+        orientation = "y", width = 0.12, colour = paper[["coral_dark"]],
+        linewidth = 0.9
+      ) +
+      ggplot2::geom_hline(yintercept = 1.5, linetype = "dotted",
+                          colour = paper[["ref"]])
+    pooled_text <- data.frame(
+      study_label = factor("Pooled", levels = y_levels),
+      ci_text = .dromas_forest_column(
+        meta$effect_size, pooled$ci_lower[[1]], pooled$ci_upper[[1]],
+        if (is.finite(meta$p_value)) meta$p_value else NA_real_
+      )$ci_text,
+      p_text = .dromas_fmt_p(if (is.finite(meta$p_value)) meta$p_value else NA_real_),
+      stringsAsFactors = FALSE
+    )
   }
 
   subtitle <- if (!is.null(meta)) {
@@ -1017,9 +1291,42 @@ plotClinicalAucForest <- function(x, title = "Discrimination by cohort") {
     ""
   }
 
-  p + ggplot2::labs(x = "AUROC (expression vs response)", y = NULL,
-                    title = title, subtitle = subtitle) +
-    .dromas_theme()
+  p <- p +
+    ggplot2::geom_text(
+      ggplot2::aes(x = col_x, label = .data$ci_text),
+      hjust = 0.5, nudge_y = 0.18, size = 3.0, colour = "black"
+    ) +
+    ggplot2::geom_text(
+      ggplot2::aes(x = col_x, label = .data$p_text),
+      hjust = 0.5, nudge_y = -0.18, size = 2.7, colour = "grey30"
+    )
+  if (!is.null(pooled_text)) {
+    p <- p +
+      ggplot2::geom_text(
+        data = pooled_text, ggplot2::aes(x = col_x, label = .data$ci_text),
+        hjust = 0.5, nudge_y = 0.18, size = 3.0, colour = "black",
+        fontface = "bold"
+      ) +
+      ggplot2::geom_text(
+        data = pooled_text, ggplot2::aes(x = col_x, label = .data$p_text),
+        hjust = 0.5, nudge_y = -0.18, size = 2.7, colour = "grey30",
+        fontface = "bold"
+      )
+  }
+  p +
+    ggplot2::scale_x_continuous(
+      limits = c(forest_x[1], x_max),
+      breaks = effect_breaks
+    ) +
+    ggplot2::labs(x = "AUROC (expression vs response)", y = NULL,
+                  title = title, subtitle = subtitle) +
+    ggplot2::scale_y_discrete(limits = y_levels) +
+    .dromas_paper_theme() +
+    ggplot2::theme(
+      axis.title.x = ggplot2::element_text(hjust = title_hjust),
+      panel.grid.major.x = ggplot2::element_line(colour = paper[["grid"]],
+                                                 linewidth = 0.2)
+    )
 }
 
 #' Per-cohort panels of expression by response
@@ -1124,8 +1431,12 @@ plotGroupComparison <- function(x, yes = NULL,
 
 #' Box plot comparing two groups (event vs no-record)
 #'
-#' Reference style (DROMA_R plotGroupComparison): box + jitter with the
-#' Wilcoxon p-value in the subtitle.
+#' The light analysis figure is the manuscript's event panel: a violin for the
+#' shape, a narrow box for the median and IQR, and one dot per sample, with the
+#' Wilcoxon test and Cliff's delta on a bracket over the groups. The `"dark"`
+#' and `"card"` surfaces keep the reference style (DROMA_R
+#' plotGroupComparison): box + jitter with the Wilcoxon p-value in the
+#' subtitle.
 #'
 #' @param x A per-project result of [analyzeDrugEventPair()] (a list with
 #'   `event_values` and `no_values`), or a numeric vector of no-event values.
@@ -1177,24 +1488,91 @@ plotEventComparison <- function(x, event_values = NULL,
     ))
   }
 
-  ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
-                                   fill = .data$group)) +
-    ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                          colour = pal[["box_line"]]) +
-    ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
-                         colour = pal[["jitter"]]) +
-    ggplot2::scale_fill_manual(values = pal[["box_fill"]],
-                               guide = "none") +
+  if (!identical(surface, "light")) {
+    return(ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
+                                             fill = .data$group)) +
+      ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
+                            colour = pal[["box_line"]]) +
+      ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
+                           colour = pal[["jitter"]]) +
+      ggplot2::scale_fill_manual(values = pal[["box_fill"]],
+                                 guide = "none") +
+      ggplot2::labs(x = NULL, y = y_label, title = title,
+                    subtitle = paste(c(
+                      sprintf("Wilcoxon p = %.3g", test$p.value), subtitle
+                    ), collapse = "\n")) +
+      .dromas_theme(surface = surface))
+  }
+
+  # Manuscript style: a violin for the shape, a narrow box for the median
+  # and IQR, and every sample as a white-edged dot on top. The test moves
+  # from the subtitle to a bracket over the two groups, where the reader
+  # compares them.
+  paper <- .dromas_paper()
+  group_fill <- c(paper[["cobalt"]], paper[["coral"]])
+  group_line <- c(paper[["cobalt_dark"]], paper[["coral_dark"]])
+  names(group_fill) <- names(group_line) <- levels(df$group)
+  delta <- if (is.list(x) && !is.null(x$effect) && is.finite(x$effect)) {
+    x$effect
+  } else {
+    NA_real_
+  }
+
+  plot <- ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value))
+  # An AUC = 1 ceiling only means something when both groups sit in the
+  # response's own range; a log10(IC50) panel gets no such line.
+  rng <- range(df$value, na.rm = TRUE)
+  is_response_range <- is.finite(rng[1]) && rng[1] >= 0 && rng[2] <= 1
+  if (is_response_range) {
+    plot <- plot + ggplot2::geom_hline(yintercept = 1, linetype = "dashed",
+                                       colour = paper[["ref"]], linewidth = 0.3)
+  }
+  plot <- plot +
+    ggplot2::geom_violin(ggplot2::aes(fill = .data$group), width = 0.66,
+                         trim = TRUE, alpha = 0.14, colour = NA) +
+    ggplot2::geom_boxplot(ggplot2::aes(fill = .data$group,
+                                       colour = .data$group),
+                          width = 0.28, alpha = 0.24, linewidth = 0.35,
+                          outlier.shape = NA) +
+    ggbeeswarm::geom_quasirandom(ggplot2::aes(fill = .data$group),
+                                 shape = 21, colour = "white", stroke = 0.22,
+                                 size = 1.45, width = 0.16, alpha = 0.88) +
+    ggplot2::scale_fill_manual(values = group_fill, guide = "none") +
+    ggplot2::scale_colour_manual(values = group_line, guide = "none") +
     ggplot2::labs(x = NULL, y = y_label, title = title,
-                  subtitle = paste(c(
-                    sprintf("Wilcoxon p = %.3g", test$p.value), subtitle
-                  ), collapse = "\n")) +
-    .dromas_theme(surface = surface)
+                  subtitle = subtitle)
+
+  # The bracket: a thin bar over the two groups with the test and the
+  # effect size, the same annotation the manuscript's panel d carries.
+  span <- diff(rng)
+  if (!is.finite(span) || span <= 0) span <- 1
+  tip <- rng[2] + 0.02 * span
+  bar <- rng[2] + 0.06 * span
+  label <- if (is.finite(delta)) {
+    sprintf("Wilcoxon %s, \u03b4 = %s", .dromas_fmt_p(test$p.value),
+            .dromas_fmt_num(delta))
+  } else {
+    sprintf("Wilcoxon %s", .dromas_fmt_p(test$p.value))
+  }
+  plot +
+    ggplot2::annotate("segment", x = 1, xend = 2, y = bar, yend = bar,
+                      colour = "black", linewidth = 0.3) +
+    ggplot2::annotate("segment", x = c(1, 2), xend = c(1, 2),
+                      y = c(tip, tip), yend = c(bar, bar),
+                      colour = "black", linewidth = 0.3) +
+    ggplot2::annotate("text", x = 1.5, y = bar + 0.015 * span, label = label,
+                      vjust = 0, size = 3.0, colour = paper[["ink"]]) +
+    ggplot2::scale_y_continuous(
+      expand = ggplot2::expansion(mult = c(0.04, 0.16))
+    ) +
+    .dromas_paper_theme()
 }
 
 #' Multi-panel event comparison grid
 #'
-#' One box-plot panel per project, in the style of [plotMultipleCorrelations()].
+#' One panel per project, in the style of [plotMultipleCorrelations()]: the
+#' manuscript's violin + box + dots on the light surface, the reference box +
+#' jitter on the dark and card surfaces.
 #'
 #' @param pairs Named list of per-project event results.
 #' @inheritParams plotEventComparison
@@ -1205,6 +1583,10 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
                                          surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
+  light <- identical(surface, "light")
+  paper <- .dromas_paper()
+  group_fill <- c(paper[["cobalt"]], paper[["coral"]])
+  group_line <- c(paper[["cobalt_dark"]], paper[["coral_dark"]])
   parts <- lapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
     sub <- sprintf("%s\nCliff's delta = %.3f, p = %.3g, n = %d+%d",
@@ -1217,16 +1599,35 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
       value = c(as.numeric(p$no_values), as.numeric(p$event_values))
     )
     df <- df[is.finite(df$value), , drop = FALSE]
-    ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
-                                     fill = .data$group)) +
-      ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                            colour = pal[["box_line"]]) +
-      ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.5,
-                           colour = pal[["jitter"]]) +
-      ggplot2::scale_fill_manual(values = pal[["box_fill"]],
-                                 guide = "none") +
-      ggplot2::labs(subtitle = sub) +
-      .dromas_theme(compact = TRUE, surface = surface)
+    base <- ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value))
+    if (light) {
+      base +
+        ggplot2::geom_violin(ggplot2::aes(fill = .data$group), width = 0.66,
+                             trim = TRUE, alpha = 0.14, colour = NA) +
+        ggplot2::geom_boxplot(ggplot2::aes(fill = .data$group,
+                                           colour = .data$group),
+                              width = 0.28, alpha = 0.24, linewidth = 0.3,
+                              outlier.shape = NA) +
+        ggbeeswarm::geom_quasirandom(ggplot2::aes(fill = .data$group),
+                                     shape = 21, colour = "white",
+                                     stroke = 0.2, size = 1.0, width = 0.16,
+                                     alpha = 0.85) +
+        ggplot2::scale_fill_manual(values = group_fill, guide = "none") +
+        ggplot2::scale_colour_manual(values = group_line, guide = "none") +
+        ggplot2::labs(subtitle = sub) +
+        .dromas_paper_theme(base_size = 8)
+    } else {
+      base +
+        ggplot2::geom_boxplot(ggplot2::aes(fill = .data$group), width = 0.5,
+                              outlier.shape = NA, alpha = 0.5,
+                              colour = pal[["box_line"]]) +
+        ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.5,
+                             colour = pal[["jitter"]]) +
+        ggplot2::scale_fill_manual(values = pal[["box_fill"]],
+                                   guide = "none") +
+        ggplot2::labs(subtitle = sub) +
+        .dromas_theme(compact = TRUE, surface = surface)
+    }
   })
   names(parts) <- names(pairs)
 
@@ -1271,19 +1672,34 @@ plotMultipleCorrelations <- function(pairs, x_label = "Expression",
             p$n_samples)
   }, character(1))
 
-  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-    ggplot2::geom_point(alpha = 0.45, size = 1, colour = pal[["point"]]) +
-    ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
-                         colour = pal[["fit"]], linewidth = 0.7) +
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y))
+  if (identical(surface, "light")) {
+    # Manuscript marks; the per-panel rho/p/n stays in the facet strip at
+    # the top, the position the web figure has always used.
+    paper <- .dromas_paper()
+    p <- p +
+      ggplot2::geom_point(shape = 21, fill = paper[["teal_dark"]],
+                          colour = "white", stroke = 0.2, size = 1.3,
+                          alpha = 0.9) +
+      ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                           colour = paper[["teal_dark"]], linewidth = 0.6) +
+      ggplot2::labs(x = x_label, y = y_label) +
+      .dromas_paper_theme()
+  } else {
+    p <- p +
+      ggplot2::geom_point(alpha = 0.45, size = 1, colour = pal[["point"]]) +
+      ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                           colour = pal[["fit"]], linewidth = 0.7) +
+      ggplot2::labs(x = x_label, y = y_label) +
+      .dromas_theme(surface = surface)
+  }
+  p +
     ggplot2::facet_wrap(
       ~dataset, scales = if (common_axes) "fixed" else "free",
       nrow = nrow,
       labeller = ggplot2::as_labeller(subtitles,
                                       default = function(x) x)
-    ) +
-    ggplot2::labs(x = x_label, y = y_label) +
-    .dromas_theme(surface = surface)
-  p
+    )
 }
 
 #' Multi-panel grid of drug x omic dataset combinations
@@ -1319,8 +1735,10 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
   # Built once: the theme is the same object for every panel, and building it
   # (theme_bw() + theme()) costs more than the rest of a panel. With one
   # theme and patchwork adding the labels to all panels, nothing about the
-  # picture depends on which panel the theme was first attached to.
-  theme <- .dromas_theme(compact = TRUE)
+  # picture depends on which panel the theme was first attached to. The
+  # per-panel rho/p/n stays in the subtitle at the top of each panel.
+  paper <- .dromas_paper()
+  theme <- .dromas_paper_theme(base_size = 8)
   parts <- lapply(names(pairs), function(nm) {
     p <- pairs[[nm]]
     sub <- sprintf("rho = %.3f, p = %.3g, n = %d", p$effect,
@@ -1328,9 +1746,11 @@ plotCrossCombinationGrid <- function(x, x_label = "Feature value",
                    p$n_samples)
     df <- data.frame(x = as.numeric(p$expression), y = as.numeric(p$drug))
     ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-      ggplot2::geom_point(alpha = 0.45, size = 1, colour = "#2C6E9B") +
+      ggplot2::geom_point(shape = 21, fill = paper[["teal_dark"]],
+                          colour = "white", stroke = 0.2, size = 1.1,
+                          alpha = 0.9) +
       ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
-                           colour = "#B23A48", linewidth = 0.7) +
+                           colour = paper[["teal_dark"]], linewidth = 0.6) +
       ggplot2::labs(subtitle = sub) +
       theme
   })

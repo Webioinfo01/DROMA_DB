@@ -24,5 +24,7 @@ plotMultipleEventComparisons(
 A ggplot object.
 }
 \description{
-One box-plot panel per project, in the style of \code{\link[=plotMultipleCorrelations]{plotMultipleCorrelations()}}.
+One panel per project, in the style of \code{\link[=plotMultipleCorrelations]{plotMultipleCorrelations()}}: the
+manuscript's violin + box + dots on the light surface, the reference box +
+jitter on the dark and card surfaces.
 }

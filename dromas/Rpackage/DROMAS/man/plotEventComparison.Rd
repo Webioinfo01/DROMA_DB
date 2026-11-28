@@ -34,6 +34,10 @@ plotEventComparison(
 A ggplot object.
 }
 \description{
-Reference style (DROMA_R plotGroupComparison): box + jitter with the
-Wilcoxon p-value in the subtitle.
+The light analysis figure is the manuscript's event panel: a violin for the
+shape, a narrow box for the median and IQR, and one dot per sample, with the
+Wilcoxon test and Cliff's delta on a bracket over the groups. The \code{"dark"}
+and \code{"card"} surfaces keep the reference style (DROMA_R
+plotGroupComparison): box + jitter with the Wilcoxon p-value in the
+subtitle.
 }

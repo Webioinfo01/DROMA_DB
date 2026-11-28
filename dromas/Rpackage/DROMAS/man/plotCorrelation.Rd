@@ -35,5 +35,8 @@ dark marks). The two card surfaces draw the hero's KDE density bands.}
 A ggplot object.
 }
 \description{
-Scatter plot of paired expression and drug response
+The light analysis figure follows the manuscript's panels: one hue for the
+points and the fit, censored responses (an IC50 pinned to the assay ceiling)
+drawn as triangles and left out of the fit, and an AUC = 1 reference line
+when the response is an AUC. The statistics stay in the subtitle.
 }

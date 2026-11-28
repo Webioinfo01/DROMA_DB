@@ -29,8 +29,10 @@ createForestPlot(
 A ggplot object.
 }
 \description{
-Study points are sized by random-effects weight. When the pooled result
-carries a prediction interval (\code{pi_lower} / \code{pi_upper}, k >= 3) it is drawn
-as an open diamond behind the pooled point, and heterogeneity (I2, tau2)
-is annotated in the subtitle.
+Study points are sized by random-effects weight and the pooled estimate is
+a coral diamond at the foot of the axis. On the light surface each row also
+carries its estimate with the 95\% CI and, centred under it, the study's
+p-value. When the pooled result carries a prediction interval (\code{pi_lower} /
+\code{pi_upper}, k >= 3) it is drawn as a pale band behind the pooled row, and
+heterogeneity (I2, tau2) is annotated in the subtitle.
 }

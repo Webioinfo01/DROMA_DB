@@ -35,7 +35,7 @@ test_that("plotCrossCombinationGrid() builds the theme once, whatever the number
   res <- grid_result(con)
   expect_gt(length(res$pairs), 1L)
 
-  n <- count_calls(".dromas_theme", plotCrossCombinationGrid(res))
+  n <- count_calls(".dromas_paper_theme", plotCrossCombinationGrid(res))
   expect_identical(n, 1L)
 })
 
@@ -63,6 +63,6 @@ test_that("plotCrossCombinationGrid() shows every combination, by position", {
     expect_identical(panel$labels$y, "Drug response")
     expect_identical(unname(vapply(panel$layers, function(l) class(l$geom)[[1]], character(1))),
                      c("GeomPoint", "GeomSmooth"))
-    expect_true(identical(panel$theme, DROMAS:::.dromas_theme(compact = TRUE)))
+    expect_true(identical(panel$theme, DROMAS:::.dromas_paper_theme(base_size = 8)))
   }
 })

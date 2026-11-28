@@ -242,6 +242,36 @@ test_that("createForestPlot() writes the pooled estimate at the bottom", {
   expect_false(grepl("95% CI", single$labels$caption))
 })
 
+test_that("createForestPlot() puts the estimate and its p in one right column", {
+  stats <- data.frame(
+    study = c("A x B", "C x D", "E x F"),
+    effect = c(0.30, 0.45, 0.20),
+    p = c(0.01, 0.02, 0.20),
+    n = c(100L, 80L, 60L),
+    stringsAsFactors = FALSE
+  )
+  p <- createForestPlot(stats)
+
+  # Pooled is the bottom row, and the only coral mark in the figure.
+  b <- ggplot2::ggplot_build(p)
+  expect_equal(b$layout$panel_params[[1]]$y$get_labels()[[1]], "Pooled")
+  diamonds <- Filter(
+    function(l) inherits(l$geom, "GeomPoint") &&
+      identical(l$aes_params$shape, 23),
+    p$layers
+  )
+  expect_length(diamonds, 1L)
+  expect_equal(diamonds[[1]]$aes_params$fill,
+               unname(DROMAS:::.dromas_paper()[["coral_dark"]]))
+
+  # Two lines per row, sharing one centre: the interval above, its p below.
+  text <- Filter(function(d) all(c("label", "x", "y") %in% names(d)), b$data)
+  expect_length(text, 4L)  # estimate + p, for the studies and for Pooled
+  expect_equal(unique(text[[1]]$x), unique(text[[2]]$x))
+  expect_true(all(grepl("^p = ", text[[2]]$label)))
+  expect_equal(unique(text[[3]]$x), unique(text[[4]]$x))
+})
+
 test_that("plotClinicalDrugResponseRoc() and plotGroupComparison() work", {
   skip_if_no_db()
   skip_if_no_ctrdb()
@@ -296,7 +326,20 @@ test_that("surface = 'dark' changes marks but keeps the light default", {
     if (!length(hit)) return(NA_character_)
     hit[[1]]$aes_params$colour %||% NA_character_
   }
-  expect_equal(layer_colour(light, "GeomPoint"), "#2C6E9B")
+  # The light scatter is the manuscript panel: one hue for the points and the
+  # fit, a white edge around each point, and an AUC = 1 dash only when the
+  # response is an AUC.
+  light_point <- Filter(function(l) inherits(l$geom, "GeomPoint"), light$layers)[[1]]
+  expect_equal(light_point$aes_params$shape, 21)
+  expect_equal(light_point$aes_params$fill,
+               unname(DROMAS:::.dromas_paper()[["teal_dark"]]))
+  expect_equal(light_point$aes_params$colour, "white")
+  # A PDO pair is the amber series, so the two dataset types never share a hue.
+  organoid <- list(expression = rnorm(30), drug = rnorm(30), dataset_type = "PDO")
+  amber <- Filter(function(l) inherits(l$geom, "GeomPoint"),
+                  plotCorrelation(organoid)$layers)[[1]]
+  expect_equal(amber$aes_params$fill,
+               unname(DROMAS:::.dromas_paper()[["amber_dark"]]))
   # The dark figure is the card style: translucent tint marks and the KDE
   # drawn as nested filled bands with a thin contour at each band edge --
   # never a white line on the green plate.

@@ -16,6 +16,8 @@ A ggplot object.
 }
 \description{
 One row per cohort: its AUC with a 95\% CI (Hanley-McNeil standard error,
-logit scale) sized by inverse-variance weight, plus the meta-pooled AUC as an
-open diamond. The dashed line at 0.5 is "no discrimination".
+logit scale) sized by inverse-variance weight, plus the meta-pooled AUC as a
+coral diamond at the foot of the axis. Each row prints its estimate with the
+CI and, centred under it, the p-value for AUROC = 0.5. The dashed line at
+0.5 is "no discrimination".
 }
