@@ -5487,7 +5487,8 @@ function renderDrugFeature(data, query) {
     query: { ...query, drug },
     datasets,
     view: "datasets",
-    plotProject: datasets[0].project
+    plotProject: datasets[0].project,
+    highlight: ""
   };
   const context = [drug, metricLabel(query.metric)];
   if (query.data_type !== "all") context.push(modelLabel(query.data_type));
@@ -5498,6 +5499,7 @@ function renderDrugFeature(data, query) {
   syncDfViewButtons("datasets");
   syncDfViewAvailability();
   syncDfPlotProjects();
+  syncDfHighlight();
   const results = el("df-results");
   results.hidden = false;
   loadDfPlot();
@@ -5570,9 +5572,10 @@ const dfPlotCache = new Map();
 let dfPlotRequest = null;
 
 // Same thresholds as plotDrugFeatureGroups(): a group needs five measured
-// values to be drawn, and age needs four bins' worth of annotated samples.
+// values to be drawn, and the age view needs enough annotated samples to
+// fit a line and report a correlation.
 const DF_MIN_GROUP = 5;
-const DF_AGE_BINS = 4;
+const DF_AGE_MIN = 20;
 
 // A new query resets the figure to the by-dataset view, so the switch must
 // show that too instead of keeping a pressed view that is no longer drawn.
@@ -5589,7 +5592,7 @@ function dfGroupCounts(dataset, view) {
   const rows = dataset?.values || [];
   if (view === "age") {
     const n = rows.filter(row => Number.isFinite(row.age)).length;
-    return { n, ok: n >= DF_MIN_GROUP * DF_AGE_BINS, unit: "aged samples" };
+    return { n, ok: n >= DF_AGE_MIN, unit: "aged samples" };
   }
   const counts = new Map();
   for (const row of rows) {
@@ -5622,7 +5625,7 @@ function syncDfViewAvailability() {
       button.removeAttribute("title");
     } else {
       button.title = view === "age"
-        ? `No dataset has ${DF_MIN_GROUP * DF_AGE_BINS} aged samples`
+        ? `No dataset has ${DF_AGE_MIN} aged samples`
         : `No dataset has two ${view === "gender" ? "gender" : "tumour type"} groups with ${DF_MIN_GROUP}+ measured samples`;
     }
   }
@@ -5654,6 +5657,51 @@ function syncDfPlotProjects() {
     project => labels.get(project) || project);
 }
 
+// The views whose figure can mark one tumour type. The by-dataset view
+// draws datasets, not tumour types, so there is nothing to mark.
+const DF_HIGHLIGHT_VIEWS = new Set(["tumor_type", "age"]);
+
+// The tumour types a dataset measures, in the order the axis would show
+// them. These are the only names the server accepts, so the list is built
+// from the values the result carries.
+function dfHighlightOptions(dataset) {
+  const rows = dataset?.values || [];
+  const counts = new Map();
+  for (const row of rows) {
+    if (!Number.isFinite(row.value)) continue;
+    const type = row.tumor_type;
+    if (!type) continue;
+    counts.set(type, (counts.get(type) || 0) + 1);
+  }
+  return [...counts.keys()].sort((a, b) => a.localeCompare(b));
+}
+
+// The highlight is a figure control: it marks one tumour type in the
+// figure and leaves the sample table below untouched.
+function syncDfHighlight() {
+  const select = el("df-highlight");
+  const wrap = el("df-highlight-wrap");
+  const supported = dfResult && DF_HIGHLIGHT_VIEWS.has(dfResult.view);
+  wrap.hidden = !supported;
+  if (!supported) {
+    dfResult && (dfResult.highlight = "");
+    select.replaceChildren(new Option("None", ""));
+    return;
+  }
+  const dataset = dfResult.datasets.find(d => d.project === dfResult.plotProject);
+  const options = dfHighlightOptions(dataset);
+  select.replaceChildren(new Option("None", ""));
+  for (const type of options) {
+    select.append(new Option(type, type));
+  }
+  // A highlight from another dataset does not exist here; drop it.
+  if (dfResult.highlight && !options.includes(dfResult.highlight)) {
+    dfResult.highlight = "";
+  }
+  select.value = dfResult.highlight || "";
+  select.disabled = options.length === 0;
+}
+
 async function loadDfPlot() {
   clearDfPlot();
   const { query, view, plotProject } = dfResult;
@@ -5664,6 +5712,9 @@ async function loadDfPlot() {
       return;
     }
     params.set("project", plotProject);
+  }
+  if (dfResult.highlight) {
+    params.set("highlight", dfResult.highlight);
   }
   const key = params.toString();
   const controller = new AbortController();
@@ -5681,7 +5732,11 @@ async function loadDfPlot() {
     setStatus("df-plot-status", "");
     const caption = view === "datasets"
       ? "Boxes summarize datasets. Points show individual samples on the stored scale without cross-dataset normalization."
-      : "Boxes compare groups within the selected dataset. The subtitle reports the Kruskal–Wallis p-value and any excluded small groups.";
+      : view === "age"
+        ? "One point is one sample with an annotated donor age. The line is a linear fit with its 95% band; the panel reports the Spearman correlation."
+        : view === "gender"
+          ? "A violin shows the distribution, the box the median and interquartile range, and each dot one donor. The bracket carries the test and the effect size."
+          : "Boxes compare tumour types within the selected dataset, ordered by median so the most sensitive group comes first. The subtitle reports the Kruskal-Wallis p-value and any excluded small groups.";
     const plot = figures({ plot: data.plot }, { plot: caption }, {
       name: "DROMAS_drug_feature",
       scrollLabel: "Response distribution chart",
@@ -5702,14 +5757,26 @@ for (const button of document.querySelectorAll("[data-df-view]")) {
   button.addEventListener("click", () => {
     if (!dfResult || button.disabled) return;
     dfResult.view = button.dataset.dfView;
+    // A view change can leave the highlight without a figure to apply it
+    // to, so it starts over.
+    dfResult.highlight = "";
     syncDfViewButtons(dfResult.view);
     syncDfPlotProjects();
+    syncDfHighlight();
     loadDfPlot();
   });
 }
 el("df-plot-project").addEventListener("change", event => {
   if (!dfResult) return;
   dfResult.plotProject = event.target.value;
+  // The options belong to the dataset, so the highlight starts over.
+  dfResult.highlight = "";
+  syncDfHighlight();
+  loadDfPlot();
+});
+el("df-highlight").addEventListener("change", event => {
+  if (!dfResult) return;
+  dfResult.highlight = event.target.value;
   loadDfPlot();
 });
 
