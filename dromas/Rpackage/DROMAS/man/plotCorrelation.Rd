@@ -11,7 +11,7 @@ plotCorrelation(
   y_label = "Drug response",
   title = NULL,
   method = "spearman",
-  surface = c("light", "dark")
+  surface = c("light", "dark", "card")
 )
 }
 \arguments{
@@ -27,9 +27,9 @@ plotCorrelation(
 
 \item{method}{Correlation method passed to \code{\link[stats:cor.test]{stats::cor.test()}}.}
 
-\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
-with light marks and the front page hero's KDE density bands, for the
-hero plate).}
+\item{surface}{\code{"light"} (white card), \code{"dark"} (transparent background
+with light marks) or \code{"card"} (the front page card: transparent with
+dark marks). The two card surfaces draw the hero's KDE density bands.}
 }
 \value{
 A ggplot object.

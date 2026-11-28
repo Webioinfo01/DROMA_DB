@@ -17,6 +17,7 @@ Imports:
     Matrix,
     RSQLite,
     effsize,
+    ggbeeswarm,
     ggplot2,
     ggrepel,
     meta,

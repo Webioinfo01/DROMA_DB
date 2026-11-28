@@ -4,7 +4,14 @@
 \alias{plotDrugFeatureGroups}
 \title{Grouped response comparison inside one dataset}
 \usage{
-plotDrugFeatureGroups(feature, project, group_by, bins = 4L, min_group = 5L)
+plotDrugFeatureGroups(
+  feature,
+  project,
+  group_by,
+  bins = 4L,
+  min_group = 5L,
+  highlight = NULL
+)
 }
 \arguments{
 \item{feature}{A result of \code{\link[=dromas_api_drug_feature]{dromas_api_drug_feature()}} with one metric.}
@@ -13,16 +20,32 @@ plotDrugFeatureGroups(feature, project, group_by, bins = 4L, min_group = 5L)
 
 \item{group_by}{One of \code{tumor_type}, \code{subtype}, \code{gender}, \code{age}.}
 
-\item{bins}{Quantile bins for \code{group_by = "age"}.}
+\item{bins}{Kept for backward compatibility; the age view is a scatter and
+no longer bins.}
 
 \item{min_group}{Minimum measured values for a group to be plotted.}
+
+\item{highlight}{A tumour type to highlight in the \code{tumor_type} and \code{age}
+views, or \code{NULL} for no highlight.}
 }
 \value{
 A ggplot object.
 }
 \description{
-Box + jitter by a categorical annotation (tumor type, gender) or by
-quantile bins of a continuous one (age), with the Kruskal-Wallis p-value
-in the subtitle. Groups with fewer than \code{min_group} values collapse out;
-more than eight groups flip the axes so the labels stay readable.
+Three shapes, one per question:
+}
+\details{
+\itemize{
+\item \code{tumor_type} — one box per tumour type, ordered by median so the most
+sensitive group meets the reader first. One tumour type can be
+highlighted; the rest recede to grey.
+\item \code{gender} — a violin, a narrow box and the samples themselves, with the
+test and the effect size on a bracket above the groups.
+\item \code{age} — a scatter of donor age against response with a fitted line and
+its band, because binning an age hides the very thing it is meant to
+show. A tumour type can be highlighted.
+}
+
+Groups with fewer than \code{min_group} values collapse out; detection-limit
+bounds leave the box, because a bound is not a measurement.
 }

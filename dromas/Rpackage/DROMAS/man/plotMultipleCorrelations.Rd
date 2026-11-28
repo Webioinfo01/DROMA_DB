@@ -10,7 +10,7 @@ plotMultipleCorrelations(
   y_label = "Drug response",
   common_axes = TRUE,
   nrow = NULL,
-  surface = c("light", "dark")
+  surface = c("light", "dark", "card")
 )
 }
 \arguments{

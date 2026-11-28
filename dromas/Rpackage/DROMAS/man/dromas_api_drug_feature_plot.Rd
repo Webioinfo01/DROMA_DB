@@ -13,6 +13,7 @@ dromas_api_drug_feature_plot(
   data_type = "all",
   view = "datasets",
   bins = 4L,
+  highlight = NULL,
   format = "png"
 )
 }
@@ -24,13 +25,17 @@ dromas_api_drug_feature_plot(
 
 \item{view}{\code{"datasets"}, \code{tumor_type}, \code{subtype}, \code{gender} or \code{age}.}
 
-\item{bins}{Quantile bins for \code{view = "age"}.}
+\item{bins}{Kept for backward compatibility; the age view is a scatter.}
+
+\item{highlight}{A tumour type to highlight in the \code{tumor_type} and \code{age}
+views, or \code{NULL} for no highlight.}
 
 \item{format}{Image format: \code{"png"} (default), \code{"svg"} or \code{"pdf"}.}
 }
 \value{
-A list with \code{status}, \code{view}, \code{format}, \code{plot} (base64 image) and
-\code{plot_data} (the table the figure was drawn from).
+A list with \code{status}, \code{view}, \code{format}, \code{plot} (base64 image),
+\code{plot_data} (the table the figure was drawn from), \code{highlight} and
+\code{highlight_options} (the tumour types the figure could highlight).
 }
 \description{
 \code{view = "datasets"} draws every measuring dataset in one panel; pass

@@ -10,7 +10,7 @@ createForestPlot(
   effect_label = "Spearman rho",
   title = "Per-dataset effects",
   se = NULL,
-  surface = c("light", "dark")
+  surface = c("light", "dark", "card")
 )
 }
 \arguments{
@@ -23,8 +23,7 @@ createForestPlot(
 
 \item{title}{Plot title.}
 
-\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
-with light marks, for the front page hero plate).}
+\item{surface}{\code{"light"}, \code{"dark"} or \code{"card"}; see \code{\link[=plotCorrelation]{plotCorrelation()}}.}
 }
 \value{
 A ggplot object.

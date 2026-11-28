@@ -91,6 +91,61 @@ NULL
   }
 }
 
+#' Manuscript palette
+#'
+#' One named vector so a figure cannot drift to its own teal. The tokens are
+#' the ones the manuscript figures were drawn with (article/scripts/*.R), so
+#' the browser figure and the printed panel are the same picture:
+#'
+#' * `_dark` entries outline a shape or draw a fit line; the plain entries
+#'   fill it. Each `_dark` is the same hue one step down.
+#' * `frame`, `grid` and `ref` are the warm neutrals: the panel border, the
+#'   major grid, and a reference line such as AUC = 1.
+#' * `neutral` / `neutral_fill` are the recessive grey a de-emphasised
+#'   group drops back to when another group is highlighted.
+#'
+#' @return A named character vector.
+#' @noRd
+.dromas_paper <- function() {
+  c(frame = "#8A827C", grid = "#EDE6E0", ref = "#CEC5BC", ink = "#222222",
+    teal_dark = "#269990", teal = "#3DB5AC",
+    amber_dark = "#C98910", amber = "#F6C245",
+    coral_dark = "#D94B5A", coral = "#EE5D6C",
+    cobalt_dark = "#204F85", cobalt = "#3272B8",
+    lilac_dark = "#7E62AD", lilac = "#B79BE0",
+    slate = "#5A544E",
+    neutral = "#9A8F8A", neutral_fill = "#D9D2CB")
+}
+
+#' The manuscript's warm theme
+#'
+#' `theme_bw` with the manuscript's warm frame and grid, horizontal grid
+#' lines only (a vertical grid competes with the marks in a wide panel),
+#' and black axis type so the figure reads the same on screen and in print.
+#'
+#' @param base_size Base font size in points.
+#' @return A ggplot2 theme.
+#' @noRd
+.dromas_paper_theme <- function(base_size = 11) {
+  pal <- .dromas_paper()
+  ggplot2::theme_bw(base_size = base_size) +
+    ggplot2::theme(
+      panel.border = ggplot2::element_rect(colour = pal[["frame"]], fill = NA,
+                                           linewidth = 0.4),
+      panel.grid.major = ggplot2::element_line(colour = pal[["grid"]],
+                                                linewidth = 0.25),
+      panel.grid.minor = ggplot2::element_blank(),
+      axis.ticks = ggplot2::element_line(colour = "black", linewidth = 0.3),
+      axis.ticks.length = ggplot2::unit(1, "mm"),
+      axis.text = ggplot2::element_text(colour = "black"),
+      axis.title = ggplot2::element_text(colour = "black"),
+      plot.title = ggplot2::element_text(face = "bold", size = 12),
+      plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30"),
+      plot.caption = ggplot2::element_text(size = 8.5, colour = "grey30",
+                                           hjust = 0)
+    )
+}
+
 #' Is this the front page card layout?
 #'
 #' `"dark"` and `"card"` are the same figure layout on two plates: no panel
@@ -116,26 +171,26 @@ NULL
     # readable once it is scaled.
     theme <- ggplot2::theme_bw(base_size = if (compact) 9.5 else 13) +
       ggplot2::theme(
-        plot.background = ggplot2::element_rect(fill = pal$background,
+        plot.background = ggplot2::element_rect(fill = pal[["background"]],
                                                 colour = NA),
-        panel.background = ggplot2::element_rect(fill = pal$panel,
+        panel.background = ggplot2::element_rect(fill = pal[["panel"]],
                                                  colour = NA),
         panel.grid.minor = ggplot2::element_blank(),
-        panel.grid.major = ggplot2::element_line(colour = pal$grid,
+        panel.grid.major = ggplot2::element_line(colour = pal[["grid"]],
                                                  linewidth = 0.3),
-        axis.text = ggplot2::element_text(colour = pal$muted),
-        axis.title = ggplot2::element_text(colour = pal$text),
-        axis.ticks = ggplot2::element_line(colour = pal$muted),
+        axis.text = ggplot2::element_text(colour = pal[["muted"]]),
+        axis.title = ggplot2::element_text(colour = pal[["text"]]),
+        axis.ticks = ggplot2::element_line(colour = pal[["muted"]]),
         plot.title = ggplot2::element_text(face = "bold", size = 14,
-                                           colour = pal$text),
-        plot.subtitle = ggplot2::element_text(size = 10.5, colour = pal$muted),
-        plot.caption = ggplot2::element_text(size = 9, colour = pal$muted,
+                                           colour = pal[["text"]]),
+        plot.subtitle = ggplot2::element_text(size = 10.5, colour = pal[["muted"]]),
+        plot.caption = ggplot2::element_text(size = 9, colour = pal[["muted"]],
                                              hjust = 0)
       )
     if (compact) {
       theme <- theme + ggplot2::theme(
-        plot.subtitle = ggplot2::element_text(size = 8.5, colour = pal$muted),
-        plot.caption = ggplot2::element_text(size = 7.5, colour = pal$muted,
+        plot.subtitle = ggplot2::element_text(size = 8.5, colour = pal[["muted"]]),
+        plot.caption = ggplot2::element_text(size = 7.5, colour = pal[["muted"]],
                                              hjust = 0),
         axis.title = ggplot2::element_text(size = 9),
         plot.margin = ggplot2::margin(4, 6, 4, 6)
@@ -201,9 +256,9 @@ NULL
       panel.grid.major = ggplot2::element_line(colour = chrome$grid,
                                                linewidth = 0.4),
       axis.ticks = ggplot2::element_blank(),
-      axis.text = ggplot2::element_text(colour = pal$muted, size = 14),
-      axis.title.y = ggplot2::element_text(colour = pal$text, size = 17),
-      axis.title.x = ggplot2::element_text(colour = pal$muted, size = 17),
+      axis.text = ggplot2::element_text(colour = pal[["muted"]], size = 14),
+      axis.title.y = ggplot2::element_text(colour = pal[["text"]], size = 17),
+      axis.title.x = ggplot2::element_text(colour = pal[["muted"]], size = 17),
       axis.line.x = ggplot2::element_line(colour = chrome$edge,
                                           linewidth = 0.7),
       axis.line.y = ggplot2::element_line(colour = chrome$edge,
@@ -284,7 +339,7 @@ NULL
                                     surface = c("dark", "card")) {
   surface <- match.arg(surface)
   pal <- .dromas_surface(surface)
-  tints <- pal$box_fill
+  tints <- pal[["box_fill"]]
   centers <- seq_along(groups)
   rng <- range(df$value)
   auc_like <- rng[1] >= 0 && rng[2] <= 1
@@ -314,7 +369,7 @@ NULL
   # Dark marks on the white card need more presence than light marks on
   # the dark plate, which already glow against it.
   point_alpha <- if (surface == "card") c(many = 0.5, few = 0.72) else c(many = 0.34, few = 0.62)
-  count_colour <- if (surface == "card") pal$muted else NULL
+  count_colour <- if (surface == "card") pal[["muted"]] else NULL
 
   label_y <- ylim[1] - diff(ylim) * 0.10
   long <- any(nchar(groups) > 26)
@@ -378,13 +433,13 @@ NULL
                         linewidth = 0.4) +
       ggplot2::annotate("segment", x = center - 0.024, xend = center + 0.05,
                         y = q[[2]], yend = q[[2]],
-                        colour = pal$text, linewidth = 0.7)
+                        colour = pal[["text"]], linewidth = 0.7)
 
     label <- paste(strwrap(groups[[i]], width = if (long) 22 else 30),
                    collapse = "\n")
     p <- p +
       ggplot2::annotate("text", x = center, y = label_y, label = label,
-                        colour = pal$text, size = label_size,
+                        colour = pal[["text"]], size = label_size,
                         fontface = "bold", vjust = 1, lineheight = 1.05) +
       ggplot2::annotate("text", x = center, y = count_y,
                         label = sprintf("n = %d", length(values)),
@@ -466,14 +521,14 @@ plotCorrelation <- function(x, y = NULL,
           geom = "polygon", bins = 9L, n = 200, colour = NA
         ) +
         ggplot2::scale_fill_gradient(
-          low = .dromas_alpha(pal$accent_fill, band[[1]]),
-          high = .dromas_alpha(pal$accent_fill, band[[2]])
+          low = .dromas_alpha(pal[["accent_fill"]], band[[1]]),
+          high = .dromas_alpha(pal[["accent_fill"]], band[[2]])
         ) +
-        ggplot2::geom_density_2d(colour = .dromas_alpha(pal$accent_fill, band[[3]]),
+        ggplot2::geom_density_2d(colour = .dromas_alpha(pal[["accent_fill"]], band[[3]]),
                                  linewidth = 0.45, bins = 9L, n = 200)
     }
     p <- p +
-      ggplot2::geom_point(colour = .dromas_alpha(pal$point, point_alpha),
+      ggplot2::geom_point(colour = .dromas_alpha(pal[["point"]], point_alpha),
                           size = 1.05) +
       ggplot2::labs(x = x_label, y = y_label) +
       ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.02)) +
@@ -492,9 +547,9 @@ plotCorrelation <- function(x, y = NULL,
   }
 
   .dromas_with_data(ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-    ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = pal$point) +
+    ggplot2::geom_point(alpha = 0.55, size = 1.4, colour = pal[["point"]]) +
     ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = TRUE,
-                         colour = pal$accent, fill = pal$accent_fill,
+                         colour = pal[["accent"]], fill = pal[["accent_fill"]],
                          alpha = 0.15, linewidth = 0.8) +
     ggplot2::labs(x = x_label, y = y_label, title = title,
                   subtitle = subtitle) +
@@ -581,13 +636,13 @@ createForestPlot <- function(x, meta = NULL,
 
   p <- ggplot2::ggplot(df, ggplot2::aes(y = .data$study_label)) +
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
-                        colour = pal$muted) +
+                        colour = pal[["muted"]]) +
     ggplot2::geom_errorbar(
       ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-      orientation = "y", width = 0.15, colour = pal$muted
+      orientation = "y", width = 0.15, colour = pal[["muted"]]
     ) +
     ggplot2::geom_point(ggplot2::aes(x = .data$effect, size = .data$size),
-                        colour = pal$point) +
+                        colour = pal[["point"]]) +
     ggplot2::scale_size_identity()
 
   if (!is.null(meta) && is.finite(meta$effect_size)) {
@@ -605,26 +660,26 @@ createForestPlot <- function(x, meta = NULL,
     }
     p <- p +
       ggplot2::geom_point(data = pooled, ggplot2::aes(x = .data$effect),
-                          shape = 23, size = 3.4, fill = pal$accent) +
+                          shape = 23, size = 3.4, fill = pal[["accent"]]) +
       ggplot2::geom_errorbar(
         data = pooled,
         ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
-        orientation = "y", width = 0.12, colour = pal$accent, linewidth = 0.9
+        orientation = "y", width = 0.12, colour = pal[["accent"]], linewidth = 0.9
       ) +
       ggplot2::geom_hline(yintercept = 0.5, linetype = "dotted",
-                          colour = pal$muted)
+                          colour = pal[["muted"]])
   }
 
   if (has_pi) {
     p <- p +
       ggplot2::annotate(
         "segment", x = meta$pi_lower, xend = meta$pi_upper,
-        y = 0.5, yend = 0.5, linetype = "solid", colour = pal$accent,
+        y = 0.5, yend = 0.5, linetype = "solid", colour = pal[["accent"]],
         linewidth = 2.2, alpha = 0.18
       ) +
       ggplot2::annotate(
         "point", x = c(meta$pi_lower, meta$pi_upper), y = 0.5,
-        shape = 18, size = 2.6, colour = pal$accent, alpha = 0.45
+        shape = 18, size = 2.6, colour = pal[["accent"]], alpha = 0.45
       )
   }
 
@@ -817,29 +872,29 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
     ggplot2::geom_point(ggplot2::aes(colour = .data$group),
                         alpha = 0.55, size = point_size) +
     ggplot2::scale_colour_manual(
-      values = c(Up = pal$up, Down = pal$down, NS = pal$ns),
+      values = c(Up = pal[["up"]], Down = pal[["down"]], NS = pal[["ns"]]),
       guide = "none") +
     ggplot2::geom_vline(xintercept = c(-effect_threshold, effect_threshold),
-                        linetype = "dashed", colour = pal$muted,
+                        linetype = "dashed", colour = pal[["muted"]],
                         linewidth = 0.4) +
     ggplot2::geom_hline(yintercept = -log10(max(p_threshold, .Machine$double.xmin)),
-                        linetype = "dashed", colour = pal$muted,
+                        linetype = "dashed", colour = pal[["muted"]],
                         linewidth = 0.4) +
     # A hollow ring around each labelled point: it separates the annotated
     # hits from the unlabelled cloud without changing the fill that encodes
     # direction.
     ggplot2::geom_point(
       data = labelled,
-      shape = 21, fill = NA, colour = pal$ring, stroke = 0.7,
+      shape = 21, fill = NA, colour = pal[["ring"]], stroke = 0.7,
       size = max(3.6, point_size * 1.5),
       show.legend = FALSE
     ) +
     ggrepel::geom_text_repel(
       data = labelled,
       ggplot2::aes(label = .data$feature_id),
-      size = label_size, colour = pal$text, seed = 1L, force = 8,
+      size = label_size, colour = pal[["text"]], seed = 1L, force = 8,
       max.overlaps = 20, box.padding = 0.45, point.padding = 0.3,
-      min.segment.length = 0.5, segment.colour = pal$muted,
+      min.segment.length = 0.5, segment.colour = pal[["muted"]],
       segment.size = 0.3) +
     ggplot2::labs(x = if (event) "Effect size (Cliff's delta)" else "Effect size (Spearman rho)",
                   y = if (isTRUE(use_q)) expression(-log[10](q)) else expression(-log[10](p)),
@@ -1125,10 +1180,10 @@ plotEventComparison <- function(x, event_values = NULL,
   ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
                                    fill = .data$group)) +
     ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                          colour = pal$box_line) +
+                          colour = pal[["box_line"]]) +
     ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
-                         colour = pal$jitter) +
-    ggplot2::scale_fill_manual(values = pal$box_fill,
+                         colour = pal[["jitter"]]) +
+    ggplot2::scale_fill_manual(values = pal[["box_fill"]],
                                guide = "none") +
     ggplot2::labs(x = NULL, y = y_label, title = title,
                   subtitle = paste(c(
@@ -1165,10 +1220,10 @@ plotMultipleEventComparisons <- function(pairs, y_label = "Drug response",
     ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
                                      fill = .data$group)) +
       ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                            colour = pal$box_line) +
+                            colour = pal[["box_line"]]) +
       ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.5,
-                           colour = pal$jitter) +
-      ggplot2::scale_fill_manual(values = pal$box_fill,
+                           colour = pal[["jitter"]]) +
+      ggplot2::scale_fill_manual(values = pal[["box_fill"]],
                                  guide = "none") +
       ggplot2::labs(subtitle = sub) +
       .dromas_theme(compact = TRUE, surface = surface)
@@ -1217,9 +1272,9 @@ plotMultipleCorrelations <- function(pairs, x_label = "Expression",
   }, character(1))
 
   p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$x, y = .data$y)) +
-    ggplot2::geom_point(alpha = 0.45, size = 1, colour = pal$point) +
+    ggplot2::geom_point(alpha = 0.45, size = 1, colour = pal[["point"]]) +
     ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
-                         colour = pal$fit, linewidth = 0.7) +
+                         colour = pal[["fit"]], linewidth = 0.7) +
     ggplot2::facet_wrap(
       ~dataset, scales = if (common_axes) "fixed" else "free",
       nrow = nrow,

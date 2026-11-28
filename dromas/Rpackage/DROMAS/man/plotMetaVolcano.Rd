@@ -11,7 +11,7 @@ plotMetaVolcano(
   label_top = 5,
   labels = NULL,
   title = "Drug-omic screen",
-  surface = c("light", "dark"),
+  surface = c("light", "dark", "card"),
   use_q = FALSE,
   point_size = 2.3,
   label_size = 3.4
@@ -37,8 +37,7 @@ its own colour, so the reader can see it is not a hit).}
 
 \item{title}{Plot title.}
 
-\item{surface}{\code{"light"} (white card) or \code{"dark"} (transparent background
-with light marks, for a dark background).}
+\item{surface}{\code{"light"}, \code{"dark"} or \code{"card"}; see \code{\link[=plotCorrelation]{plotCorrelation()}}.}
 
 \item{use_q}{Use \code{q_value} for the vertical axis and significance cutoff.}
 

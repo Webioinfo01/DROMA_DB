@@ -13,7 +13,7 @@ dromas_api_pair(con, params)
 \code{feature}, \code{feature_type}, \code{metric}, \code{zscore}, \code{min_samples},
 \code{censor_filter}, \code{tumor_type}, \code{omic_project} (optional project that
 provides the omics matrix; enables cross-dataset pairing), \code{surface}
-(\code{"light"} or \code{"dark"}; see \code{\link[=plotCorrelation]{plotCorrelation()}}), \code{format} (\code{"png"}
+(\code{"light"}, \code{"dark"} or \code{"card"}; see \code{\link[=plotCorrelation]{plotCorrelation()}}), \code{format} (\code{"png"}
 for the page, \code{"svg"} or \code{"pdf"} for a vector download).}
 }
 \value{

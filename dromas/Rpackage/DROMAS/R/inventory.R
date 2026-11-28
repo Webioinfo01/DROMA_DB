@@ -32,6 +32,19 @@
     proteinrppa = "Protein RPPA", proteinms = "Protein MS")
 }
 
+#' Display labels for the dataset types
+#'
+#' The ids are the storage keys; a reader sees the words. Shared by the
+#' coverage matrix legend and the by-dataset figure legend so the two never
+#' disagree.
+#'
+#' @return A named character vector.
+#' @noRd
+.dromas_dataset_type_labels <- function() {
+  c(CellLine = "Cell line", PDC = "PDC", PDO = "PDO", PDX = "PDX",
+    Clinical = "Clinical")
+}
+
 #' Organ-system colours for the tumor type bubble
 #'
 #' Eight muted hues: the five dataset-type colours plus three that sit in
@@ -206,11 +219,11 @@ plotInventoryMatrix <- function(con) {
                         size = 3.4, colour = "white", stroke = 0.25) +
     ggplot2::scale_fill_manual(values = type_colors, name = "Dataset type",
                                breaks = names(.dromas_dataset_type_colors()),
-                               labels = c("Cell line", "PDC", "PDO", "PDX", "Clinical")) +
+                               labels = .dromas_dataset_type_labels()) +
     ggplot2::scale_shape_manual(values = c(CellLine = 21, PDC = 22, PDO = 24,
                                           PDX = 23, Clinical = 25),
                                 name = "Dataset type", breaks = names(.dromas_dataset_type_colors()),
-                                labels = c("Cell line", "PDC", "PDO", "PDX", "Clinical")) +
+                                labels = .dromas_dataset_type_labels()) +
     ggplot2::scale_x_discrete(limits = dromas_project_label(col_order),
                               expand = ggplot2::expansion(mult = c(0.02, 0.02))) +
     ggplot2::scale_y_discrete(limits = row_order) +
