@@ -1471,8 +1471,8 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 .enrich-card h4 { margin: 0; font-size: 0.95rem; }
 .enrich-card p { margin: 0; color: var(--muted); font-size: 0.85rem; }
 /* The two cards share one structure (title, one line, the run button), so the
-   buttons sit on the card bottom together; a description that wraps one line
-   further in one card leaves the gap above its own button. */
+   buttons sit on the card bottom together; the ORA card also holds the
+   Both / Up / Down choice and its note above the button. */
 .enrich-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .enrich-actions .button { flex: 1 1 auto; }
 .enrich-direction {
@@ -1510,8 +1510,19 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   padding: 0;
   accent-color: var(--accent);
 }
-/* The sign convention of the screen: it explains the ORA Genes choice, and
-   the volcano's x-axis, so it sits under both cards. */
+/* The sign convention of the screen: it explains the ORA genes choice, so it
+   sits inside the ORA card, right under the radios. */
 .enrich-side-note { font-size: 0.78rem; margin: 0; color: var(--muted); }
-.enrich-result { display: grid; gap: 10px; }
+/* GSEA and ORA results stack in their own panels and stay on screen together. */
+.enrich-results { display: grid; gap: 14px; }
+.enrich-results:not(:has(.enrich-panel:not([hidden]))) { display: none; }
+.enrich-panel {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.enrich-panel[hidden] { display: none; }
+.enrich-panel .status { margin: 0; }
+.enrich-result { display: grid; gap: 10px; min-width: 0; }
 .enrich-result img { max-width: 100%; border-radius: var(--radius); }

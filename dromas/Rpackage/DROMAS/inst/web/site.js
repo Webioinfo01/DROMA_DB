@@ -1164,20 +1164,28 @@ function enrichBlock(initialSettings, initialData) {
       <div class="enrich-card">
         <h4>ORA</h4>
         <p data-enrich-count="ora"></p>
+        <fieldset class="enrich-direction" data-enrich-direction hidden>
+          <legend>ORA genes</legend>
+          <label><input type="radio" name="ora-direction" value="both" checked> Both</label>
+          <label data-enrich-side="positive"><input type="radio" name="ora-direction" value="positive"> Up</label>
+          <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Down</label>
+        </fieldset>
+        <p class="enrich-side-note" data-enrich-note hidden></p>
         <div class="enrich-actions">
           <button class="button secondary" type="button" data-enrich-method="ora">Run ORA</button>
         </div>
       </div>
     </div>
-    <fieldset class="enrich-direction" data-enrich-direction hidden>
-      <legend>ORA genes</legend>
-      <label><input type="radio" name="ora-direction" value="both" checked> Both</label>
-      <label data-enrich-side="positive"><input type="radio" name="ora-direction" value="positive"> Up</label>
-      <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Down</label>
-    </fieldset>
-    <p class="enrich-side-note" data-enrich-note hidden></p>
-    <p class="status" id="enrich-status" role="status"></p>
-    <div class="enrich-result"></div>`;
+    <div class="enrich-results">
+      <section class="enrich-panel" data-enrich-panel="gsea" hidden>
+        <p class="status" data-enrich-status="gsea" role="status"></p>
+        <div class="enrich-result" data-enrich-result="gsea"></div>
+      </section>
+      <section class="enrich-panel" data-enrich-panel="ora" hidden>
+        <p class="status" data-enrich-status="ora" role="status"></p>
+        <div class="enrich-result" data-enrich-result="ora"></div>
+      </section>
+    </div>`;
   const select = block.querySelector("#enrich-collection");
   loadGeneSets().then(registry => {
     select.replaceChildren(...collectionOptions(registry.collections || []));
@@ -1186,8 +1194,14 @@ function enrichBlock(initialSettings, initialData) {
     renderCustomCollections(registry);
   }).catch(() => {});
   block.querySelector("#enrich-add").addEventListener("click", () => openGeneSetDialog("enrich"));
-  const result = block.querySelector(".enrich-result");
-  const status = block.querySelector("#enrich-status");
+  // GSEA and ORA each own a panel (status + figure + table), so running one
+  // never replaces the other: the two results stay on screen together.
+  const METHODS = ["gsea", "ora"];
+  const panels = Object.fromEntries(METHODS.map(method => [method, {
+    panel: block.querySelector(`[data-enrich-panel="${method}"]`),
+    status: block.querySelector(`[data-enrich-status="${method}"]`),
+    result: block.querySelector(`[data-enrich-result="${method}"]`)
+  }]));
   const directionInputs = [...block.querySelectorAll('input[name="ora-direction"]')];
   const chosenDirection = () =>
     directionInputs.find(input => input.checked)?.value || "both";
@@ -1196,28 +1210,34 @@ function enrichBlock(initialSettings, initialData) {
   // cuts it was run under, because the cards' counts have moved on. A run
   // that produced no table is not a result: its message stands on its own.
   let settings = initialSettings;
-  let lastRun = null;
-  let idleMessage = "";
-  const describeRun = () => {
-    const statistic = lastRun.settings.use_q ? "q" : "p";
-    return `run at ${statistic} ≤ ${lastRun.settings.p_threshold}, |effect| ≥ ${lastRun.settings.effect_threshold}`;
-  };
+  const lastRuns = { gsea: null, ora: null };
+  const idleMessages = { gsea: "", ora: "" };
+  // The status line of a result: what the run tested, plus the cuts it was
+  // run under when those are no longer the figure's.
+  const runSummaries = { gsea: "", ora: "" };
   const sameCuts = (a, b) => a.use_q === b.use_q &&
     a.p_threshold === b.p_threshold && a.effect_threshold === b.effect_threshold;
   // Mark a result on screen as made under other cuts than the figure's.
   const markStale = () => {
-    if (lastRun) {
-      if (sameCuts(lastRun.settings, settings)) {
-        delete status.dataset.stale;
-        status.textContent = "";
-      } else {
-        status.dataset.stale = "1";
-        status.textContent = describeRun();
+    for (const method of METHODS) {
+      const { status } = panels[method];
+      const lastRun = lastRuns[method];
+      if (lastRun) {
+        const stale = !sameCuts(lastRun.settings, settings);
+        if (stale) {
+          const statistic = lastRun.settings.use_q ? "q" : "p";
+          status.dataset.stale = "1";
+          status.textContent = `${runSummaries[method]} Run at ${statistic} ≤ ${lastRun.settings.p_threshold}, |effect| ≥ ${lastRun.settings.effect_threshold}.`;
+        } else {
+          delete status.dataset.stale;
+          status.textContent = runSummaries[method];
+        }
+      } else if (idleMessages[method]) {
+        status.textContent = idleMessages[method];
       }
-    } else if (!status.textContent) {
-      status.textContent = idleMessage;
     }
   };
+  const readiness = { gsea: false, ora: false };
   const refresh = (nextSettings, data) => {
     settings = nextSettings;
     const gseaReady = data.n_features >= 10;
@@ -1253,6 +1273,7 @@ function enrichBlock(initialSettings, initialData) {
         : "Up = higher feature values go with higher response (resistance); down = sensitivity.")
       : "";
     for (const [method, ready] of [["gsea", gseaReady], ["ora", oraReady]]) {
+      readiness[method] = ready;
       block.querySelector(`[data-enrich-method="${method}"]`).disabled = !ready;
     }
     markStale();
@@ -1260,13 +1281,18 @@ function enrichBlock(initialSettings, initialData) {
   block.querySelectorAll("[data-enrich-method]").forEach(button => {
     button.addEventListener("click", async () => {
       const method = button.dataset.enrichMethod;
+      const { panel, status, result } = panels[method];
       const oraDirection = chosenDirection();
       const directionLabel = method === "ora" && oraDirection !== "both"
         ? ` (${oraDirection === "positive" ? "up" : "down"})` : "";
+      panel.hidden = false;
       status.textContent = method === "gsea"
         ? "Running GSEA…" : `Running ORA${directionLabel}…`;
       delete status.dataset.stale;
       result.replaceChildren();
+      lastRuns[method] = null;
+      runSummaries[method] = "";
+      button.disabled = true;
       try {
         const run = { settings: { ...settings }, method };
         const body = {
@@ -1283,13 +1309,14 @@ function enrichBlock(initialSettings, initialData) {
         const split = method === "ora" && oraDirection !== "both"
           ? ` (${oraDirection === "positive" ? "up" : "down"})`
           : ups || downs ? ` (${fmt(ups)} up · ${fmt(downs)} down)` : "";
-        status.textContent = table?.length
+        const summary = table?.length
           ? `${fmt(table.length)} gene sets tested${split}.`
           : "No gene set passed the size filter.";
+        status.textContent = summary;
         // Only a rendered table is a result that can go stale. A run that
         // found nothing leaves its message, and nothing to compare.
-        if (table?.length) lastRun = run;
-        else { lastRun = null; idleMessage = status.textContent; }
+        if (table?.length) { lastRuns[method] = run; runSummaries[method] = summary; }
+        else { lastRuns[method] = null; idleMessages[method] = summary; }
         if (res.plots?.[method]) {
           result.insertAdjacentHTML("beforeend", figures(
             { [method]: res.plots[method] },
@@ -1346,11 +1373,14 @@ function enrichBlock(initialSettings, initialData) {
           // from, not to whatever the controls hold when the row is clicked.
           result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
             { header: "Pair", label: "Inspect →",
-              onClick: row => openPathwayInPair(body.collection, row.set, lastRun.settings) },
+              onClick: row => openPathwayInPair(body.collection, row.set, run.settings) },
             tableOptions));
         }
       } catch (error) {
         status.textContent = error.message;
+      } finally {
+        // The button stays off when the cuts leave this test too thin to run.
+        button.disabled = !readiness[method];
       }
     });
   });
