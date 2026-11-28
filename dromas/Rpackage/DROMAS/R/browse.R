@@ -662,10 +662,13 @@ dromas_api_inventory_plot <- function(con, view,
 #' @param drug,metric,project,tumor_type,data_type Same meaning as in
 #'   [dromas_api_drug_feature()].
 #' @param view `"datasets"`, `tumor_type`, `subtype`, `gender` or `age`.
-#' @param bins Quantile bins for `view = "age"`.
+#' @param bins Kept for backward compatibility; the age view is a scatter.
+#' @param highlight A tumour type to highlight in the `tumor_type` and `age`
+#'   views, or `NULL` for no highlight.
 #' @param format Image format: `"png"` (default), `"svg"` or `"pdf"`.
-#' @return A list with `status`, `view`, `format`, `plot` (base64 image) and
-#'   `plot_data` (the table the figure was drawn from).
+#' @return A list with `status`, `view`, `format`, `plot` (base64 image),
+#'   `plot_data` (the table the figure was drawn from), `highlight` and
+#'   `highlight_options` (the tumour types the figure could highlight).
 #' @export
 dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
                                          project = NULL,
@@ -673,6 +676,7 @@ dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
                                          data_type = "all",
                                          view = "datasets",
                                          bins = 4L,
+                                         highlight = NULL,
                                          format = "png") {
   format <- .dromas_check_format(format)
   view <- match.arg(view, c("datasets", "tumor_type", "subtype",
@@ -682,18 +686,38 @@ dromas_api_drug_feature_plot <- function(con, drug, metric = "auc",
     projects = project,
     tumor_type = tumor_type, data_type = data_type
   )
+  # The tumour types the figure could highlight: the ones this dataset
+  # actually measures. The browser offers exactly this list, so a reader
+  # cannot pick a name the server would reject.
+  highlight_options <- character(0)
+  if (!is.null(project) && length(project) == 1L) {
+    values <- .dromas_feature_values(feature)
+    values <- values[values$project == project & is.finite(values$value), ,
+                     drop = FALSE]
+    highlight_options <- sort(unique(values$tumor_type[nzchar(values$tumor_type)]))
+  }
+
   plot <- if (identical(view, "datasets")) {
     plotDrugFeatureDatasets(feature)
   } else {
     if (is.null(project) || length(project) != 1L) {
       stop("view '", view, "' needs exactly one project", call. = FALSE)
     }
-    plotDrugFeatureGroups(feature, project, group_by = view, bins = bins)
+    plotDrugFeatureGroups(feature, project, group_by = view, bins = bins,
+                          highlight = highlight)
   }
-  height <- if (identical(view, "datasets")) max(5, 0.55 * feature$n_datasets + 2)
-            else 5.5
+  # The by-tumour-type view has one row per group, so it needs the height.
+  height <- if (identical(view, "datasets")) {
+    max(5, 0.55 * feature$n_datasets + 2)
+  } else if (identical(view, "tumor_type")) {
+    max(5.5, 0.42 * length(levels(plot$data$group)) + 2)
+  } else {
+    5.5
+  }
   list(status = "ok", view = view, project = project, format = format,
        n_datasets = feature$n_datasets,
+       highlight = highlight,
+       highlight_options = highlight_options,
        plot = dromas_to_base64(plot, format = format, width = 9,
                                height = height),
        plot_data = dromas_plot_data(plot))

@@ -201,6 +201,34 @@ test_that("drug feature plot endpoint shares query params with the table", {
   expect_equal(unique(filtered$plot_data$project), "CCLE")
 })
 
+test_that("drug feature plot endpoint offers and accepts a tumour-type highlight", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con))
+
+  out <- dromas_api_drug_feature_plot(con, "Bortezomib", metric = "log10_ic50",
+                                      project = "CTRP2", view = "tumor_type")
+  # the options are the tumour types this dataset measures
+  expect_type(out$highlight_options, "character")
+  expect_true("haematopoietic/lymphoid cancer" %in% out$highlight_options)
+  expect_null(out$highlight)
+
+  # a highlight the dataset measures is accepted and travels back
+  hi <- dromas_api_drug_feature_plot(con, "Bortezomib", metric = "log10_ic50",
+                                      project = "CTRP2", view = "tumor_type",
+                                      highlight = "haematopoietic/lymphoid cancer")
+  expect_equal(hi$highlight, "haematopoietic/lymphoid cancer")
+  expect_match(hi$plot, "^[A-Za-z0-9+/=]+$")
+
+  # one it does not measure is an error, not a silent no-op
+  expect_error(dromas_api_drug_feature_plot(con, "Bortezomib",
+                                            metric = "log10_ic50",
+                                            project = "CTRP2",
+                                            view = "tumor_type",
+                                            highlight = "NotATumour"),
+               "highlight")
+})
+
 test_that("projects response carries per-project response model counts", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
