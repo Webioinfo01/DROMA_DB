@@ -102,7 +102,8 @@ test_that("drug overlap keeps only drugs shared across datasets", {
 
   p <- plotDrugOverlap(con)
   expect_s3_class(p, "ggplot")
-  expect_match(p$labels$subtitle, "845")
+  expect_match(p$patches$annotation$caption, "845")
+  expect_equal(dromas_plot_data(p)$count[[1]], 198L)
 })
 
 test_that("upset helper orders intersections by size and drops singletons", {
@@ -110,9 +111,12 @@ test_that("upset helper orders intersections by size and drops singletons", {
                      d = "P1", e = c("P1", "P2", "P3"))
   p <- .dromas_upset(membership[c("a", "b", "c", "e")], top = 3L)
   expect_s3_class(p, "ggplot")
-  # layer_data of the upper panel holds one bar per drawn intersection
-  bars <- ggplot2::layer_data(p)
-  expect_gte(max(bars$y), 3)  # {P1,P2} is carried by 3 identities
+  # Exact intersections exclude identities that also belong to another set.
+  bars <- dromas_plot_data(p)
+  expect_equal(bars$count[bars$sets == "P1;P2"], 2L)
+  expect_equal(bars$count[bars$sets == "P1;P2;P3"], 1L)
+  expect_equal(sum(bars$count), 4L)
+  expect_true(all(bars$n_sets >= 2L))
 })
 
 test_that("upset helper refuses trivial input", {

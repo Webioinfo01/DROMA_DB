@@ -339,6 +339,7 @@ plotSampleOverlap <- function(con, top = 15L) {
   .dromas_upset(membership, top = top,
                 title = "Sample overlap across datasets",
                 unit = "samples",
+                colour = "#3272B8",
                 identity = "Sample identity is the Cellosaurus ID, falling back to the sample ID.")
 }
 
@@ -360,15 +361,18 @@ plotDrugOverlap <- function(con, top = 15L, min_projects = 2L) {
   plot <- .dromas_upset(stats$membership, top = top,
                         title = "Drug overlap across datasets",
                         unit = "drugs",
+                        colour = "#EE5D6C",
                         identity = "Drug identity is the harmonized drug name.")
-  plot + ggplot2::labs(subtitle = stats$subtitle)
+  plot + patchwork::plot_annotation(caption = paste0(
+    "Top ", nrow(dromas_plot_data(plot)), " exact intersections; each bar counts drugs in exactly the connected datasets.\n",
+    stats$subtitle, ". Drug identity is the harmonized drug name."
+  ))
 }
 
-#' Mechanism-of-action coverage bar chart
+#' Mechanism-of-action coverage lollipop chart
 #'
-#' Top-N MOA categories by drug count. The reference app plots this without
-#' disclosure; here the coverage (annotated rows over all drug annotation
-#' rows) is part of the subtitle because only 3.4% of rows carry an MOA.
+#' Top-N MOA categories by distinct drug name. Annotation coverage is
+#' disclosed in the subtitle; one drug may contribute to multiple mechanisms.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @param top Number of categories to show.
@@ -411,16 +415,23 @@ plotDrugMoa <- function(con, top = 15L) {
 
   counts$moa <- factor(counts$moa, levels = rev(counts$moa))
   ggplot2::ggplot(counts, ggplot2::aes(.data$drug, .data$moa)) +
-    ggplot2::geom_col(fill = "#235e4b", width = 0.68) +
+    ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$drug,
+                                       yend = .data$moa),
+                           colour = "#E9A062", linewidth = 1.1) +
+    ggplot2::geom_point(colour = "#E9A062", size = 3.5) +
     ggplot2::geom_text(ggplot2::aes(label = .data$drug),
-                       hjust = -0.25, size = 3.2, colour = "grey25") +
+                       nudge_x = max(counts$drug) * 0.025,
+                       hjust = 0, size = 3.2, colour = "grey25") +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = c(0, 0.14))) +
-    ggplot2::labs(x = "Drugs", y = NULL,
+    ggplot2::labs(x = "Drug names", y = NULL,
                   title = "Mechanism of action",
                   subtitle = paste0("MOA available for ", coverage,
-                                   "; panel covers annotated drugs only")) +
+                                   "; annotated drugs only"),
+                  caption = "A drug with multiple mechanisms can contribute to more than one category.") +
     .dromas_theme() +
-    ggplot2::theme(panel.grid.major.y = ggplot2::element_blank())
+    ggplot2::theme(panel.grid.major.y = ggplot2::element_blank(),
+      panel.grid.major.x = ggplot2::element_line(colour = "#EFEAE4", linewidth = 0.3),
+      panel.border = ggplot2::element_rect(colour = "#8A827C", fill = NA, linewidth = 0.4))
 }
 
 #' Tumor types by organ system, unique samples per type
@@ -584,9 +595,10 @@ plotInventoryTumorTypes <- function(con) {
 #' set (ordinary per-dataset counts, not overlaps) are dropped.
 #' @param unit Label for the counted items ("samples" or "drugs").
 #' @param identity Note describing how items are identified across datasets.
+#' @param colour Colour shared by the bars, membership dots and connectors.
 #' @noRd
 .dromas_upset <- function(membership, top = 15L, title = NULL, unit = "items",
-                          identity = NULL) {
+                          identity = NULL, colour = "#3272B8") {
   if (length(membership) < 2L) {
     stop("Need at least two identities to plot overlap", call. = FALSE)
   }
@@ -626,36 +638,47 @@ plotInventoryTumorTypes <- function(con) {
                      levels = rev(dromas_project_label(set_order)))
   dots$combo <- factor(dots$combo, levels = seq_along(combos))
 
-  n_shared <- length(membership)
+  row_bands <- data.frame(y = seq(1, length(set_order), by = 2))
   upper <- ggplot2::ggplot(bars, ggplot2::aes(.data$combo, .data$count)) +
-    ggplot2::geom_col(fill = "#235e4b", width = 0.62) +
+    ggplot2::geom_col(fill = colour, width = 0.62) +
     ggplot2::geom_text(ggplot2::aes(label = .data$count),
                        vjust = -0.35, size = 3.1, colour = "grey25") +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0, 0.16))) +
-    ggplot2::labs(title = title, x = NULL, y = NULL) +
-    .dromas_theme(compact = TRUE) +
+    ggplot2::scale_x_discrete(drop = FALSE, expand = ggplot2::expansion(add = 0.6)) +
+    ggplot2::labs(x = NULL, y = paste0("Shared ", unit)) +
+    .dromas_theme() +
     ggplot2::theme(axis.text.x = ggplot2::element_blank(),
                    axis.ticks.x = ggplot2::element_blank(),
-                   panel.grid.major.x = ggplot2::element_blank())
+                   panel.grid.major.x = ggplot2::element_blank(),
+                   panel.grid.major.y = ggplot2::element_line(colour = "#EFEAE4", linewidth = 0.3),
+                   panel.border = ggplot2::element_rect(colour = "#8A827C", fill = NA, linewidth = 0.4))
   lower <- ggplot2::ggplot(dots, ggplot2::aes(.data$combo, .data$set)) +
-    ggplot2::geom_point(data = dots[dots$present, , drop = FALSE],
-                        size = 2.6, colour = "#235e4b") +
+    ggplot2::geom_rect(data = row_bands,
+      ggplot2::aes(xmin = -Inf, xmax = Inf, ymin = .data$y - 0.5,
+                   ymax = .data$y + 0.5), inherit.aes = FALSE, fill = "#F6EFE6", alpha = 0.6) +
     ggplot2::geom_line(data = dots[dots$present, , drop = FALSE],
                        ggplot2::aes(group = .data$combo),
-                       colour = "#235e4b", linewidth = 0.8) +
+                       colour = colour, linewidth = 0.65) +
     ggplot2::geom_point(data = dots[!dots$present, , drop = FALSE],
-                        size = 2.2, colour = "#c9d8ce") +
+                        size = 2, colour = "#E6DED5") +
+    ggplot2::geom_point(data = dots[dots$present, , drop = FALSE],
+                        size = 2.8, colour = colour) +
+    ggplot2::scale_x_discrete(drop = FALSE, expand = ggplot2::expansion(add = 0.6)) +
+    ggplot2::scale_y_discrete(expand = ggplot2::expansion(add = 0.6)) +
     ggplot2::labs(x = NULL, y = NULL) +
-    .dromas_theme(compact = TRUE) +
+    .dromas_theme() +
     ggplot2::theme(axis.text.x = ggplot2::element_blank(),
                    axis.ticks = ggplot2::element_blank(),
                    panel.grid = ggplot2::element_blank(),
                    panel.border = ggplot2::element_blank())
   plot <- patchwork::wrap_plots(list(upper, lower), ncol = 1,
-                                heights = c(1.5, 1)) +
-    patchwork::plot_annotation(caption = paste0(
-      "Top ", length(combos), " intersections of ", unit, ". ", identity
-    ))
+                                heights = c(1, max(1, length(set_order) / 8))) +
+    patchwork::plot_annotation(title = title, caption = paste0(
+      "Top ", length(combos), " exact intersections; each bar counts ", unit,
+      " in exactly the connected datasets.\n", identity
+    ), theme = ggplot2::theme(
+      plot.title = ggplot2::element_text(face = "bold", size = 13),
+      plot.caption = ggplot2::element_text(size = 9, colour = "grey30", hjust = 0)))
   .dromas_with_data(plot, data.frame(
     sets = names(combos),
     count = as.integer(combos),

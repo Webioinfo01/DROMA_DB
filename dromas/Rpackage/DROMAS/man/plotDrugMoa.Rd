@@ -2,7 +2,7 @@
 % Please edit documentation in R/inventory.R
 \name{plotDrugMoa}
 \alias{plotDrugMoa}
-\title{Mechanism-of-action coverage bar chart}
+\title{Mechanism-of-action coverage lollipop chart}
 \usage{
 plotDrugMoa(con, top = 15L)
 }
@@ -15,7 +15,6 @@ plotDrugMoa(con, top = 15L)
 A ggplot object.
 }
 \description{
-Top-N MOA categories by drug count. The reference app plots this without
-disclosure; here the coverage (annotated rows over all drug annotation
-rows) is part of the subtitle because only 3.4\% of rows carry an MOA.
+Top-N MOA categories by distinct drug name. Annotation coverage is
+disclosed in the subtitle; one drug may contribute to multiple mechanisms.
 }

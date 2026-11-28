@@ -633,8 +633,8 @@ dromas_api_inventory_plot <- function(con, view,
   view <- match.arg(view, c("matrix", "counts", "sample_overlap",
                             "drug_overlap", "moa", "tumor_type"))
   sizes <- list(matrix = c(12, 6), counts = c(12, 6),
-                sample_overlap = c(9, 5.5), drug_overlap = c(9, 5.5),
-                moa = c(9, 5.5), tumor_type = c(12, 5))
+                sample_overlap = c(12, 6), drug_overlap = c(12, 6),
+                moa = c(12, 6), tumor_type = c(12, 5))
   plot <- switch(view,
     matrix = plotInventoryMatrix(con),
     counts = plotInventoryCounts(con),
