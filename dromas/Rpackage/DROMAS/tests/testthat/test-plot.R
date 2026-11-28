@@ -270,6 +270,16 @@ test_that("createForestPlot() puts the estimate and its p in one right column", 
   expect_equal(unique(text[[1]]$x), unique(text[[2]]$x))
   expect_true(all(grepl("^p = ", text[[2]]$label)))
   expect_equal(unique(text[[3]]$x), unique(text[[4]]$x))
+
+  # A pooled interval wider than every study's still has to fit in the panel;
+  # otherwise the pooled bar is drawn outside the limits and silently dropped.
+  wide <- createForestPlot(stats, meta = list(
+    effect_size = 0.10, ci_lower = -0.90, ci_upper = 0.90,
+    p_value = 0.50, i2 = 0, tau2 = 0
+  ))
+  x_range <- ggplot2::ggplot_build(wide)$layout$panel_params[[1]]$x.range
+  expect_lte(x_range[[1]], -0.90)
+  expect_gte(x_range[[2]], 0.90)
 })
 
 test_that("plotClinicalDrugResponseRoc() and plotGroupComparison() work", {

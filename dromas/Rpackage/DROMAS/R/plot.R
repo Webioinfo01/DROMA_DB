@@ -187,11 +187,14 @@ NULL
 #' AUROC forest so the two cannot drift apart.
 #'
 #' @param effect,ci_lower,ci_upper,p Numeric vectors, one row per study.
+#' @param extra Extra x values the forest region must cover, such as the
+#'   pooled interval when it is wider than any study's.
 #' @return A list with the geometry, the two text columns and the axis-title
 #'   justification that keeps the title under the forest, not under the table.
 #' @noRd
-.dromas_forest_column <- function(effect, ci_lower, ci_upper, p) {
-  span_range <- range(c(ci_lower, ci_upper, 0), na.rm = TRUE)
+.dromas_forest_column <- function(effect, ci_lower, ci_upper, p,
+                                  extra = NULL) {
+  span_range <- range(c(ci_lower, ci_upper, extra, 0), na.rm = TRUE)
   span <- diff(span_range)
   if (!is.finite(span) || span <= 0) span <- 1
   forest_x <- c(span_range[1] - 0.03 * span, span_range[2] + 0.03 * span)
@@ -796,7 +799,9 @@ createForestPlot <- function(x, meta = NULL,
     2 * stats::pnorm(-abs(.dromas_fisher_z(df$effect) *
                             sqrt(pmax(df$n - 3, 1))))
   }
-  column <- .dromas_forest_column(df$effect, df$ci_lower, df$ci_upper, study_p)
+  pooled_range <- if (has_pooled) c(meta$ci_lower, meta$ci_upper) else NULL
+  column <- .dromas_forest_column(df$effect, df$ci_lower, df$ci_upper, study_p,
+                                  extra = pooled_range)
   forest_x <- column$forest_x
   col_x <- column$col_x
   x_max <- column$x_max
@@ -1225,7 +1230,9 @@ plotClinicalAucForest <- function(x, title = "Discrimination by cohort") {
   # cohort table also carries.
   paper <- .dromas_paper()
   cohort_p <- 2 * stats::pnorm(-abs(z / se_logit))
-  column <- .dromas_forest_column(df$auc, df$ci_lower, df$ci_upper, cohort_p)
+  pooled_range <- if (has_pooled) c(meta$ci_lower, meta$ci_upper) else NULL
+  column <- .dromas_forest_column(df$auc, df$ci_lower, df$ci_upper, cohort_p,
+                                  extra = pooled_range)
   forest_x <- column$forest_x
   col_x <- column$col_x
   x_max <- column$x_max
