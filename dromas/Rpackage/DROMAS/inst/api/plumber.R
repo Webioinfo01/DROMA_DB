@@ -40,6 +40,35 @@ if (nzchar(.dromas_script_file)) {
 }
 
 suppressPackageStartupMessages(library(plumber))
+
+# A UTF-8 locale, pinned before any figure is rendered.
+#
+# A process started without LANG (systemd, a Docker image, a service
+# manager) runs in the C locale, where R marks every string as "unknown"
+# encoding. The graphics device then cannot map a non-ASCII character and
+# escapes it as "<U+2013>" -- literally drawing that text into the PNG.
+# Pinning the locale makes the strings UTF-8 at parse time, so the figure
+# carries the character it was given. Labels that must never depend on
+# this stay ASCII; this is the second line of defence, not the only one.
+.dromas_pin_utf8_locale <- function() {
+  current <- Sys.getlocale("LC_CTYPE")
+  if (!is.na(current) && grepl("UTF-?8", current, ignore.case = TRUE)) {
+    return(current)
+  }
+  for (candidate in c("en_US.UTF-8", "C.UTF-8", "en_GB.UTF-8")) {
+    chosen <- suppressWarnings(Sys.setlocale("LC_CTYPE", candidate))
+    if (!is.na(chosen) && nzchar(chosen)) {
+      message("DROMAS API: LC_CTYPE set to ", chosen,
+              " (was ", current, ") so figures render non-ASCII text")
+      return(chosen)
+    }
+  }
+  message("DROMAS API: no UTF-8 locale available (LC_CTYPE is ", current,
+          "); figure labels must stay ASCII")
+  current
+}
+.dromas_pin_utf8_locale()
+
 if (nzchar(.dromas_source_root) && requireNamespace("pkgload", quietly = TRUE)) {
   pkgload::load_all(.dromas_source_root, quiet = TRUE, export_all = FALSE)
   message("DROMAS API: running the source checkout at ", .dromas_source_root,

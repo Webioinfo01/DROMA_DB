@@ -63,7 +63,10 @@ test_that("inventory counts disclose the axis break and retain counts", {
   expect_s3_class(p, "ggplot")
   expect_match(p$labels$subtitle, "NCI60")
   expect_match(p$labels$subtitle, "Axis break")
-  expect_match(p$labels$subtitle, "drug–dataset entries")
+  expect_match(p$labels$subtitle, "drug-dataset entries")
+  # The subtitle must be ASCII: a non-ASCII character the graphics device
+  # cannot encode is drawn as a literal "<U+XXXX>" into the PNG.
+  expect_true(all(charToRaw(p$labels$subtitle) < as.raw(128)))
   exported <- dromas_plot_data(p)
   expect_equal(nrow(exported), 2L * nrow(dromas_project_info(con)))
   expect_true(any(exported$project == "GDSC" & exported$what == "Drug names" & exported$count == 0))

@@ -306,10 +306,14 @@ plotInventoryCounts <- function(con) {
     ggplot2::scale_fill_manual(values = c(`Drug names` = "#EE5D6C", Samples = "#3272B8"), name = NULL) +
     ggplot2::scale_y_continuous(breaks = ticks, labels = labels,
                                 expand = ggplot2::expansion(mult = c(0, 0.10))) +
+    # ASCII only: the graphics device escapes a non-ASCII character it cannot
+    # encode as "<U+2013>" and draws that literal into the PNG, so a dash
+    # typed here reaches the browser as mojibake. The API pins a UTF-8
+    # locale as well, but the label must not depend on it.
     ggplot2::labs(x = NULL, y = "Count", subtitle = paste0(
-      format(sum(projects$drug_count, na.rm = TRUE), big.mark = ","), " drug–dataset entries; ",
-      format(sum(projects$sample_count, na.rm = TRUE), big.mark = ","), " sample–dataset entries. ",
-      if (has_gap) paste0("Axis break: ", format(lower, big.mark = ","), "–",
+      format(sum(projects$drug_count, na.rm = TRUE), big.mark = ","), " drug-dataset entries; ",
+      format(sum(projects$sample_count, na.rm = TRUE), big.mark = ","), " sample-dataset entries. ",
+      if (has_gap) paste0("Axis break: ", format(lower, big.mark = ","), " to ",
                           format(upper, big.mark = ","), ". ") else "",
       if ("NCI60" %in% projects$project_name) "NCI60 includes compound names." else "")) +
     .dromas_theme() + ggplot2::theme(legend.position = "top",
