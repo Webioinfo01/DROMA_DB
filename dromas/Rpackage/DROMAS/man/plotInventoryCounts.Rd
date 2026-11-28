@@ -2,7 +2,7 @@
 % Please edit documentation in R/inventory.R
 \name{plotInventoryCounts}
 \alias{plotInventoryCounts}
-\title{Per-dataset model and drug counts, log axis}
+\title{Per-dataset sample and drug counts}
 \usage{
 plotInventoryCounts(con)
 }
@@ -13,8 +13,6 @@ plotInventoryCounts(con)
 A ggplot object.
 }
 \description{
-A grouped horizontal bar chart on a log x-axis. NCI60 holds 54,773
-compound names against CCLE's 24 drugs; a linear axis (or the reference
-app's broken-axis trick) would hide every other bar, so the axis is
-logarithmic and the NCI60 caveat travels with the figure as a subtitle.
+Dataset entries are grouped by model type. A broken axis accommodates an
+exceptionally large count; labels and the exported data retain exact values.
 }

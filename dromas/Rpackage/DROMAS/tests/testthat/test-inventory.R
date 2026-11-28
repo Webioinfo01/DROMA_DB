@@ -20,6 +20,9 @@ test_that("coverage matrix renders one dot per project x feature type", {
   # every project with response tables carries it as screenable
   expect_true("drug" %in% ccle$feature_type)
   expect_equal(ccle$state[ccle$feature_type == "drug"], "screenable")
+  ctrdb <- cells[cells$project == "CTRDB", ]
+  expect_equal(ctrdb$state[ctrdb$feature_type == "drug"], "screenable")
+  expect_equal(ctrdb$state[ctrdb$feature_type == "mRNA"], "screenable")
   expect_equal(as.character(ccle$label[ccle$feature_type == "drug"]),
                "Drug response")
 
@@ -35,9 +38,9 @@ test_that("coverage matrix renders one dot per project x feature type", {
   # distinct hue so CellLine and PDO cannot collapse into two greens
   palette <- .dromas_dataset_type_colors()
   expect_equal(length(palette), 5L)
-  expect_equal(unname(palette[["PDC"]]), "#2C6E9B")
-  expect_equal(unname(palette[["PDO"]]), "#8a7ba8")
-  expect_equal(unname(palette[["Clinical"]]), "#B23A48")
+  expect_equal(unname(palette[["PDC"]]), "#3272B8")
+  expect_equal(unname(palette[["PDO"]]), "#F6C245")
+  expect_equal(unname(palette[["Clinical"]]), "#EE5D6C")
   expect_equal(length(unique(unname(palette))), 5L)
 
   # the figure carries two dot layers only: collected (filled, coloured) and
@@ -51,7 +54,7 @@ test_that("coverage matrix renders one dot per project x feature type", {
   expect_false(any(filled$state == "none"))
 })
 
-test_that("inventory counts use a log axis and disclose NCI60", {
+test_that("inventory counts disclose the axis break and retain counts", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con))
@@ -59,9 +62,12 @@ test_that("inventory counts use a log axis and disclose NCI60", {
   p <- plotInventoryCounts(con)
   expect_s3_class(p, "ggplot")
   expect_match(p$labels$subtitle, "NCI60")
-  expect_match(p$labels$x, "log")
-  # a linear scale would be dishonest: NCI60 drug names dwarf every other
-  # dataset's panel by two orders of magnitude
+  expect_match(p$labels$subtitle, "Axis break")
+  expect_match(p$labels$subtitle, "drug–dataset entries")
+  exported <- dromas_plot_data(p)
+  expect_equal(nrow(exported), 2L * nrow(dromas_project_info(con)))
+  expect_true(any(exported$project == "GDSC" & exported$what == "Drug names" & exported$count == 0))
+  # The break is needed because NCI60 dwarfs the smaller drug panels.
   nci <- sum(p$data$count[p$data$project == "NCI60" & p$data$what == "Drug names"])
   ccle_drugs <- max(p$data$count[p$data$project == "CCLE" &
                                    p$data$what == "Drug names"], na.rm = TRUE)
@@ -141,10 +147,11 @@ test_that("tumor type bubbles count unique samples per type", {
   expect_equal(sum(p$data$n), 5027L)
   expect_true(all(c("Blood & Lymphatic", "Reproductive - Female", "Other") %in%
                     as.character(p$data$system)))
-  # labels carry the count, matching the plotted value
+  # Direct labels carry counts; the download retains the original values.
   repel <- vapply(p$layers, function(l) inherits(l$geom, "GeomTextRepel"),
                   logical(1))
-  expect_equal(sum(repel), 1L)
+  expect_equal(sum(repel), 0L)
+  expect_equal(sum(dromas_plot_data(p)$n), 5027L)
 })
 
 test_that("inventory plot endpoint returns base64 PNGs per view", {

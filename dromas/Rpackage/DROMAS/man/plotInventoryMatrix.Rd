@@ -27,6 +27,6 @@ Datasets table, not in this library-level figure);
 \item a faint grey dot means the project never collected that type.
 }
 
-(Form follows the DROMA db paper's library-coverage figure; the colours
-are the site's.)
+CTRDB expression is declared in the project catalogue and stored in the
+separate clinical database; response labels are stored in CTRDB_raw.
 }

@@ -8,18 +8,14 @@
 
 # Dataset-type colours
 #
-# One colour per model type, shared by every figure that colours by
-# dataset type. The reference package's four greens were a lightness ramp
-# of one hue, which collapses on small dots; these keep the site's palette
-# (deep green, steel blue, sage, terracotta, brick -- all already used by
-# plot.R and mirrored from the CSS custom properties) while separating
-# the hues.
+# One colour per model type, shared by library overview figures. Shapes
+# provide a second cue in the coverage matrix.
 #
 # @return A named character vector.
 # @noRd
 .dromas_dataset_type_colors <- function() {
-  c(CellLine = "#235e4b", PDC = "#2C6E9B", PDO = "#8a7ba8",
-    PDX = "#c78266", Clinical = "#B23A48")
+  c(CellLine = "#3DB5AC", PDC = "#3272B8", PDO = "#F6C245",
+    PDX = "#B79BE0", Clinical = "#EE5D6C")
 }
 
 # Feature-type display labels
@@ -45,10 +41,10 @@
 #' @return A named character vector.
 #' @noRd
 .dromas_system_colors <- function() {
-  c(`Blood & Lymphatic` = "#B23A48", `Reproductive - Female` = "#c78266",
-    Digestive = "#235e4b", `Nervous System` = "#2C6E9B",
-    Respiratory = "#7ba88b", Urinary = "#8a7ba8",
-    `Reproductive - Male` = "#b0883f", Other = "#5c6b73")
+  c(`Blood & Lymphatic` = "#EE5D6C", `Reproductive - Female` = "#E9A062",
+    Digestive = "#F6C245", `Nervous System` = "#3272B8",
+    Respiratory = "#3DB5AC", Urinary = "#B79BE0",
+    `Reproductive - Male` = "#B98A6B", Other = "#9A8F8A")
 }
 
 #' Map tumor types onto organ systems
@@ -87,8 +83,8 @@
 #'   Datasets table, not in this library-level figure);
 #' * a faint grey dot means the project never collected that type.
 #'
-#' (Form follows the DROMA db paper's library-coverage figure; the colours
-#' are the site's.)
+#' CTRDB expression is declared in the project catalogue and stored in the
+#' separate clinical database; response labels are stored in CTRDB_raw.
 #'
 #' @param con A read-only connection created by [dromas_connect()].
 #' @return A ggplot object.
@@ -114,6 +110,16 @@ plotInventoryMatrix <- function(con) {
                               grep("_drug_(auc|ic50_log10)$",
                                    .dromas_table_names(con), value = TRUE)))
 
+  # CTRDB expression is stored in the separate clinical database; the
+  # projects catalogue records its availability, while responses live here.
+  clinical <- which(projects$project_name == "CTRDB")
+  if (length(clinical) && "CTRDB_raw" %in% .dromas_table_names(con)) {
+    for (i in clinical) {
+      declared <- trimws(strsplit(projects$data_types[[i]], ",", fixed = TRUE)[[1]])
+      if ("mRNA" %in% declared) screenable[[i]] <- union(screenable[[i]], "mRNA")
+    }
+    drug_projects <- union(drug_projects, "CTRDB")
+  }
   types <- unique(unlist(c(screenable, sparse), use.names = FALSE))
   types <- sort(setdiff(types, "drug"))
   if (!length(types) && !length(drug_projects)) {
@@ -194,11 +200,17 @@ plotInventoryMatrix <- function(con) {
   # table, so a reader can filter "collected" without retyping the matrix.
   plot <- ggplot2::ggplot(cells, ggplot2::aes(.data$project_label, .data$label)) +
     ggplot2::geom_point(data = cells[cells$state == "none", , drop = FALSE],
-                        colour = "#dde7e0", size = 2.0) +
+                        colour = "#E6DED5", size = 1.5) +
     ggplot2::geom_point(data = cells[cells$state != "none", , drop = FALSE],
-                        ggplot2::aes(colour = .data$dataset_type),
-                        size = 3.4) +
-    ggplot2::scale_colour_manual(values = type_colors, name = "Dataset type") +
+                        ggplot2::aes(fill = .data$dataset_type, shape = .data$dataset_type),
+                        size = 3.4, colour = "white", stroke = 0.25) +
+    ggplot2::scale_fill_manual(values = type_colors, name = "Dataset type",
+                               breaks = names(.dromas_dataset_type_colors()),
+                               labels = c("Cell line", "PDC", "PDO", "PDX", "Clinical")) +
+    ggplot2::scale_shape_manual(values = c(CellLine = 21, PDC = 22, PDO = 24,
+                                          PDX = 23, Clinical = 25),
+                                name = "Dataset type", breaks = names(.dromas_dataset_type_colors()),
+                                labels = c("Cell line", "PDC", "PDO", "PDX", "Clinical")) +
     ggplot2::scale_x_discrete(limits = dromas_project_label(col_order),
                               expand = ggplot2::expansion(mult = c(0.02, 0.02))) +
     ggplot2::scale_y_discrete(limits = row_order) +
@@ -211,8 +223,9 @@ plotInventoryMatrix <- function(con) {
       axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1,
                                           size = 9),
       axis.text.y = ggplot2::element_text(size = 9.5),
-      panel.grid = ggplot2::element_blank(),
-      panel.border = ggplot2::element_blank(),
+      panel.grid.major = ggplot2::element_line(colour = "#EFEAE4", linewidth = 0.25),
+      panel.grid.minor = ggplot2::element_blank(),
+      panel.border = ggplot2::element_rect(colour = "#8A827C", fill = NA, linewidth = 0.4),
       legend.position = "top",
       legend.key.size = ggplot2::unit(0.9, "cm") * 0.22,
       plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30",
@@ -230,65 +243,84 @@ plotInventoryMatrix <- function(con) {
   ))
 }
 
-#' Per-dataset model and drug counts, log axis
+#' Per-dataset sample and drug counts
 #'
-#' A grouped horizontal bar chart on a log x-axis. NCI60 holds 54,773
-#' compound names against CCLE's 24 drugs; a linear axis (or the reference
-#' app's broken-axis trick) would hide every other bar, so the axis is
-#' logarithmic and the NCI60 caveat travels with the figure as a subtitle.
-#'
+#' Dataset entries are grouped by model type. A broken axis accommodates an
+#' exceptionally large count; labels and the exported data retain exact values.
 #' @param con A read-only connection created by [dromas_connect()].
 #' @return A ggplot object.
 #' @export
 plotInventoryCounts <- function(con) {
   projects <- dromas_project_info(con)
-  if (nrow(projects) == 0L) {
-    stop("No projects found", call. = FALSE)
+  if (!nrow(projects)) stop("No projects found", call. = FALSE)
+  projects$dataset_type[is.na(projects$dataset_type)] <- "Other"
+  groups <- intersect(c("CellLine", "PDC", "PDO", "PDX", "Clinical", "Other"),
+                      unique(projects$dataset_type))
+  projects <- projects[order(match(projects$dataset_type, groups),
+                             projects$sample_count + projects$drug_count,
+                             projects$project_name, na.last = TRUE), ]
+  df <- data.frame(project = rep(projects$project_name, 2),
+                   dataset_type = rep(projects$dataset_type, 2),
+                   count = c(projects$drug_count, projects$sample_count),
+                   what = rep(c("Drug names", "Samples"), each = nrow(projects)))
+  df$count[is.na(df$count)] <- 0
+  df$project_label <- factor(dromas_project_label(df$project),
+                              levels = dromas_project_label(projects$project_name))
+  # Compress only the gap between the largest value and all remaining values.
+  vals <- sort(unique(df$count), decreasing = TRUE)
+  has_gap <- length(vals) > 1 && vals[1] > vals[2] * 4 && vals[2] > 0
+  lower <- if (has_gap) ceiling(vals[2] * 1.15 / 500) * 500 else 0
+  upper <- if (has_gap) floor(vals[1] * 0.98 / 1000) * 1000 else 0
+  has_gap <- has_gap && upper > lower
+  gap_height <- if (has_gap) lower * 0.12 else 0
+  df$height <- if (has_gap) ifelse(df$count > upper,
+                                    df$count - upper + lower + gap_height,
+                                    df$count) else df$count
+  ticks <- pretty(c(0, if (has_gap) lower else max(df$count)), n = 6)
+  ticks <- ticks[ticks <= if (has_gap) lower else max(df$count) * 1.1]
+  labels <- format(ticks, big.mark = ",", trim = TRUE)
+  if (has_gap) {
+    high_ticks <- pretty(c(upper, vals[1]), n = 3)
+    high_ticks <- high_ticks[high_ticks >= upper & high_ticks <= vals[1] * 1.02]
+    ticks <- c(ticks, high_ticks - upper + lower + gap_height)
+    labels <- c(labels, format(high_ticks, big.mark = ",", trim = TRUE))
   }
-  nci <- sum(projects$drug_count[projects$project_name == "NCI60"],
-             na.rm = TRUE)
-  subtitle <- paste0(
-    "Counts are per dataset (models and drug names held by that dataset); ",
-    "NCI60 lists ", format(nci, big.mark = ","), " compound names, not a ",
-    "curated panel."
-  )
-
-  df <- data.frame(
-    project = rep(projects$project_name, 2),
-    dataset_type = rep(projects$dataset_type, 2),
-    count = c(projects$sample_count, projects$drug_count),
-    what = rep(c("Models", "Drug names"), each = nrow(projects)),
-    stringsAsFactors = FALSE
-  )
-  df <- df[is.finite(df$count) & df$count > 0, , drop = FALSE]
-  if (nrow(df) == 0L) {
-    stop("No positive counts to plot", call. = FALSE)
-  }
-
-  # order rows by total models + drugs so adjacent bars share a visual scale
-  totals <- tapply(df$count, df$project, sum)
-  df$project <- factor(df$project,
-                       levels = names(sort(totals, decreasing = TRUE)))
-  # The axis shows the dataset label (CMP (Broad)); the data keeps the id.
-  df$project_label <- factor(dromas_project_label(as.character(df$project)),
-                              levels = dromas_project_label(levels(df$project)))
-
-  ggplot2::ggplot(df, ggplot2::aes(.data$count, .data$project_label,
-                                   fill = .data$what)) +
-    ggplot2::geom_col(position = ggplot2::position_dodge2(reverse = TRUE),
-                      width = 0.72, colour = "white", linewidth = 0.3) +
-    ggplot2::scale_x_continuous(trans = "log10",
-                                labels = function(x) format(x, big.mark = ",",
-                                                            trim = TRUE)) +
-    ggplot2::scale_fill_manual(values = c("Models" = "#235e4b",
-                                          "Drug names" = "#c78266"),
-                               name = NULL) +
-    ggplot2::labs(x = "Count (log scale)", y = NULL,
-                  title = "Models and drug names per dataset",
-                  subtitle = subtitle) +
-    .dromas_theme() +
-    ggplot2::theme(legend.position = "top",
-                   panel.grid.major.y = ggplot2::element_blank())
+  bands <- data.frame(x = seq_len(nrow(projects)),
+                      group = match(projects$dataset_type, groups))
+  spans <- aggregate(x ~ group, bands, function(x) mean(range(x)))
+  spans$label <- c(CellLine = "Cell line", PDC = "PDC", PDO = "PDO",
+                   PDX = "PDX", Clinical = "Clinical", Other = "Other")[groups[spans$group]]
+  spans$y <- max(df$height) * 1.07
+  p <- ggplot2::ggplot(df, ggplot2::aes(.data$project_label, .data$height,
+                                         fill = .data$what)) +
+    ggplot2::geom_rect(data = bands[bands$group %% 2 == 1, , drop = FALSE],
+      ggplot2::aes(xmin = .data$x - 0.5, xmax = .data$x + 0.5,
+                   ymin = -Inf, ymax = Inf), inherit.aes = FALSE,
+      fill = "#F6EFE6", alpha = 0.45) +
+    ggplot2::geom_col(position = ggplot2::position_dodge(width = 0.85), width = 0.8) +
+    ggplot2::geom_text(data = spans, ggplot2::aes(x = .data$x, y = .data$y,
+      label = .data$label), inherit.aes = FALSE, size = 3, fontface = "bold") +
+    ggplot2::geom_text(ggplot2::aes(label = format(.data$count, big.mark = ",", trim = TRUE)),
+                       position = ggplot2::position_dodge(width = 0.85),
+                       vjust = -0.4, size = 2.6, check_overlap = TRUE) +
+    ggplot2::scale_fill_manual(values = c(`Drug names` = "#EE5D6C", Samples = "#3272B8"), name = NULL) +
+    ggplot2::scale_y_continuous(breaks = ticks, labels = labels,
+                                expand = ggplot2::expansion(mult = c(0, 0.10))) +
+    ggplot2::labs(x = NULL, y = "Count", subtitle = paste0(
+      format(sum(projects$drug_count, na.rm = TRUE), big.mark = ","), " drug–dataset entries; ",
+      format(sum(projects$sample_count, na.rm = TRUE), big.mark = ","), " sample–dataset entries. ",
+      if (has_gap) paste0("Axis break: ", format(lower, big.mark = ","), "–",
+                          format(upper, big.mark = ","), ". ") else "",
+      if ("NCI60" %in% projects$project_name) "NCI60 includes compound names." else "")) +
+    .dromas_theme() + ggplot2::theme(legend.position = "top",
+      axis.text.x = ggplot2::element_text(angle = 90, hjust = 1, vjust = 0.5),
+      panel.grid.major.x = ggplot2::element_blank())
+  if (has_gap) p <- p +
+    ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = lower,
+                      ymax = lower + gap_height, fill = "white") +
+    ggplot2::annotate("text", x = 0.55, y = lower + gap_height / 2,
+                      label = "//", size = 4, colour = "grey30")
+  .dromas_with_data(p, df[, c("project", "project_label", "dataset_type", "what", "count")])
 }
 
 #' Sample overlap between datasets (self-drawn UpSet)
@@ -442,34 +474,44 @@ plotInventoryTumorTypes <- function(con) {
                        setNames(rep("#5c6b73", length(missing)), missing))
   }
 
-  ggplot2::ggplot(counts, ggplot2::aes(.data$system, .data$n,
-                                       size = .data$n,
-                                       colour = .data$system)) +
-    ggplot2::geom_point(alpha = 0.75) +
-    ggplot2::scale_size_area(max_size = 14, guide = "none") +
+  # Keep the original counts for CSV; the following coordinates only place
+  # labels so closely spaced tumor types remain legible.
+  source_data <- counts
+  counts$x <- as.integer(counts$system)
+  counts <- counts[order(counts$system, counts$n), ]
+  max_count <- max(counts$n)
+  counts$label_y <- ave(counts$n, counts$system, FUN = function(n) {
+    spacing <- (seq_along(n) - 1) * 0.048 * max_count
+    pmax(stats::isoreg(n - spacing)$yf, -0.015 * max_count) + spacing
+  })
+  counts$leader_start <- 0.006 + 0.09 * sqrt(counts$n / max_count)
+  counts$label <- paste0(sub("^([a-z])", "\\U\\1", counts$tumor_type, perl = TRUE),
+                         " (", format(counts$n, big.mark = ",", trim = TRUE), ")")
+  systems <- levels(counts$system)
+  axis_labels <- c("Reproductive - Female" = "Female\nreproductive",
+                   "Blood & Lymphatic" = "Blood &\nlymphatic",
+                   "Nervous System" = "Nervous\nsystem",
+                   "Reproductive - Male" = "Male\nreproductive")
+  display <- systems
+  display[systems %in% names(axis_labels)] <- axis_labels[systems[systems %in% names(axis_labels)]]
+  p <- ggplot2::ggplot(counts, ggplot2::aes(.data$x, .data$n)) +
+    ggplot2::geom_segment(ggplot2::aes(x = .data$x + .data$leader_start,
+      y = .data$n + (.data$label_y - .data$n) * .data$leader_start / 0.145,
+      xend = .data$x + 0.145, yend = .data$label_y), colour = "grey57", linewidth = 0.25) +
+    ggplot2::geom_point(ggplot2::aes(colour = .data$system, size = .data$n), alpha = 0.8) +
+    ggplot2::geom_text(ggplot2::aes(x = .data$x + 0.165, y = .data$label_y,
+                                    label = .data$label), hjust = 0, size = 3) +
+    ggplot2::scale_size_area(max_size = 8, guide = "none") +
     ggplot2::scale_colour_manual(values = system_colors, guide = "none") +
-    ggrepel::geom_text_repel(
-      ggplot2::aes(label = paste0(.data$tumor_type, " (", .data$n, ")")),
-      size = 3, colour = "grey20", seed = 1L, max.overlaps = 30,
-      box.padding = 0.6, point.padding = 0.5, min.segment.length = 0,
-      force = 4, segment.colour = "grey60", segment.size = 0.3) +
-    ggplot2::scale_x_discrete(limits = levels(counts$system),
-                              expand = ggplot2::expansion(mult = c(0.08, 0.08))) +
-    ggplot2::scale_y_continuous(
-      expand = ggplot2::expansion(mult = c(0.06, 0.12))) +
-    ggplot2::labs(x = NULL, y = "Unique samples",
-                  caption = paste0(
-                    "Sample identity is the Cellosaurus ID, falling back to ",
-                    "the sample ID; a model shared by several datasets ",
-                    "counts once.")) +
-    .dromas_theme() +
-    ggplot2::theme(
-      axis.text.x = ggplot2::element_text(angle = 45, hjust = 1, vjust = 1,
-                                          size = 9),
-      panel.grid.major.x = ggplot2::element_blank(),
-      plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30",
-                                           hjust = 0, margin = ggplot2::margin(t = 8))
-    )
+    ggplot2::scale_x_continuous(breaks = seq_along(systems), labels = display,
+      limits = c(0.64, length(systems) + 1.06), expand = ggplot2::expansion(mult = 0)) +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.035, 0.09))) +
+    ggplot2::labs(x = NULL, y = "Unique samples", caption = paste0(
+      "Known tumor types; sample identity is the Cellosaurus ID, falling back to the sample ID.")) +
+    .dromas_theme() + ggplot2::theme(panel.grid.major.x = ggplot2::element_blank(),
+      plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30", hjust = 0,
+                                           margin = ggplot2::margin(t = 8)))
+  .dromas_with_data(p, source_data)
 }
 
 # ---- shared internals ------------------------------------------------------
