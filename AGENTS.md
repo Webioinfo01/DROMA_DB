@@ -31,6 +31,12 @@ git push origin main            # 推到 GitHub（origin = mugpeng/dromas，私�
   或对应脚本的 smoke）；验证不过不提交。
 - 一次提交只做一件事：数据构建脚本的改动不要跟论文表格的改动混在一起。
 
+R 包日常验证用 `Rscript dromas/scripts/test-r.R '<文件名正则>'`，一次加载包后
+跑完所选文件。按改动选择相关测试，开发时小范围运行，提交前跑一次相关回归；
+只改图形、文案时不必反复跑加载器、GSVA 或任务调度测试。
+不带正则跑全部常规测试；`DROMAS_SLOW_TESTS=1` 加跑完整规模测试，适用于
+加载/筛选逻辑修改或发布前。命令和覆盖范围见 `dromas/README.md`。
+
 ### 2. 推送
 
 ```bash
@@ -101,4 +107,3 @@ filter / site.js / 部署文件 / 文档），不动 `R/` 里的统计与图形�
 - 脏尝试放 `scratch/`（已 gitignore）。
 - **不进** `preprocess/tests/`（那是入库的回归门禁），**不进** `article/`
   （会被论文素材扫描带进去）。
-

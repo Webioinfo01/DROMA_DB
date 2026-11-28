@@ -5,12 +5,6 @@
 
 skip_if_no_db()
 
-# the full default screen is 51 combinations and about a minute of compute
-skip_if_too_slow <- function() {
-  if (identical(Sys.getenv("DROMAS_SLOW_TESTS"), "1")) return(invisible())
-  testthat::skip("full advanced screen; set DROMAS_SLOW_TESTS=1 to run")
-}
-
 con <- dromas_connect(dromas_test_db())
 on.exit(dromas_disconnect(con), add = TRUE)
 

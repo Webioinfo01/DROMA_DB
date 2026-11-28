@@ -340,8 +340,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python server.py
 # MCP endpoint: http://127.0.0.1:8001/mcp
 
-# 3) Tests
-cd dromas/Rpackage/DROMAS && Rscript -e 'devtools::test()'
+# 3) Tests (from the repository root)
+Rscript dromas/scripts/test-r.R
 cd dromas/mcp && DROMAS_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
 ```
 
@@ -375,6 +375,36 @@ What to do depends on how the API was started:
 
 `DROMAS_WEB_DIR` still overrides the static directory when set. The installed
 copy is what the containers run; they hold no checkout.
+
+### R tests during development
+
+Run the relevant files while editing, then run the related regression tests
+once before committing. The runner loads the package once per invocation and
+returns a nonzero exit status if tests fail or the filter matches no files.
+It works from any directory; the examples below start at the repository root.
+
+```bash
+# Plot changes: include the affected plot and API tests as needed.
+Rscript dromas/scripts/test-r.R '^(plot|clinical-plots|cross-grid)$'
+
+# Matrix loading or task execution.
+Rscript dromas/scripts/test-r.R '^(load|load-sliced|matrix-cache|tasks|cross-progress)$'
+
+# All regular tests; local database integration tests still run when available.
+Rscript dromas/scripts/test-r.R
+
+# Full-scale checks, including one-row reads of the full expression table
+# and the complete advanced screen. Use for loading/screening changes or releases.
+DROMAS_SLOW_TESTS=1 Rscript dromas/scripts/test-r.R
+```
+
+The regular loader tests exercise single-row batches, incomplete final batches,
+cancellation and caching on a small temporary SQLite table. A real CCLE table
+also checks realistic batch sizes. Task lifecycle tests screen 150 real shared
+genes; a separate small-block case checks yielding and the final partial block.
+`DROMAS_SLOW_TESTS=1` additionally runs task/synchronous parity without a feature
+limit and tiny batches over the full CCLE table. These changes affect test
+workloads only; the analysis engine uses the same defaults.
 
 ### Logs
 

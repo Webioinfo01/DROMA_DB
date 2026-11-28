@@ -60,3 +60,9 @@ skip_if_no_ctrdb <- function() {
 skip_if_no_snapshot <- function() {
   if (is.na(dromas_snapshot_db())) testthat::skip("paper snapshot not available")
 }
+
+skip_if_too_slow <- function() {
+  if (!identical(Sys.getenv("DROMAS_SLOW_TESTS"), "1")) {
+    testthat::skip("full-scale test; set DROMAS_SLOW_TESTS=1 to run")
+  }
+}

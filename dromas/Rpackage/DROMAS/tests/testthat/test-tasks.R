@@ -14,10 +14,14 @@ clear_tasks <- function() {
   invisible(NULL)
 }
 
-advanced <- function(drug_projects = c("CCLE", "GDSC2"), omic_projects = c("CCLE", "GDSC")) {
+# Lifecycle checks need real combinations, not a genome-wide workload.
+# The full-scale parity check below opts out of the cap explicitly.
+advanced <- function(drug_projects = c("CCLE", "GDSC2"),
+                     omic_projects = c("CCLE", "GDSC"), max_features = 150L) {
   list(direction = "features", drug_projects = drug_projects,
        omic_projects = omic_projects, feature_type = "mRNA", metric = "auc",
-       min_samples = 3, top_n = 25, plot_data = FALSE, drug = "Paclitaxel")
+       min_samples = 3, top_n = 25, plot_data = FALSE, drug = "Paclitaxel",
+       max_features = max_features)
 }
 cross <- function() {
   list(drug = "Paclitaxel", feature = "TP53", direction = "features",
@@ -50,6 +54,26 @@ test_that("a finished task returns what the synchronous endpoint returns", {
   expect_identical(got, want)
 })
 
+test_that("a task yields between blocks and computes the short final block", {
+  clear_tasks()
+  skip_if_not(exists("local_mocked_bindings", envir = asNamespace("testthat")),
+              "testthat too old for local_mocked_bindings")
+  testthat::local_mocked_bindings(
+    .dromas_task_block_rows = function() 3L,
+    .package = "DROMAS"
+  )
+  params <- advanced("CCLE", "CCLE", max_features = 7L)
+  seen <- list()
+  id <- DROMAS:::.dromas_task_submit("advanced", params, con,
+    on_progress = function(s) seen[[length(seen) + 1L]] <<- s)
+  DROMAS:::.dromas_task_run_to_end(id)
+  computing <- Filter(function(s) identical(s$stage, "computing"), seen)
+  expect_equal(vapply(computing, `[[`, numeric(1), "progress"), c(1/3, 2/3, 1))
+  got <- DROMAS:::.dromas_task_result(id)
+  expect_identical(nrow(got$single), 7L)
+  expect_identical(got, dromas_api_batch_advanced(con, params))
+})
+
 test_that("a task reports its stage: loading, then computing, then finishing", {
   clear_tasks()
   DROMAS:::.dromas_matrix_cache_disable()
@@ -66,8 +90,7 @@ test_that("a task reports its stage: loading, then computing, then finishing", {
 
 test_that("a finished screen retunes its thresholds and labels without rerunning", {
   clear_tasks()
-  params <- c(advanced(), list(p_threshold = 0.05, effect_threshold = 0.2,
-                               max_features = 150))
+  params <- c(advanced(), list(p_threshold = 0.05, effect_threshold = 0.2))
   id <- DROMAS:::.dromas_task_submit("advanced", params, con)
   DROMAS:::.dromas_task_run_to_end(id)
   base <- DROMAS:::.dromas_task_result(id)
@@ -122,9 +145,14 @@ test_that("cancelling stops the task at the next slice", {
 
 test_that("a cancelled advanced task keeps the combinations it finished", {
   clear_tasks()
-  id <- DROMAS:::.dromas_task_submit("advanced", advanced(), con)
-  # let it load and compute the first combination, then stop
-  seen <- 0L
+  skip_if_not(exists("local_mocked_bindings", envir = asNamespace("testthat")),
+              "testthat too old for local_mocked_bindings")
+  testthat::local_mocked_bindings(
+    .dromas_task_block_rows = function() 3L,
+    .package = "DROMAS"
+  )
+  id <- DROMAS:::.dromas_task_submit("advanced", advanced(max_features = 7L), con)
+  # Stop within the first combination, after one of its three blocks.
   # run slices until the status reports the computing stage has begun
   for (i in 1:200) {
     DROMAS:::.dromas_task_step(id)
@@ -139,7 +167,8 @@ test_that("a cancelled advanced task keeps the combinations it finished", {
   expect_false(is.null(res$data))
   # one combination cannot pool: what it computed is a single-dataset row
   expect_equal(nrow(res$data), 0L)
-  expect_gt(nrow(res$single), 0L)
+  expect_identical(nrow(res$single), 3L)
+  expect_gt(res$n_pending, 0L)
 })
 
 test_that("only advanced and cross run as tasks; one at a time", {
@@ -210,7 +239,7 @@ test_that("a finished task serves the downloads without running the screen again
   with_data <- DROMAS:::.dromas_task_result(id, plot_data = TRUE)
   expect_identical(with_data$data, thin$data)
   expect_true(is.list(with_data$plot_data$volcano))
-  expect_gt(nrow(with_data$plot_data$volcano), 1000L)
+  expect_identical(nrow(with_data$plot_data$volcano), params$max_features)
   svg <- DROMAS:::.dromas_task_result(id, format = "svg")
   expect_identical(svg$data, thin$data)
   # base64 of an SVG document, not of a PNG
@@ -284,7 +313,7 @@ test_that("a stop during loading does not read another table", {
     },
     .package = "DROMAS"
   )
-  params <- c(advanced(), list(max_features = 50))
+  params <- advanced(max_features = 50L)
   id <- DROMAS:::.dromas_task_submit("advanced", params, con)
   DROMAS:::.dromas_task_step(id)
   expect_gt(reads$n, 0L)
@@ -302,7 +331,7 @@ test_that("a stop during loading does not read another table", {
 
 test_that("a stop after the last block keeps the pooled result", {
   clear_tasks()
-  params <- c(advanced("CCLE", "CCLE"), list(max_features = 300))
+  params <- advanced("CCLE", "CCLE", max_features = 300L)
   id <- DROMAS:::.dromas_task_submit("advanced", params, con)
   repeat {
     DROMAS:::.dromas_task_step(id)
@@ -337,4 +366,17 @@ test_that("a finished task lets go of the matrices it screened", {
   expect_true(is.list(DROMAS:::.dromas_task_result(id, plot_data = TRUE)$plot_data$volcano))
   svg <- DROMAS:::.dromas_task_result(id, format = "svg")
   expect_identical(svg$data, thin$data)
+})
+
+test_that("a full-feature task matches the synchronous endpoint", {
+  skip_if_too_slow()
+  clear_tasks()
+  params <- advanced(max_features = NULL)
+  id <- DROMAS:::.dromas_task_submit("advanced", params, con)
+  DROMAS:::.dromas_task_run_to_end(id)
+  got <- DROMAS:::.dromas_task_result(id, plot_data = TRUE)
+  expect_identical(DROMAS:::.dromas_task_status(id)$status, "done")
+  expect_gt(nrow(got$plot_data$volcano), 1000L)
+  expect_identical(DROMAS:::.dromas_task_result(id),
+                   dromas_api_batch_advanced(con, params))
 })
