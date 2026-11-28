@@ -6324,6 +6324,27 @@ const datasetsLoaded = new Map();
 const overlapLoaded = new Map();
 const landscapeLoaded = new Map();
 
+function showDrugLandscape(view) {
+  for (const button of document.querySelectorAll("[data-landscape-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.landscapeView === view));
+  }
+  for (const panel of document.querySelectorAll("[data-landscape-panel]")) {
+    panel.hidden = panel.dataset.landscapePanel !== view;
+  }
+  const moa = view === "moa";
+  loadGlobalFigure(landscapeLoaded, view,
+    `/api/inventory_plot?view=${view}`,
+    moa ? "landscape-moa-status" : "landscape-overlap-status",
+    el(moa ? "landscape-moa" : "landscape-overlap"),
+    moa
+      ? "MOA is annotated for 607 of 56,487 drug names (1.1%); one drug can contribute to multiple mechanisms"
+      : "845 of 56,489 drug names are measured by at least two datasets; each bar counts drugs in exactly the connected combination");
+}
+
+for (const button of document.querySelectorAll("[data-landscape-view]")) {
+  button.addEventListener("click", () => showDrugLandscape(button.dataset.landscapeView));
+}
+
 function maybeLoadBrowseFigures(view) {
   // loadGlobalFigure()'s own cache deduplicates; the sets below only mark
   // that a view has been visited so we do not re-request on every hashchange
@@ -6338,19 +6359,13 @@ function maybeLoadBrowseFigures(view) {
     loadGlobalFigure(overlapLoaded, "x",
       "/api/inventory_plot?view=sample_overlap",
       "overlap-status", el("overlap-plots"),
-      "1,629 of 5,877 models are profiled in more than one dataset; identity is the Cellosaurus ID");
+      "1,629 of 5,877 samples appear in more than one dataset; each bar counts samples in exactly the connected combination. Identity is the Cellosaurus ID, falling back to the sample ID");
     // Show the unfiltered table right away; the form stays for re-query.
     if (!el("samples-result").hasChildNodes()) loadBrowse("samples");
   }
-  if (view === "drugs" && !landscapeLoaded.has("x")) {
-    loadGlobalFigure(landscapeLoaded, "x",
-      "/api/inventory_plot?view=drug_overlap",
-      "landscape-status", el("landscape-overlap"),
-      "845 of 56,489 drug names are measured by at least two datasets");
-    loadGlobalFigure(landscapeLoaded, "moa",
-      "/api/inventory_plot?view=moa",
-      "landscape-status", el("landscape-moa"),
-      "MOA is annotated for 607 of 56,487 drug names (1.1%); panel covers annotated drugs only");
+  if (view === "drugs") {
+    const selected = document.querySelector('[data-landscape-view][aria-pressed="true"]');
+    showDrugLandscape(selected.dataset.landscapeView);
     if (!el("drugs-result").hasChildNodes()) loadBrowse("drugs");
   }
 }

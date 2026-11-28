@@ -753,9 +753,12 @@ def library_overview(
 
     Args:
         view: "matrix" (project x feature-type coverage, default),
-            "counts" (log-scale sample/drug counts), "sample_overlap"
-            (UpSet of shared samples), "drug_overlap" (UpSet of shared
-            drugs), "moa" (mechanism-of-action landscape), or
+            "counts" (per-dataset sample/drug counts with an axis break
+            for large outliers), "sample_overlap" (blue UpSet of exact
+            shared-sample combinations), "drug_overlap" (coral UpSet of
+            exact shared-drug combinations; excludes single-dataset
+            names), "moa" (amber mechanism-of-action lollipop chart of
+            annotated drugs), or
             "tumor_type" (tumor types by organ system, unique samples,
             Cellosaurus-deduplicated).
         top: intersections or categories to show, where applicable.

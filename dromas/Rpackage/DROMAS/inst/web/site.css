@@ -911,11 +911,13 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 #overlap-plots .figures,
 #landscape-overlap .figures,
 #landscape-moa .figures { grid-template-columns: minmax(0, 1fr); }
-#landscape-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 @media (max-width: 760px) {
-  #inventory-plots .figures figure { overflow-x: auto; }
-  #inventory-plots .figures img { min-width: 900px; }
-  #landscape-plots { grid-template-columns: minmax(0, 1fr); }
+  #inventory-plots .figures figure,
+  #overlap-plots .figures figure,
+  #landscape-plots .figures figure { overflow-x: auto; }
+  #inventory-plots .figures img,
+  #overlap-plots .figures img,
+  #landscape-plots .figures img { min-width: 900px; }
 }
 
 .pair-results, .batch-results { scroll-margin-top: 24px; }

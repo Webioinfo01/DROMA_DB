@@ -145,11 +145,20 @@
         <div class="view-figure" id="landscape-figure">
           <div class="view-figure-head">
             <h2>Drug landscape</h2>
+            <div class="plot-switch" role="group" aria-label="Drug landscape views">
+              <button type="button" data-landscape-view="drug_overlap" aria-pressed="true">Drug overlap</button>
+              <button type="button" data-landscape-view="moa" aria-pressed="false">MOA</button>
+            </div>
           </div>
-          <p class="status" id="landscape-status" role="status">Loading drug landscape&hellip;</p>
-          <div class="figure-slot pair" id="landscape-plots">
-            <div id="landscape-overlap"></div>
-            <div id="landscape-moa"></div>
+          <div class="figure-slot" id="landscape-plots">
+            <div data-landscape-panel="drug_overlap">
+              <p class="status" id="landscape-overlap-status" role="status">Loading drug overlap&hellip;</p>
+              <div id="landscape-overlap"></div>
+            </div>
+            <div data-landscape-panel="moa" hidden>
+              <p class="status" id="landscape-moa-status" role="status">Loading mechanisms of action&hellip;</p>
+              <div id="landscape-moa"></div>
+            </div>
           </div>
         </div>
         <div class="results" id="drugs-result"></div>
