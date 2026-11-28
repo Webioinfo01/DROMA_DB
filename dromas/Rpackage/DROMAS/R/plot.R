@@ -1147,20 +1147,87 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
 
 #' ROC curve for clinical response classification
 #'
+#' Clinical results draw one curve per cohort, using the same within-cohort
+#' direction as [dromas_roc()]. Labels give the AUROC and its Hanley-McNeil
+#' logit-scale 95% CI, matching [plotClinicalAucForest()]. Raw expression from
+#' different cohorts is never pooled into a curve. A plain ROC list remains
+#' supported for callers that supply their own coordinates.
+#'
 #' @param x A result of [analyzeClinicalDrugResponse()] or a list with `fpr`,
 #'   `tpr` and `auc`.
 #' @param title Plot title.
 #' @return A ggplot object.
 #' @export
 plotClinicalDrugResponseRoc <- function(x, title = "Clinical response ROC") {
+  paper <- .dromas_paper()
+  if (!is.null(x$cohort_values) && nrow(x$cohort_values)) {
+    values <- x$cohort_values
+    cohorts <- x$data$cohort
+    curves <- lapply(cohorts, function(cohort) {
+      rows <- values[values$cohort == cohort & is.finite(values$value), ]
+      no <- rows$value[rows$response == "Non_response"]
+      yes <- rows$value[rows$response == "Response"]
+      if (!length(no) || !length(yes)) return(NULL)
+      direction <- if (stats::median(yes) < stats::median(no)) "low" else "high"
+      roc <- dromas_roc(no, yes, positive_direction = direction)
+      a <- pmin(pmax(roc$auc, 0.02), 0.98)
+      se <- .dromas_auc_se(roc$auc, length(yes), length(no)) / (a * (1 - a))
+      data.frame(
+        cohort = cohort, FPR = roc$fpr, TPR = roc$tpr, auc = roc$auc,
+        ci_lower = plogis(qlogis(a) - 1.96 * se),
+        ci_upper = plogis(qlogis(a) + 1.96 * se),
+        n_response = length(yes), n_non_response = length(no),
+        positive_direction = direction, stringsAsFactors = FALSE
+      )
+    })
+    df <- do.call(rbind, curves)
+    if (is.null(df) || !nrow(df)) return(NULL)
+    df$cohort <- factor(df$cohort, levels = cohorts)
+    summary <- df[!duplicated(df$cohort), ]
+    labels <- setNames(sprintf(
+      "%s (n = %d)\nAUROC %.2f (95%% CI %.2f to %.2f)\nScore direction: %s expression",
+      summary$cohort, summary$n_response + summary$n_non_response,
+      summary$auc, summary$ci_lower, summary$ci_upper,
+      ifelse(summary$positive_direction == "high", "higher", "lower")
+    ), summary$cohort)
+
+    plot <- ggplot2::ggplot(df, ggplot2::aes(.data$FPR, .data$TPR)) +
+      ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed",
+                           colour = paper[["ref"]], linewidth = 0.4) +
+      ggplot2::geom_step(colour = paper[["coral_dark"]], linewidth = 0.85) +
+      ggplot2::facet_wrap(~cohort, ncol = min(3L, length(cohorts)),
+                          labeller = ggplot2::as_labeller(labels)) +
+      ggplot2::scale_x_continuous(breaks = seq(0, 1, 0.25),
+                                 labels = c("0", "0.25", "0.5", "0.75", "1")) +
+      ggplot2::scale_y_continuous(breaks = seq(0, 1, 0.25),
+                                 labels = c("0", "0.25", "0.5", "0.75", "1")) +
+      ggplot2::coord_equal(xlim = c(0, 1), ylim = c(0, 1), expand = FALSE) +
+      ggplot2::labs(
+        x = "False positive rate", y = "True positive rate", title = title,
+        caption = paste0("95% CI: Hanley-McNeil, logit scale.\n",
+                         "Direction is selected within each cohort; these are in-sample estimates.")
+      ) +
+      .dromas_paper_theme() +
+      ggplot2::theme(
+        strip.background = ggplot2::element_rect(fill = "#F7F4F0",
+          colour = paper[["frame"]], linewidth = 0.3),
+        strip.text = ggplot2::element_text(colour = "black", size = 9,
+          lineheight = 1.15, margin = ggplot2::margin(6, 4, 6, 4)),
+        panel.spacing = ggplot2::unit(1.5, "lines"),
+        plot.margin = ggplot2::margin(8, 12, 8, 8),
+        plot.caption = ggplot2::element_text(hjust = 0, lineheight = 1.2)
+      )
+    return(.dromas_with_data(plot, df))
+  }
+
   roc <- if (is.list(x) && !is.null(x$roc)) x$roc else x
   auc <- if (!is.null(x$roc_auc)) x$roc_auc else roc$auc
   df <- data.frame(FPR = roc$fpr, TPR = roc$tpr)
 
   ggplot2::ggplot(df, ggplot2::aes(x = .data$FPR, y = .data$TPR)) +
     ggplot2::geom_abline(slope = 1, intercept = 0, linetype = "dashed",
-                         colour = "grey60") +
-    ggplot2::geom_step(direction = "hv", colour = "#B23A48",
+                         colour = paper[["ref"]]) +
+    ggplot2::geom_step(direction = "hv", colour = paper[["coral_dark"]],
                        linewidth = 1) +
     ggplot2::coord_equal() +
     ggplot2::labs(
@@ -1175,7 +1242,7 @@ plotClinicalDrugResponseRoc <- function(x, title = "Clinical response ROC") {
         sprintf("AUC = %.3f, n = %d", auc, nrow(df) - 1L)
       }
     ) +
-    .dromas_theme()
+    .dromas_paper_theme()
 }
 
 #' Forest plot of per-cohort discrimination with the pooled estimate
@@ -1338,9 +1405,10 @@ plotClinicalAucForest <- function(x, title = "Discrimination by cohort") {
 
 #' Per-cohort panels of expression by response
 #'
-#' One small box plot per cohort on a shared response axis, so several datasets
-#' can be read side by side. Each panel carries its own AUROC, Cliff's delta,
-#' p-value and group sizes.
+#' Each cohort shows a translucent violin, a narrow box plot and all samples
+#' as white-edged quasirandom points, in the manuscript's NR-blue/R-coral
+#' style. Panels carry their AUROC, Cliff's delta, group sizes and a Wilcoxon
+#' comparison bracket. Expression axes remain separate between cohorts.
 #'
 #' @param x A result of [analyzeClinicalDrugResponse()].
 #' @param title Plot title.
@@ -1352,35 +1420,82 @@ plotClinicalCohorts <- function(x, title = "Expression by response, per cohort")
   if (is.null(values) || nrow(values) == 0L) {
     return(NULL)
   }
+  stats <- x$data
+  values$cohort <- factor(values$cohort, levels = stats$cohort)
   values$response <- factor(values$response,
                             levels = c("Non_response", "Response"),
-                            labels = c("Non response", "Response"))
-  stats <- x$data
-  labels <- data.frame(
-    cohort = stats$cohort,
-    label = sprintf("AUROC %.2f\n\u03b4 %.2f (p %.2g)\nR %d / NR %d",
-                    stats$auc, stats$effect_size, stats$p_value,
-                    stats$n_response, stats$n_non_response),
-    stringsAsFactors = FALSE
-  )
+                            labels = c("NR", "R"))
+  paper <- .dromas_paper()
+  fills <- c(NR = paper[["cobalt"]], R = paper[["coral"]])
+  outlines <- c(NR = paper[["cobalt"]], R = paper[["coral_dark"]])
+  labels <- setNames(sprintf(
+    "%s (NR %d / R %d)\nAUROC %.2f; \u03b4 = %s",
+    stats$cohort, stats$n_non_response, stats$n_response,
+    stats$auc, .dromas_fmt_num(stats$effect_size)
+  ), stats$cohort)
+  brackets <- do.call(rbind, lapply(seq_len(nrow(stats)), function(i) {
+    cohort <- stats$cohort[[i]]
+    observed <- values$value[values$cohort == cohort & is.finite(values$value)]
+    rng <- range(observed)
+    span <- diff(rng)
+    if (!is.finite(span) || span == 0) span <- max(abs(rng), 1) * 0.1
+    data.frame(
+      cohort = factor(cohort, levels = stats$cohort),
+      bar = rng[2] + 0.10 * span, tick = rng[2] + 0.05 * span,
+      text = rng[2] + 0.15 * span,
+      upper = rng[2] + 0.36 * span, lower = rng[1] - 0.06 * span,
+      label = paste("Wilcoxon", .dromas_fmt_p(stats$p_value[[i]]))
+    )
+  }))
 
-  ggplot2::ggplot(values, ggplot2::aes(x = .data$response, y = .data$value,
-                                       fill = .data$response)) +
-    ggplot2::geom_boxplot(width = 0.55, outlier.shape = NA, alpha = 0.5,
-                          colour = "grey30") +
-    ggplot2::geom_jitter(width = 0.12, size = 0.9, alpha = 0.45,
-                         colour = "grey25") +
-    ggplot2::facet_wrap(~cohort, scales = "free_y") +
-    ggplot2::geom_text(
-      data = labels, inherit.aes = FALSE,
-      ggplot2::aes(x = 1.5, y = Inf, label = .data$label),
-      vjust = 1.2, size = 2.5, lineheight = 0.95, colour = "grey25"
-    ) +
-    ggplot2::scale_fill_manual(values = c("Non response" = "#6C8EBF",
-                                          "Response" = "#B23A48"),
-                               guide = "none") +
-    ggplot2::labs(x = NULL, y = "Expression (log2)", title = title) +
-    .dromas_theme()
+  plot <- ggplot2::ggplot(values, ggplot2::aes(.data$response, .data$value)) +
+    ggplot2::geom_blank(data = brackets, ggplot2::aes(y = .data$upper),
+                         inherit.aes = FALSE) +
+    ggplot2::geom_blank(data = brackets, ggplot2::aes(y = .data$lower),
+                         inherit.aes = FALSE) +
+    ggplot2::geom_violin(ggplot2::aes(fill = .data$response), width = 0.66,
+                         scale = "width", trim = TRUE, alpha = 0.14, colour = NA) +
+    ggplot2::geom_boxplot(ggplot2::aes(fill = .data$response,
+                                     colour = .data$response),
+                          width = 0.28, alpha = 0.24, linewidth = 0.35,
+                          outlier.shape = NA, show.legend = FALSE) +
+    ggbeeswarm::geom_quasirandom(ggplot2::aes(fill = .data$response),
+      shape = 21, colour = "white", stroke = 0.22, size = 1.45,
+      width = 0.16, alpha = 0.88, show.legend = FALSE) +
+    ggplot2::geom_segment(data = brackets, inherit.aes = FALSE,
+      ggplot2::aes(x = 1, xend = 2, y = .data$bar, yend = .data$bar),
+      colour = "grey25", linewidth = 0.3) +
+    ggplot2::geom_segment(data = brackets, inherit.aes = FALSE,
+      ggplot2::aes(x = 1, xend = 1, y = .data$tick, yend = .data$bar),
+      colour = "grey25", linewidth = 0.3) +
+    ggplot2::geom_segment(data = brackets, inherit.aes = FALSE,
+      ggplot2::aes(x = 2, xend = 2, y = .data$tick, yend = .data$bar),
+      colour = "grey25", linewidth = 0.3) +
+    ggplot2::geom_text(data = brackets, inherit.aes = FALSE,
+      ggplot2::aes(x = 1.5, y = .data$text, label = .data$label),
+      vjust = 0, size = 3.1, colour = "grey15") +
+    ggplot2::facet_wrap(~cohort, scales = "free_y", ncol = min(3L, nrow(stats)),
+                        labeller = ggplot2::as_labeller(labels)) +
+    ggplot2::scale_fill_manual(values = fills, name = NULL,
+      labels = c("Non-responder (NR)", "Responder (R)")) +
+    ggplot2::scale_colour_manual(values = outlines, guide = "none") +
+    ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = 0)) +
+    ggplot2::labs(x = NULL, y = if (identical(x$normalization, "zscore")) {
+      "Expression (z-score)"
+    } else {
+      "Expression (log2)"
+    }, title = title) +
+    .dromas_paper_theme() +
+    ggplot2::theme(
+      legend.position = "top", legend.justification = "left",
+      panel.grid.major.x = ggplot2::element_blank(),
+      strip.background = ggplot2::element_rect(fill = "#F7F4F0",
+        colour = paper[["frame"]], linewidth = 0.3),
+      strip.text = ggplot2::element_text(colour = "black", size = 9,
+        lineheight = 1.15, margin = ggplot2::margin(6, 4, 6, 4)),
+      panel.spacing = ggplot2::unit(1, "lines")
+    )
+  .dromas_with_data(plot, x$cohort_values)
 }
 
 #' Box plot comparing responders and non-responders

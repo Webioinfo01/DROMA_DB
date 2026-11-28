@@ -16,5 +16,9 @@ plotClinicalDrugResponseRoc(x, title = "Clinical response ROC")
 A ggplot object.
 }
 \description{
-ROC curve for clinical response classification
+Clinical results draw one curve per cohort, using the same within-cohort
+direction as \code{\link[=dromas_roc]{dromas_roc()}}. Labels give the AUROC and its Hanley-McNeil
+logit-scale 95\% CI, matching \code{\link[=plotClinicalAucForest]{plotClinicalAucForest()}}. Raw expression from
+different cohorts is never pooled into a curve. A plain ROC list remains
+supported for callers that supply their own coordinates.
 }

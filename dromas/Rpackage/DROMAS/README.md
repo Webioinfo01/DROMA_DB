@@ -67,9 +67,16 @@ clin <- analyzeClinicalDrugResponse(con, ctrdb, "Paclitaxel", "CACNA1H",
                                     tumor_type = "breast cancer")
 clin$meta
 clin$roc_auc
+plotClinicalAucForest(clin)
+plotClinicalCohorts(clin)
 plotClinicalDrugResponseRoc(clin)
-plotGroupComparison(clin)
 ```
+
+Clinical figures match the web's Effect sizes / Cohorts / ROC views. The
+response distributions use the manuscript's violin, box and sample marks.
+ROC curves are calculated within each cohort; their Hanley-McNeil logit-scale
+95% CIs match the AUROC forest. The panels report the score direction chosen
+from each cohort's response-group medians.
 
 ## Serve
 

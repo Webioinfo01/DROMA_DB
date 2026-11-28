@@ -16,7 +16,8 @@ A ggplot object, or \code{NULL} when the result carries no sample-level
 values.
 }
 \description{
-One small box plot per cohort on a shared response axis, so several datasets
-can be read side by side. Each panel carries its own AUROC, Cliff's delta,
-p-value and group sizes.
+Each cohort shows a translucent violin, a narrow box plot and all samples
+as white-edged quasirandom points, in the manuscript's NR-blue/R-coral
+style. Panels carry their AUROC, Cliff's delta, group sizes and a Wilcoxon
+comparison bracket. Expression axes remain separate between cohorts.
 }
