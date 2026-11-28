@@ -975,19 +975,25 @@ function screenResultTable(options) {
     const count = screenViewCount(key, rows, settings);
     return count ? ` (${fmt(count)})` : "";
   };
-  bar.innerHTML = `<label for="${id}">Show</label><select id="${id}">${
+  // The Show choice belongs to the table: it sits first among the table's own
+  // controls (search, direction, significance) once the table has them, and
+  // stands alone above the note only when the view has no rows.
+  const picker = document.createElement("label");
+  picker.className = "table-filter table-view";
+  picker.htmlFor = id;
+  picker.innerHTML = `Show<select id="${id}">${
     SCREEN_VIEWS.map(entry =>
       `<option value="${esc(entry.key)}"${entry.key === view ? " selected" : ""}>${esc(entry.label + counts(entry.key))}</option>`
     ).join("")}</select>`;
-  bar.querySelector("select").addEventListener("change", event =>
+  picker.querySelector("select").addEventListener("change", event =>
     onView(event.target.value));
-  host.append(bar);
   const shown = screenViewRows(view, rows, settings);
   if (!shown.length) {
     const note = document.createElement("p");
     note.className = "note";
     note.textContent = "No rows in this view.";
-    host.append(note);
+    bar.append(picker);
+    host.append(bar, note);
     return host;
   }
   // The table is the point of the panel: it starts open, so a Show switch
@@ -1011,6 +1017,9 @@ function screenResultTable(options) {
     ]
   });
   table.open = true;
+  const controls = table.querySelector(".table-toolbar-controls");
+  if (controls) controls.prepend(picker);
+  else { bar.append(picker); host.append(bar); }
   host.append(table);
   return host;
 }
@@ -1141,6 +1150,15 @@ function enrichBlock(initialSettings, initialData) {
   if (!initialData.n_features) return null;
   const event = isEventType(initialData.feature_type);
   const effect = event ? "delta" : "ρ";
+  // One result panel per kind of run. ORA on Both, Up and Down are three
+  // separate runs, so a reader can put the two sides next to each other
+  // without one overwriting the other; GSEA has its own panel.
+  const RUNS = [
+    { key: "gsea", method: "gsea", caption: "GSEA enrichment" },
+    { key: "ora:both", method: "ora", direction: "both", caption: "Over-representation" },
+    { key: "ora:positive", method: "ora", direction: "positive", caption: "Over-representation (up)" },
+    { key: "ora:negative", method: "ora", direction: "negative", caption: "Over-representation (down)" }
+  ];
   const block = document.createElement("section");
   block.className = "enrich-block";
   block.innerHTML = `
@@ -1157,6 +1175,7 @@ function enrichBlock(initialSettings, initialData) {
       <div class="enrich-card">
         <h4>GSEA</h4>
         <p data-enrich-count="gsea"></p>
+        <p class="enrich-why" data-enrich-why="gsea" hidden></p>
         <div class="enrich-actions">
           <button class="button secondary" type="button" data-enrich-method="gsea">Run GSEA</button>
         </div>
@@ -1171,20 +1190,31 @@ function enrichBlock(initialSettings, initialData) {
           <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Down</label>
         </fieldset>
         <p class="enrich-side-note" data-enrich-note hidden></p>
+        <p class="enrich-why" data-enrich-why="ora" hidden></p>
         <div class="enrich-actions">
           <button class="button secondary" type="button" data-enrich-method="ora">Run ORA</button>
         </div>
       </div>
     </div>
+    <div class="enrich-all">
+      <button class="button" type="button" data-enrich-all>Run both</button>
+      <span class="note">GSEA and ORA together, on the settings above.</span>
+    </div>
     <div class="enrich-results">
-      <section class="enrich-panel" data-enrich-panel="gsea" hidden>
-        <p class="status" data-enrich-status="gsea" role="status"></p>
-        <div class="enrich-result" data-enrich-result="gsea"></div>
-      </section>
-      <section class="enrich-panel" data-enrich-panel="ora" hidden>
-        <p class="status" data-enrich-status="ora" role="status"></p>
-        <div class="enrich-result" data-enrich-result="ora"></div>
-      </section>
+      <div class="enrich-tabs" role="tablist" aria-label="Enrichment results">${RUNS.map(run => `
+        <button class="enrich-tab" type="button" role="tab" id="enrich-tab-${run.key.replace(":", "-")}"
+          data-enrich-tab="${run.key}" aria-selected="false" tabindex="-1" hidden>
+          <span class="enrich-tab-title"></span><span class="enrich-tab-meta"></span>
+        </button>`).join("")}
+      </div>${RUNS.map(run => `
+      <section class="enrich-panel" role="tabpanel" data-enrich-panel="${run.key}"
+        aria-labelledby="enrich-tab-${run.key.replace(":", "-")}" hidden>
+        <p class="status enrich-status" role="status">
+          <span data-enrich-text></span>
+          <button class="text-button" type="button" data-enrich-rerun hidden>Re-run with the current setup</button>
+        </p>
+        <div class="enrich-result"></div>
+      </section>`).join("")}
     </div>`;
   const select = block.querySelector("#enrich-collection");
   loadGeneSets().then(registry => {
@@ -1192,79 +1222,189 @@ function enrichBlock(initialSettings, initialData) {
     if (registry.default) select.value = registry.default;
     // The block is attached by now, so this also settles its Manage button.
     renderCustomCollections(registry);
+    paintAll();
   }).catch(() => {});
   block.querySelector("#enrich-add").addEventListener("click", () => openGeneSetDialog("enrich"));
-  // GSEA and ORA each own a panel (status + figure + table), so running one
-  // never replaces the other: the two results stay on screen together.
-  const METHODS = ["gsea", "ora"];
-  const panels = Object.fromEntries(METHODS.map(method => [method, {
-    panel: block.querySelector(`[data-enrich-panel="${method}"]`),
-    status: block.querySelector(`[data-enrich-status="${method}"]`),
-    result: block.querySelector(`[data-enrich-result="${method}"]`)
-  }]));
   const directionInputs = [...block.querySelectorAll('input[name="ora-direction"]')];
   const chosenDirection = () =>
     directionInputs.find(input => input.checked)?.value || "both";
-  // What the tests took in. A result stays on screen when the cuts move, so
-  // the reader can compare it with the figure; the caption then says which
-  // cuts it was run under, because the cards' counts have moved on. A run
-  // that produced no table is not a result: its message stands on its own.
+
+  // What the tests took in. A result stays on screen when the setup moves,
+  // so the reader can compare it with the figure; its status line then says
+  // which cuts or collection it was run with, and offers to run it again.
+  // A run that produced no table is not a result: its message stands alone.
   let settings = initialSettings;
-  const lastRuns = { gsea: null, ora: null };
-  const idleMessages = { gsea: "", ora: "" };
-  // The status line of a result: what the run tested, plus the cuts it was
-  // run under when those are no longer the figure's.
-  const runSummaries = { gsea: "", ora: "" };
+  let latest = initialData;
+  const state = Object.fromEntries(RUNS.map(run => [run.key, {
+    run: null, summary: "", count: "", idle: "", busy: false, started: false
+  }]));
+  const parts = Object.fromEntries(RUNS.map(run => {
+    const panel = block.querySelector(`[data-enrich-panel="${run.key}"]`);
+    const tab = block.querySelector(`[data-enrich-tab="${run.key}"]`);
+    return [run.key, {
+      panel,
+      tab,
+      title: tab.querySelector(".enrich-tab-title"),
+      meta: tab.querySelector(".enrich-tab-meta"),
+      status: panel.querySelector(".enrich-status"),
+      text: panel.querySelector("[data-enrich-text]"),
+      rerun: panel.querySelector("[data-enrich-rerun]"),
+      result: panel.querySelector(".enrich-result")
+    }];
+  }));
   const sameCuts = (a, b) => a.use_q === b.use_q &&
     a.p_threshold === b.p_threshold && a.effect_threshold === b.effect_threshold;
-  // Mark a result on screen as made under other cuts than the figure's.
-  const markStale = () => {
-    for (const method of METHODS) {
-      const { status } = panels[method];
-      const lastRun = lastRuns[method];
-      if (lastRun) {
-        const stale = !sameCuts(lastRun.settings, settings);
-        if (stale) {
-          const statistic = lastRun.settings.use_q ? "q" : "p";
-          status.dataset.stale = "1";
-          status.textContent = `${runSummaries[method]} Run at ${statistic} ≤ ${lastRun.settings.p_threshold}, |effect| ≥ ${lastRun.settings.effect_threshold}.`;
-        } else {
-          delete status.dataset.stale;
-          status.textContent = runSummaries[method];
-        }
-      } else if (idleMessages[method]) {
-        status.textContent = idleMessages[method];
-      }
+  const cutsText = cuts =>
+    `${cuts.use_q ? "q" : "p"} ≤ ${cuts.p_threshold}, |effect| ≥ ${cuts.effect_threshold}`;
+  const collectionName = () => select.selectedOptions[0]?.textContent || select.value;
+
+  // Results sit in tabs, not one under another: every result opens at the same
+  // place, so the reader switches between GSEA and ORA without scrolling. A
+  // tab appears when its run starts, and the run that just started is shown.
+  let active = null;
+  const activate = (key, focus = false) => {
+    active = key;
+    for (const run of RUNS) {
+      const p = parts[run.key];
+      const shown = state[run.key].started;
+      const selected = shown && run.key === key;
+      p.tab.hidden = !shown;
+      p.tab.setAttribute("aria-selected", String(selected));
+      p.tab.tabIndex = selected ? 0 : -1;
+      p.panel.hidden = !selected;
+    }
+    if (focus) parts[key].tab.focus();
+  };
+  const tabKeys = () => RUNS.filter(run => state[run.key].started).map(run => run.key);
+  for (const run of RUNS) {
+    parts[run.key].tab.addEventListener("click", () => activate(run.key));
+    parts[run.key].tab.addEventListener("keydown", event => {
+      const keys = tabKeys();
+      const at = keys.indexOf(run.key);
+      const next = { ArrowRight: keys[(at + 1) % keys.length],
+                     ArrowLeft: keys[(at - 1 + keys.length) % keys.length],
+                     Home: keys[0], End: keys[keys.length - 1] }[event.key];
+      if (next) { event.preventDefault(); activate(next, true); }
+    });
+  }
+
+  const counts = () => {
+    const hasSplit = typeof latest.n_significant_positive === "number" &&
+      typeof latest.n_significant_negative === "number";
+    return {
+      hasSplit,
+      up: hasSplit ? latest.n_significant_positive : 0,
+      down: hasSplit ? latest.n_significant_negative : 0,
+      hits: latest.n_significant
+    };
+  };
+  // The ORA side the card would run now: a screen with no up/down split has
+  // only the one set of hits.
+  const oraSide = () => counts().hasSplit ? chosenDirection() : "both";
+  const runFor = method => RUNS.find(run => run.method === method &&
+    (method === "gsea" || run.direction === oraSide()));
+  const panelTitle = run => {
+    if (run.method === "gsea") return "GSEA";
+    if (run.direction === "positive") return "ORA · Up hits (resistance)";
+    if (run.direction === "negative") return "ORA · Down hits (sensitivity)";
+    return counts().hasSplit ? "ORA · Up + Down hits" : "ORA";
+  };
+  // A test that cannot run says why: the reader sees the number it needs and
+  // the number this screen has, not just a grey button.
+  const blocker = (method, direction = oraSide()) => {
+    const { hasSplit, up, down, hits } = counts();
+    if (method === "gsea") {
+      return latest.n_features >= 10 ? ""
+        : `GSEA needs at least 10 screened features; this screen has ${fmt(latest.n_features)}.`;
+    }
+    const side = hasSplit ? direction : "both";
+    if (!hasSplit) {
+      return hits >= 3 ? "" : `ORA needs at least 3 hits; ${fmt(hits)} passed the cuts.`;
+    }
+    if (side === "positive") {
+      return up >= 3 ? "" : `ORA needs at least 3 up hits; ${fmt(up)} passed the cuts.`;
+    }
+    if (side === "negative") {
+      return down >= 3 ? "" : `ORA needs at least 3 down hits; ${fmt(down)} passed the cuts.`;
+    }
+    return up >= 3 || down >= 3 ? ""
+      : `ORA needs at least 3 hits on one side; ${fmt(up)} up · ${fmt(down)} down passed the cuts.`;
+  };
+  const busy = method => RUNS.some(run => run.method === method && state[run.key].busy);
+
+  const syncButtons = () => {
+    const why = {};
+    for (const method of ["gsea", "ora"]) {
+      why[method] = blocker(method);
+      const line = block.querySelector(`[data-enrich-why="${method}"]`);
+      line.hidden = !why[method];
+      line.textContent = why[method];
+      block.querySelector(`[data-enrich-method="${method}"]`).disabled =
+        busy(method) || Boolean(why[method]);
+    }
+    const all = block.querySelector("[data-enrich-all]");
+    all.disabled = busy("gsea") || busy("ora") || Boolean(why.gsea && why.ora);
+    all.title = [why.gsea, why.ora].filter(Boolean).join(" ");
+  };
+
+  // A result is out of date against the figure when the cuts moved, and
+  // against the collection when another one is picked.
+  const staleReasons = s => {
+    const reasons = [];
+    if (!sameCuts(s.run.settings, settings)) {
+      reasons.push(`${cutsText(s.run.settings)} (the figure now uses ${cutsText(settings)})`);
+    }
+    if (s.run.collection !== select.value) reasons.push(`the ${s.run.collectionName} collection`);
+    return reasons;
+  };
+  const paint = run => {
+    const s = state[run.key];
+    const p = parts[run.key];
+    p.title.textContent = panelTitle(run);
+    if (s.busy) return;
+    if (!s.run) {
+      p.text.textContent = s.idle;
+      p.meta.textContent = "";
+      p.rerun.hidden = true;
+      delete p.status.dataset.stale;
+      delete p.tab.dataset.stale;
+      return;
+    }
+    const reasons = staleReasons(s);
+    p.meta.textContent = s.count;
+    if (reasons.length) p.tab.dataset.stale = "1"; else delete p.tab.dataset.stale;
+    p.tab.title = reasons.length ? "Run with another setup than the current one" : "";
+    p.rerun.hidden = !reasons.length;
+    if (reasons.length) {
+      p.status.dataset.stale = "1";
+      p.text.textContent = `${s.summary} Run with ${reasons.join(" and ")}.`;
+    } else {
+      delete p.status.dataset.stale;
+      p.text.textContent = s.summary;
     }
   };
-  const readiness = { gsea: false, ora: false };
+  const paintAll = () => RUNS.forEach(paint);
+
   const refresh = (nextSettings, data) => {
     settings = nextSettings;
-    const gseaReady = data.n_features >= 10;
-    const hasSplit = typeof data.n_significant_positive === "number"
-      && typeof data.n_significant_negative === "number";
-    const nPositive = hasSplit ? data.n_significant_positive : 0;
-    const nNegative = hasSplit ? data.n_significant_negative : 0;
-    const oraReady = hasSplit
-      ? nPositive >= 3 || nNegative >= 3
-      : data.n_significant >= 3;
-    const upReady = !hasSplit || nPositive >= 3;
-    const downReady = !hasSplit || nNegative >= 3;
+    latest = data;
+    const { hasSplit, up, down, hits } = counts();
     const nFeatures = data.n_features;
     block.querySelector('[data-enrich-count="gsea"]').textContent =
       `Ranks all ${fmt(nFeatures)} screened ${nFeatures === 1 ? "feature" : "features"} by sign(${effect}) × −log10(p).`;
-    const nHits = data.n_significant;
     block.querySelector('[data-enrich-count="ora"]').textContent =
-      `Uses the ${fmt(nHits)} ${nHits === 1 ? "feature" : "features"} that passed the figure's thresholds` +
-      `${hasSplit ? ` (${fmt(nPositive)} up · ${fmt(nNegative)} down)` : ""}.`;
-    block.querySelector('[data-enrich-count="ora"]').title =
-      `${settings.use_q ? "q" : "p"} ≤ ${settings.p_threshold}, |effect| ≥ ${settings.effect_threshold}`;
-    const directionField = block.querySelector("[data-enrich-direction]");
-    directionField.hidden = !hasSplit;
+      `Uses the ${fmt(hits)} ${hits === 1 ? "feature" : "features"} that passed the figure's thresholds` +
+      `${hasSplit ? ` (${fmt(up)} up · ${fmt(down)} down)` : ""}.`;
+    block.querySelector('[data-enrich-count="ora"]').title = cutsText(settings);
+    block.querySelector("[data-enrich-direction]").hidden = !hasSplit;
     // A side too thin to test keeps its radio, disabled, so the choice the
     // reader made is not silently moved to another one.
-    block.querySelector('[data-enrich-side="positive"] input').disabled = !upReady;
-    block.querySelector('[data-enrich-side="negative"] input').disabled = !downReady;
+    const upRadio = block.querySelector('[data-enrich-side="positive"] input');
+    const downRadio = block.querySelector('[data-enrich-side="negative"] input');
+    upRadio.disabled = hasSplit && up < 3;
+    downRadio.disabled = hasSplit && down < 3;
+    upRadio.title = upRadio.disabled ? `Only ${fmt(up)} up hits; ORA needs at least 3.` : "";
+    downRadio.title = downRadio.disabled ? `Only ${fmt(down)} down hits; ORA needs at least 3.` : "";
     const note = block.querySelector("[data-enrich-note]");
     note.hidden = !hasSplit;
     note.textContent = hasSplit
@@ -1272,118 +1412,145 @@ function enrichBlock(initialSettings, initialData) {
         ? "Up = the event group has higher response (resistance); down = lower response (sensitivity)."
         : "Up = higher feature values go with higher response (resistance); down = sensitivity.")
       : "";
-    for (const [method, ready] of [["gsea", gseaReady], ["ora", oraReady]]) {
-      readiness[method] = ready;
-      block.querySelector(`[data-enrich-method="${method}"]`).disabled = !ready;
+    syncButtons();
+    paintAll();
+  };
+  directionInputs.forEach(input => input.addEventListener("change", syncButtons));
+  select.addEventListener("change", paintAll);
+
+  const runOne = async run => {
+    const s = state[run.key];
+    const p = parts[run.key];
+    const { method } = run;
+    const submitted = { settings: { ...settings }, collection: select.value, collectionName: collectionName() };
+    const fileKey = run.key.replace(":", "_");
+    s.busy = true;
+    s.run = null;
+    s.summary = "";
+    s.count = "";
+    s.idle = "";
+    p.title.textContent = panelTitle(run);
+    s.started = true;
+    p.meta.textContent = "running…";
+    delete p.tab.dataset.stale;
+    activate(run.key);
+    p.rerun.hidden = true;
+    p.text.textContent = `Running ${panelTitle(run)}…`;
+    delete p.status.dataset.stale;
+    p.result.replaceChildren();
+    syncButtons();
+    try {
+      const body = {
+        collection: submitted.collection,
+        method,
+        source: enrichSource(submitted.settings)
+      };
+      if (method === "ora") body.ora_direction = run.direction;
+      const res = await post("/api/enrich", body);
+      const table = method === "gsea" ? res.data.gsea : res.data.ora;
+      const ups = (table || []).filter(row => row.direction === "positive").length;
+      const downs = (table || []).filter(row => row.direction === "negative").length;
+      const split = ups || downs ? ` (${fmt(ups)} up · ${fmt(downs)} down)` : "";
+      s.busy = false;
+      if (table?.length) {
+        // Only a rendered table is a result that can go stale.
+        s.run = submitted;
+        s.summary = `${fmt(table.length)} gene sets tested${split}.`;
+        s.count = `${fmt(table.length)} gene sets`;
+      } else {
+        s.idle = "No gene set passed the size filter.";
+      }
+      paint(run);
+      if (res.plots?.[method]) {
+        p.result.insertAdjacentHTML("beforeend", figures(
+          { [method]: res.plots[method] },
+          { [method]: run.caption },
+          {
+            name: `DROMAS_${fileKey}`,
+            file: format => post("/api/enrich", { ...body, format })
+              .then(response => response.plots),
+            data: res.plot_data
+          }
+        ));
+      }
+      if (table?.length) {
+        const columns = method === "gsea"
+          ? [{ key: "set", label: "Gene set" }, { key: "nes", label: "NES", digits: 3 },
+             { key: "p_value", label: "p-value" }, { key: "p_adjust", label: "FDR" },
+             { key: "set_size", label: "Size" }, { key: "leading_edge", label: "Leading edge", wide: true }]
+          : [{ key: "set", label: "Gene set" }, { key: "n_overlap", label: "Hits" },
+             { key: "set_size", label: "Size" }, { key: "p_value", label: "p-value" },
+             { key: "p_adjust", label: "FDR" }, { key: "genes", label: "Genes", wide: true }];
+        const hasDirection = method === "ora" && table.some(row => row.direction);
+        if (hasDirection) {
+          columns.unshift({
+            key: "direction", label: "Direction",
+            format: value => value === "positive" ? "Up" : "Down"
+          });
+        }
+        // ORA's default order keeps the up and the down block apart; a
+        // column the reader clicks sorts the whole table. Both blocks are
+        // FDR-ascending inside.
+        const tableOptions = {
+          sort: {
+            key: "p_adjust",
+            dir: "asc",
+            ...(hasDirection
+              ? { groups: { key: "direction", order: ["positive", "negative"] } }
+              : {})
+          },
+          search: {
+            keys: method === "gsea" ? ["set", "leading_edge"] : ["set", "genes"],
+            placeholder: "Search gene set or genes"
+          },
+          filters: [
+            ...(hasDirection ? [{
+              key: "direction", label: "Direction",
+              options: [{ value: "positive", label: "Up" },
+                        { value: "negative", label: "Down" }]
+            }] : []),
+            { key: "p_adjust", label: "FDR ≤", type: "number",
+              min: 0, max: 1, step: "0.01", placeholder: "e.g. 0.05" }
+          ]
+        };
+        // The row belongs to the collection and the cuts this result came
+        // from, not to whatever the controls hold when the row is clicked.
+        p.result.append(pagedDetails(table, columns, run.caption, 10, `DROMAS_${fileKey}`,
+          { header: "Pair", label: "Inspect →",
+            onClick: row => openPathwayInPair(submitted.collection, row.set, submitted.settings) },
+          tableOptions));
+      }
+    } catch (error) {
+      s.busy = false;
+      s.idle = error.message;
+      p.text.textContent = error.message;
+      p.meta.textContent = "failed";
+    } finally {
+      s.busy = false;
+      syncButtons();
     }
-    markStale();
+  };
+  // The page jumps to the first result it starts, so the reader does not
+  // have to hunt for it below the cards.
+  const reveal = () => block.querySelector(".enrich-results").scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    block: "start"
+  });
+  const start = runs => {
+    const ready = runs.filter(run => !blocker(run.method, run.direction) && !state[run.key].busy);
+    if (!ready.length) return;
+    const jobs = ready.map(runOne);
+    reveal();
+    return Promise.all(jobs);
   };
   block.querySelectorAll("[data-enrich-method]").forEach(button => {
-    button.addEventListener("click", async () => {
-      const method = button.dataset.enrichMethod;
-      const { panel, status, result } = panels[method];
-      const oraDirection = chosenDirection();
-      const directionLabel = method === "ora" && oraDirection !== "both"
-        ? ` (${oraDirection === "positive" ? "up" : "down"})` : "";
-      panel.hidden = false;
-      status.textContent = method === "gsea"
-        ? "Running GSEA…" : `Running ORA${directionLabel}…`;
-      delete status.dataset.stale;
-      result.replaceChildren();
-      lastRuns[method] = null;
-      runSummaries[method] = "";
-      button.disabled = true;
-      try {
-        const run = { settings: { ...settings }, method };
-        const body = {
-          collection: select.value,
-          method,
-          source: enrichSource(settings)
-        };
-        if (method === "ora") body.ora_direction = oraDirection;
-        const res = await post("/api/enrich", body);
-        const table = method === "gsea" ? res.data.gsea : res.data.ora;
-        const caption = method === "gsea" ? "GSEA enrichment" : "Over-representation";
-        const ups = (table || []).filter(row => row.direction === "positive").length;
-        const downs = (table || []).filter(row => row.direction === "negative").length;
-        const split = method === "ora" && oraDirection !== "both"
-          ? ` (${oraDirection === "positive" ? "up" : "down"})`
-          : ups || downs ? ` (${fmt(ups)} up · ${fmt(downs)} down)` : "";
-        const summary = table?.length
-          ? `${fmt(table.length)} gene sets tested${split}.`
-          : "No gene set passed the size filter.";
-        status.textContent = summary;
-        // Only a rendered table is a result that can go stale. A run that
-        // found nothing leaves its message, and nothing to compare.
-        if (table?.length) { lastRuns[method] = run; runSummaries[method] = summary; }
-        else { lastRuns[method] = null; idleMessages[method] = summary; }
-        if (res.plots?.[method]) {
-          result.insertAdjacentHTML("beforeend", figures(
-            { [method]: res.plots[method] },
-            { [method]: caption },
-            {
-              name: `DROMAS_${method}`,
-              file: format => post("/api/enrich", { ...body, format })
-                .then(response => response.plots),
-              data: res.plot_data
-            }
-          ));
-        }
-        if (table?.length) {
-          const columns = method === "gsea"
-            ? [{ key: "set", label: "Gene set" }, { key: "nes", label: "NES", digits: 3 },
-               { key: "p_value", label: "p-value" }, { key: "p_adjust", label: "FDR" },
-               { key: "set_size", label: "Size" }, { key: "leading_edge", label: "Leading edge", wide: true }]
-            : [{ key: "set", label: "Gene set" }, { key: "n_overlap", label: "Hits" },
-               { key: "set_size", label: "Size" }, { key: "p_value", label: "p-value" },
-               { key: "p_adjust", label: "FDR" }, { key: "genes", label: "Genes", wide: true }];
-          if (method === "ora" && table.some(row => row.direction)) {
-            columns.unshift({
-              key: "direction", label: "Direction",
-              format: value => value === "positive" ? "Up" : "Down"
-            });
-          }
-          const hasDirection = method === "ora" && table.some(row => row.direction);
-          // ORA's default order keeps the up and the down block apart; a
-          // column the reader clicks sorts the whole table. Both blocks are
-          // FDR-ascending inside.
-          const tableOptions = {
-            sort: {
-              key: "p_adjust",
-              dir: "asc",
-              ...(hasDirection
-                ? { groups: { key: "direction", order: ["positive", "negative"] } }
-                : {})
-            },
-            search: {
-              keys: method === "gsea" ? ["set", "leading_edge"] : ["set", "genes"],
-              placeholder: "Search gene set or genes"
-            },
-            filters: [
-              ...(hasDirection ? [{
-                key: "direction", label: "Direction",
-                options: [{ value: "positive", label: "Up" },
-                          { value: "negative", label: "Down" }]
-              }] : []),
-              { key: "p_adjust", label: "FDR ≤", type: "number",
-                min: 0, max: 1, step: "0.01", placeholder: "e.g. 0.05" }
-            ]
-          };
-          // The row belongs to the collection and the cuts this result came
-          // from, not to whatever the controls hold when the row is clicked.
-          result.append(pagedDetails(table, columns, caption, 10, `DROMAS_${method}`,
-            { header: "Pair", label: "Inspect →",
-              onClick: row => openPathwayInPair(body.collection, row.set, run.settings) },
-            tableOptions));
-        }
-      } catch (error) {
-        status.textContent = error.message;
-      } finally {
-        // The button stays off when the cuts leave this test too thin to run.
-        button.disabled = !readiness[method];
-      }
-    });
+    button.addEventListener("click", () => start([runFor(button.dataset.enrichMethod)]));
   });
+  block.querySelector("[data-enrich-all]").addEventListener("click", () =>
+    start([runFor("gsea"), runFor("ora")]));
+  for (const run of RUNS) {
+    parts[run.key].rerun.addEventListener("click", () => start([run]));
+  }
   refresh(initialSettings, initialData);
   return { node: block, refresh };
 }

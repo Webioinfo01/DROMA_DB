@@ -1513,16 +1513,70 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 /* The sign convention of the screen: it explains the ORA genes choice, so it
    sits inside the ORA card, right under the radios. */
 .enrich-side-note { font-size: 0.78rem; margin: 0; color: var(--muted); }
-/* GSEA and ORA results stack in their own panels and stay on screen together. */
-.enrich-results { display: grid; gap: 14px; }
-.enrich-results:not(:has(.enrich-panel:not([hidden]))) { display: none; }
-.enrich-panel {
-  display: grid;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
+/* Why a test cannot run yet: the number it needs against the number the
+   screen has, in the card of that test. */
+.enrich-block .enrich-card p.enrich-why { color: var(--error); font-size: 0.8rem; }
+.enrich-all { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.enrich-all .note { margin: 0; }
+/* Results live in tabs (GSEA, ORA both, up, down): one panel shows at a time,
+   always at the same place, so nothing has to be scrolled to compare them. */
+.enrich-results { display: grid; gap: 12px; scroll-margin-top: 12px; }
+.enrich-results:not(:has(.enrich-tab:not([hidden]))) { display: none; }
+.enrich-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.enrich-tab {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: -1px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.enrich-tab[hidden] { display: none; }
+.enrich-tab:hover { color: inherit; background: var(--bg); }
+.enrich-tab[aria-selected="true"] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: inherit;
+  font-weight: 650;
+  box-shadow: 0 2px 0 var(--surface);
+}
+.enrich-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.enrich-tab-meta { font-size: 0.78rem; font-weight: 400; color: var(--muted); }
+/* A result run with another setup than the figure's carries a dot. */
+.enrich-tab[data-stale] .enrich-tab-title::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--error);
+  vertical-align: middle;
 }
 .enrich-panel[hidden] { display: none; }
-.enrich-panel .status { margin: 0; }
+.enrich-panel .enrich-status { margin: 0 0 10px; }
+.enrich-status[data-stale] { color: var(--error); }
 .enrich-result { display: grid; gap: 10px; min-width: 0; }
 .enrich-result img { max-width: 100%; border-radius: var(--radius); }
+/* The Show choice lives among the table's controls, or alone above a note. */
+.table-views .table-view {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.table-toolbar .table-view select { min-width: 8.5rem; }
