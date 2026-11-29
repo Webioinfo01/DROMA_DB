@@ -864,7 +864,10 @@ def drug_omic_pair(
     as negative). The effect size is Cliff's delta (negative = the event group
     has lower response, i.e. more sensitive since high AUC/IC50 means
     resistant); the result reports recorded / not-recorded / excluded counts.
-    The figure is a box plot by event status.
+    The figure is the manuscript's event panel (Fig. 3d): a violin and a
+    narrow box per group, one white-edged dot per sample (cobalt = no record,
+    coral = event), and the Wilcoxon p with Cliff's delta on a bracket over
+    the two groups.
 
     Args:
         project: one project name or a list of projects (e.g. ["CCLE","GDSC2"]).
@@ -937,8 +940,12 @@ def cross_dataset_pair(
 ) -> list[TextContent | ImageContent]:
     """Pair every drug dataset with every omics dataset (E+ advanced analysis).
 
-    Continuous features use Spearman correlation and a scatter grid. Event
-    features use Wilcoxon rank sum, Cliff's delta and a box-plot grid. Only
+    Continuous features use Spearman correlation and a grid of scatter
+    panels in the manuscript's colours (Fig. 3a family): teal white-edged
+    points, a fitted line without its band, and rho / p / n as each panel's
+    subtitle. Event features use Wilcoxon rank sum, Cliff's delta and a grid of
+    the manuscript's event panels (violin, box, one dot per sample, the test
+    and delta on a bracket; Fig. 3d). Only
     samples present in the event table enter the recorded or no-record group.
     `combinations` holds the studies used for the pooled estimate, with raw
     `p` and BH-adjusted `q` within those studies. `overlap` lists combinations

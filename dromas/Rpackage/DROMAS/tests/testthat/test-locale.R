@@ -73,3 +73,26 @@ test_that("the render path draws a non-ASCII character instead of escaping it", 
   expect_gt(nchar(with_middot), 100L)
   expect_false(identical(with_middot, without_middot))
 })
+
+test_that("the test runner pins a UTF-8 locale before it loads the package", {
+  # The runner is a script in the repository, not part of the package: it
+  # lives at dromas/scripts/test-r.R, four levels above tests/testthat/
+  # (system.file() cannot reach it).
+  runner <- normalizePath(file.path("..", "..", "..", "..", "scripts", "test-r.R"))
+  expect_true(file.exists(runner))
+  lines <- readLines(runner, warn = FALSE)
+
+  # The pin has to come before testthat::test_local() sources the package,
+  # for the same reason the API pins before load_all(): a literal is marked
+  # with the locale that was active when it was parsed.
+  pin <- grep("Sys.setlocale\\(\"LC_CTYPE\"", lines)
+  pin <- pin[!grepl("^\\s*#", lines[pin])]
+  expect_length(pin, 1L)
+  run <- grep("test_local\\(", lines)
+  run <- run[!grepl("^\\s*#", lines[run])]
+  expect_true(length(run) > 0L)
+  expect_lt(pin, min(run))
+
+  # and it tries a UTF-8 locale rather than trust the environment
+  expect_true(any(grepl("en_US.UTF-8", lines, fixed = TRUE)))
+})

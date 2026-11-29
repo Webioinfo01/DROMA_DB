@@ -13,6 +13,26 @@ if (identical(args, "--help")) {
 }
 if (length(args) > 1L) stop(usage, call. = FALSE)
 
+# A UTF-8 locale, pinned before the package is loaded.
+#
+# The API pins its locale at boot (inst/api/plumber.R) so a figure carries
+# the character it was given. A shell started without LANG (launchd, some
+# terminal emulators) runs in the C locale, where R marks every string as
+# "unknown" encoding: a test that asserts a Greek delta in a label then sees
+# "<U+03b4>" and fails on a correct figure. The same pin here makes the
+# test runner agree with the service it tests.
+current <- Sys.getlocale("LC_CTYPE")
+if (is.na(current) || !grepl("UTF-?8", current, ignore.case = TRUE)) {
+  for (candidate in c("en_US.UTF-8", "C.UTF-8", "en_GB.UTF-8")) {
+    chosen <- suppressWarnings(Sys.setlocale("LC_CTYPE", candidate))
+    if (!is.na(chosen) && nzchar(chosen)) {
+      message("test-r: LC_CTYPE set to ", chosen, " (was ", current,
+              ") so label tests see UTF-8 text")
+      break
+    }
+  }
+}
+
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[[1]])
 package_dir <- normalizePath(file.path(dirname(script), "..", "Rpackage", "DROMAS"))
 filter <- if (length(args)) args[[1]] else NULL
