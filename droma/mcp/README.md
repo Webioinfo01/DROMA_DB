@@ -72,7 +72,7 @@ The server picks its backend from the environment:
 | **Local** (default) | `DROMA_API_URL` unset | The server starts the plumber API itself on a loopback port and stops it on exit. In a checkout it runs that checkout's `inst/api/plumber.R`, which loads the source tree; elsewhere the droma R package must be installed. Nothing else to launch. |
 | **Remote** | `DROMA_API_URL` set | The server talks to an existing API (your server, or a colleague's). |
 
-Both modes expose the same 15 tools.
+Both modes expose the same 19 tools.
 
 ## Run locally
 
