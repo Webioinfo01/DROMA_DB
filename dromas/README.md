@@ -389,6 +389,13 @@ before loading the package, as the API does at boot, and says so in a
 `test-r: LC_CTYPE set to …` line. The package sources themselves carry no
 literal non-ASCII character outside a comment, so a figure is right either way.
 
+A full run is about two minutes, and the time is spread over the files: no
+single test is more than a tenth of it, and the few heavy files (pathway,
+spearman-wiring, scale, cross-progress) are heavy because they compare a
+vectorised hot path against the reference computation value for value, on the
+real database. That is what makes them worth running before a release and
+not after every edit; the filter is the faster path, not a smaller suite.
+
 ```bash
 # Plot changes: include the affected plot and API tests as needed.
 Rscript dromas/scripts/test-r.R '^(plot|clinical-plots|cross-grid)$'

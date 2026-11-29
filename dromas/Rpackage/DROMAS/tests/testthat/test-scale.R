@@ -67,9 +67,11 @@ test_that("the declared scales match the values in the database", {
     vals <- as.numeric(dromas_load_matrix(con, table))
     range(vals[is.finite(vals)])
   }
-  # log2(TPM+1) of a real matrix sits in [0, ~20]
-  expect_gte(range_of("CCLE_mRNA")[[1]], 0)
-  expect_lte(range_of("CCLE_mRNA")[[2]], 30)
+  # log2(TPM+1) of a real matrix sits in [0, ~20]. CCLE_mRNA is 200 MB, so
+  # it is loaded once for both bounds, not once per expect_().
+  ccle <- range_of("CCLE_mRNA")
+  expect_gte(ccle[[1]], 0)
+  expect_lte(ccle[[2]], 30)
   expect_lte(range_of("cmp_pdo_mRNA")[[2]], 30)
   # a 0-1 fraction stays inside [0, 1]
   expect_gte(range_of("CCLE_meth")[[1]], 0)
