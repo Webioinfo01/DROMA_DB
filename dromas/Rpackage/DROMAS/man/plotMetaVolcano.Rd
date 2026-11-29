@@ -52,5 +52,10 @@ A ggplot object. Its data carries \code{q_value} (when the table has
 one), the plotted value (\code{log_p} or \code{log_q}) and a \code{labelled} column.
 }
 \description{
-Volcano plot of a batch screen
+The light figure follows the manuscript's screen panels (Fig. 4a and 4b):
+a white-edged cloud filled by direction (cobalt for the negative tail,
+coral for the positive one, a warm neutral in between), black-rimmed
+markers on the labelled hits, the two hit counts and the p cut written
+inside the panel, and a horizontal-only warm grid. The dark plate and the
+hero card keep the site's own marks.
 }

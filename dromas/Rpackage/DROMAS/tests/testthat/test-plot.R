@@ -1,5 +1,15 @@
-test_that("plotCorrelation() returns a ggplot and renders a PNG", {
-  skip_if_no_db()
+# The marker a volcano puts on a labelled hit. The light figure draws it as
+# a black-rimmed filled point; the dark plate and the card keep a hollow
+# ring. Either way there is exactly one marker layer, built from the label
+# rows, and it is the only point layer hidden from the legend.
+labelled_markers <- function(plot) {
+  Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && is.data.frame(l$data) &&
+      isFALSE(l$show.legend)
+  }, plot$layers)
+}
+
+test_that("plotCorrelation() returns a ggplot and renders a PNG", {  skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
   on.exit(dromas_disconnect(con), add = TRUE)
 
@@ -61,14 +71,11 @@ test_that("plotMetaVolcano() colours by direction and labels both tails", {
   tiny_sig <- tiny$data[tiny$data$group != "NS", ]
   expect_lte(nrow(tiny$layers[[which(tiny_repel)]]$data), nrow(tiny_sig))
 
-  # annotated points wear a hollow ring; the ring sits on the labelled rows
-  ring <- Filter(function(l) {
-    inherits(l$geom, "GeomPoint") && !is.null(l$data) &&
-      identical(l$aes_params$shape, 21)
-  }, p$layers)
+  # annotated points are marked once, on the labelled rows: the marker
+  # layer is drawn from the label rows, so the two cannot drift apart
+  ring <- labelled_markers(p)
   expect_length(ring, 1L)
   expect_identical(ring[[1]]$data$feature_id, labelled$feature_id)
-  expect_true(is.na(ring[[1]]$aes_params$fill))
   expect_gt(ring[[1]]$aes_params$stroke, 0)
 })
 
@@ -131,17 +138,14 @@ test_that("plotMetaVolcano() labels every significant gene once", {
   expect_true(all(labelled$p_value <= 0.05))
 
   # the same gene listed twice (a duplicated measurement) still gets one
-  # label and one ring: the ring is drawn from the label rows, so the two
-  # cannot drift apart
+  # label and one marker: the marker is drawn from the label rows, so the
+  # two cannot drift apart
   twice <- rbind(screen[1, , drop = FALSE], screen)
   dup <- plotMetaVolcano(twice, label_top = 5)
   dup_labelled <- text_layer(dup)
   expect_identical(anyDuplicated(dup_labelled$feature_id), 0L)
   expect_identical(sum(dup_labelled$feature_id == "G01"), 1L)
-  ring <- Filter(function(l) {
-    inherits(l$geom, "GeomPoint") && is.data.frame(l$data) &&
-      identical(l$aes_params$shape, 21)
-  }, dup$layers)
+  ring <- labelled_markers(dup)
   expect_length(ring, 1L)
   expect_identical(ring[[1]]$data$feature_id, dup_labelled$feature_id)
 })
@@ -161,8 +165,20 @@ test_that("the volcano uses q-values for its axis, hit colours and automatic lab
   expect_equal(csv$q_value, screen$q_value)
   expect_identical(plot$labels$y, expression(-log[10](q)))
   expect_match(plot$labels$subtitle, "pass q <= 0.04", fixed = TRUE)
-  expect_equal(ggplot2::layer_data(plot, 1)$y, csv$log_q)
-  expect_equal(ggplot2::layer_data(plot, 3)$yintercept, -log10(0.04))
+  # every row the figure draws sits at its log q (the cloud is split into
+  # a neutral and a hit layer, so read the point layers together), and the
+  # horizontal rule is the q cut
+  built <- ggplot2::ggplot_build(plot)
+  point_layers <- which(vapply(plot$layers, function(l) {
+    inherits(l$geom, "GeomPoint")
+  }, logical(1)))
+  drawn_y <- sort(unlist(lapply(point_layers, function(i) built$data[[i]]$y)))
+  expect_setequal(drawn_y, csv$log_q)
+  hline_layers <- which(vapply(plot$layers, function(l) {
+    inherits(l$geom, "GeomHline")
+  }, logical(1)))
+  expect_length(hline_layers, 1L)
+  expect_equal(built$data[[hline_layers]]$yintercept, -log10(0.04))
 })
 
 test_that("plotMetaVolcano() labels the features a reader names", {
@@ -476,25 +492,106 @@ test_that("the volcano carries the mark sizes a page needs", {
   )
   p <- plotMetaVolcano(screen, effect_threshold = 0.2,
                        point_size = 4.2, label_size = 4.6)
-  points <- Filter(function(l) {
-    inherits(l$geom, "GeomPoint") && is.null(l$aes_params$shape)
+  # the two cloud layers scale from point_size (the manuscript's neutral
+  # middle is a little lighter than the hits); the dark plate has one cloud
+  # layer at the size itself
+  cloud <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && !isFALSE(l$show.legend)
   }, p$layers)
-  expect_length(points, 1L)
-  expect_equal(points[[1]]$aes_params$size, 4.2)
+  expect_length(cloud, 2L)
+  hits <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && !isFALSE(l$show.legend) &&
+      !is.null(l$data) && all(l$data$group != "NS")
+  }, p$layers)
+  expect_equal(hits[[1]]$aes_params$size, 4.2 * 0.9)
+  dark <- plotMetaVolcano(screen, effect_threshold = 0.2, point_size = 4.2,
+                          surface = "dark")
+  dark_cloud <- Filter(function(l) {
+    inherits(l$geom, "GeomPoint") && !isFALSE(l$show.legend)
+  }, dark$layers)
+  expect_length(dark_cloud, 1L)
+  expect_equal(dark_cloud[[1]]$aes_params$size, 4.2)
 
   repel <- Filter(function(l) inherits(l$geom, "GeomTextRepel"), p$layers)
   expect_length(repel, 1L)
   expect_equal(repel[[1]]$aes_params$size, 4.6)
 
-  # the ring around a labelled point grows with it, and the default keeps
+  # the marker on a labelled point grows with it, and the default keeps
   # the browser's 3.6 mm
-  ring <- Filter(function(l) {
-    inherits(l$geom, "GeomPoint") && identical(l$aes_params$shape, 21)
-  }, p$layers)
-  expect_equal(ring[[1]]$aes_params$size, 6.3)
+  expect_equal(labelled_markers(p)[[1]]$aes_params$size, 6.3)
   plain <- plotMetaVolcano(screen)
-  plain_ring <- Filter(function(l) {
-    inherits(l$geom, "GeomPoint") && identical(l$aes_params$shape, 21)
-  }, plain$layers)
-  expect_equal(plain_ring[[1]]$aes_params$size, 3.6)
+  expect_equal(labelled_markers(plain)[[1]]$aes_params$size, 3.6)
+})
+
+test_that("the volcano wears the manuscript palette of Fig. 4a/b", {
+  # Light surface only: the dark plate and the hero card keep their own marks.
+  # Named genes: one hit on each side plus a named non-hit, so every mark
+  # class is present.
+  screen <- data.frame(
+    feature_id = c("EGFR", "KRT7", "MDC1", "PSMC3IP", "NS1", "NS2"),
+    effect_size = c(-0.41, -0.30, 0.40, 0.31, 0.05, -0.05),
+    p_value = c(1e-7, 1e-5, 1e-6, 1e-5, 0.9, 1e-3),
+    stringsAsFactors = FALSE
+  )
+  p <- plotMetaVolcano(screen, p_threshold = 0.05, effect_threshold = 0.2,
+                       labels = c("EGFR", "MDC1", "NS2"))
+  paper <- DROMAS:::.dromas_paper()
+  points <- Filter(function(l) inherits(l$geom, "GeomPoint"), p$layers)
+  # the cloud is two layers (neutral middle, then hits, so a hit is never
+  # buried) and the labelled markers are a third: the manuscript draws one
+  # black-rimmed filled marker per named hit
+  expect_length(points, 3L)
+  cloud <- points[1:2]
+  expect_true(all(vapply(cloud, function(l) {
+    identical(l$aes_params$shape, 21) && identical(l$aes_params$colour, "white")
+  }, logical(1))))
+  expect_identical(as.character(points[[1]]$data$group), rep("NS", 2L))
+  expect_setequal(as.character(points[[2]]$data$group), c("Up", "Down"))
+  fill_scale <- Filter(function(s) inherits(s, "ScaleDiscrete") &&
+                         identical(s$aesthetics, "fill"), p$scales$scales)
+  expect_length(fill_scale, 1L)
+  expect_identical(unname(fill_scale[[1]]$palette(3)),
+                   unname(paper[c("coral_dark", "cobalt", "neutral_fill")]))
+
+  # the marker goes on the named genes only (KRT7 is a hit but was not
+  # named), and a named non-hit keeps its neutral fill under the rim
+  marked <- points[[3]]
+  expect_identical(marked$aes_params$shape, 21)
+  expect_identical(marked$aes_params$colour, "black")
+  expect_identical(marked$data$feature_id, c("EGFR", "MDC1", "NS2"))
+
+  repel <- Filter(function(l) inherits(l$geom, "GeomTextRepel"), p$layers)
+  expect_length(repel, 1L)
+  expect_identical(repel[[1]]$aes_params$fontface, "bold")
+
+  # the threshold rules are the manuscript's warm dashes, and the p cut and
+  # the two hit counts are written inside the panel as fixed annotations
+  lines <- Filter(function(l) inherits(l$geom, c("GeomHline", "GeomVline")),
+                  p$layers)
+  expect_length(lines, 2L)
+  expect_true(all(vapply(lines, function(l) {
+    identical(l$aes_params$colour, paper[["ref"]])
+  }, logical(1))))
+  in_panel <- vapply(Filter(function(l) inherits(l$geom, "GeomText"),
+                            p$layers), function(l) l$aes_params$label,
+                    character(1))
+  expect_setequal(in_panel, c("2 sensitivity", "2 resistance", "p = 0.05"))
+  # no mapped colour, so the notes grow no legend and cannot be re-paired
+  # with their colours by sort order
+  expect_false("colour" %in% unlist(lapply(p$layers, function(l) names(l$mapping))))
+
+  # the axis reads as the manuscript's, the negative sign is the
+  # typographic minus, and the grid is horizontal only
+  expect_identical(p$labels$x, "Spearman r")
+  x_scale <- ggplot2::ggplot_build(p)$layout$panel_params[[1]]$x
+  expect_true(any(grepl("\u22120\\.[0-9]", x_scale$get_labels())))
+  expect_identical(p$theme$panel.grid.major.x, ggplot2::element_blank())
+
+  # the dark plate keeps its own marks: one solid-colour cloud layer
+  dark <- plotMetaVolcano(screen, surface = "dark")
+  dark_cloud <- Filter(function(l) inherits(l$geom, "GeomPoint") &&
+                         !isFALSE(l$show.legend), dark$layers)
+  expect_length(dark_cloud, 1L)
+  expect_false(identical(dark_cloud[[1]]$aes_params$colour, "white"))
+  expect_true(is.null(dark_cloud[[1]]$aes_params$shape))
 })

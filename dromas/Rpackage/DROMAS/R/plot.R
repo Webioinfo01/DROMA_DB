@@ -1022,6 +1022,13 @@ createForestPlot <- function(x, meta = NULL,
 
 #' Volcano plot of a batch screen
 #'
+#' The light figure follows the manuscript's screen panels (Fig. 4a and 4b):
+#' a white-edged cloud filled by direction (cobalt for the negative tail,
+#' coral for the positive one, a warm neutral in between), black-rimmed
+#' markers on the labelled hits, the two hit counts and the p cut written
+#' inside the panel, and a horizontal-only warm grid. The dark plate and the
+#' hero card keep the site's own marks.
+#'
 #' @param x A result of [batchFindSignificantFeatures()] or its `$data`.
 #' @param p_threshold,effect_threshold Significance and effect cutoffs drawn
 #'   on the plot.
@@ -1101,46 +1108,125 @@ plotMetaVolcano <- function(x, p_threshold = 0.05, effect_threshold = 0,
   } else {
     ""
   }
+  cut_y <- -log10(max(p_threshold, .Machine$double.xmin))
 
-  ggplot2::ggplot(df, ggplot2::aes(x = .data$effect_size,
-                                   y = .data[[log_column]])) +
-    ggplot2::geom_point(ggplot2::aes(colour = .data$group),
-                        alpha = 0.55, size = point_size) +
+  # The dark plate and the hero card keep the site's marks. The light
+  # figure follows the manuscript's screen panels (Fig. 4a and 4b): a
+  # white-edged cloud filled by direction, black-rimmed markers on the
+  # labelled hits, the two hit counts and the p cut written inside the
+  # panel, and a horizontal-only warm grid.
+  light <- identical(surface, "light")
+  paper <- .dromas_paper()
+  hit_scale <- if (light) {
+    ggplot2::scale_fill_manual(
+      values = c(Up = paper[["coral_dark"]], Down = paper[["cobalt"]],
+                 NS = paper[["neutral_fill"]]),
+      guide = "none")
+  } else {
     ggplot2::scale_colour_manual(
       values = c(Up = pal[["up"]], Down = pal[["down"]], NS = pal[["ns"]]),
-      guide = "none") +
+      guide = "none")
+  }
+  rule_colour <- if (light) paper[["ref"]] else pal[["muted"]]
+
+  plot <- ggplot2::ggplot(df, ggplot2::aes(x = .data$effect_size,
+                                           y = .data[[log_column]]))
+  if (light) {
+    # Overplotting order: the neutral middle first, then the hits, so a hit
+    # is never buried under a later non-significant point.
+    plot <- plot +
+      ggplot2::geom_point(
+        data = df[df$group == "NS", , drop = FALSE],
+        ggplot2::aes(fill = .data$group), shape = 21, colour = "white",
+        stroke = 0.25, size = point_size * 0.78, alpha = 0.55) +
+      ggplot2::geom_point(
+        data = df[df$group != "NS", , drop = FALSE],
+        ggplot2::aes(fill = .data$group), shape = 21, colour = "white",
+        stroke = 0.25, size = point_size * 0.9, alpha = 0.55)
+  } else {
+    plot <- plot +
+      ggplot2::geom_point(ggplot2::aes(colour = .data$group),
+                          alpha = 0.55, size = point_size)
+  }
+  plot <- plot +
+    hit_scale +
     ggplot2::geom_vline(xintercept = c(-effect_threshold, effect_threshold),
-                        linetype = "dashed", colour = pal[["muted"]],
+                        linetype = "dashed", colour = rule_colour,
                         linewidth = 0.4) +
-    ggplot2::geom_hline(yintercept = -log10(max(p_threshold, .Machine$double.xmin)),
-                        linetype = "dashed", colour = pal[["muted"]],
-                        linewidth = 0.4) +
+    ggplot2::geom_hline(yintercept = cut_y, linetype = "dashed",
+                        colour = rule_colour, linewidth = 0.4)
+
+  if (light) {
+    # One mark per labelled row: the black rim is what sets the named hits
+    # apart, and the fill keeps saying which direction they point. The two
+    # hit counts and the p cut are written as fixed constants (not mapped
+    # aesthetics, which would grow a legend and let ggplot re-pair the
+    # colours with the labels by sort order).
+    corner <- function(label, x, y, hjust, vjust, colour, face = "plain") {
+      ggplot2::annotate("text", x = x, y = y, label = label, hjust = hjust,
+                        vjust = vjust, colour = colour, fontface = face,
+                        size = 3.2)
+    }
+    plot <- plot +
+      ggplot2::geom_point(
+        data = labelled, ggplot2::aes(fill = .data$group),
+        shape = 21, colour = "black", stroke = 0.7,
+        size = max(3.6, point_size * 1.5), show.legend = FALSE) +
+      corner(sprintf("%s sensitivity", format(n_down, big.mark = ",")),
+             -Inf, Inf, 0, 1, paper[["cobalt_dark"]], "bold") +
+      corner(sprintf("%s resistance", format(n_up, big.mark = ",")),
+             Inf, Inf, 1, 1, paper[["coral_dark"]], "bold") +
+      corner(sprintf("%s = %s", statistic, format(p_threshold, trim = TRUE)),
+             Inf, cut_y, 1, 0, paper[["ink"]])
+  } else {
     # A hollow ring around each labelled point: it separates the annotated
     # hits from the unlabelled cloud without changing the fill that encodes
     # direction.
-    ggplot2::geom_point(
-      data = labelled,
-      shape = 21, fill = NA, colour = pal[["ring"]], stroke = 0.7,
-      size = max(3.6, point_size * 1.5),
-      show.legend = FALSE
-    ) +
+    plot <- plot +
+      ggplot2::geom_point(
+        data = labelled,
+        shape = 21, fill = NA, colour = pal[["ring"]], stroke = 0.7,
+        size = max(3.6, point_size * 1.5),
+        show.legend = FALSE)
+  }
+
+  plot <- plot +
     ggrepel::geom_text_repel(
       data = labelled,
       ggplot2::aes(label = .data$feature_id),
-      size = label_size, colour = pal[["text"]], seed = 1L, force = 8,
-      max.overlaps = 20, box.padding = 0.45, point.padding = 0.3,
-      min.segment.length = 0.5, segment.colour = pal[["muted"]],
+      size = label_size, colour = if (light) "black" else pal[["text"]],
+      fontface = if (light) "bold" else "plain",
+      seed = 1L, force = 8, max.overlaps = 20,
+      box.padding = 0.45, point.padding = 0.3,
+      min.segment.length = 0.5, segment.colour = rule_colour,
       segment.size = 0.3) +
-    ggplot2::labs(x = if (event) "Effect size (Cliff's delta)" else "Effect size (Spearman rho)",
-                  y = if (isTRUE(use_q)) expression(-log[10](q)) else expression(-log[10](p)),
-                  title = title,
-                  subtitle = sprintf("%d %s · %d up, %d down pass %s <= %.3g%s",
-                                     nrow(df), unit, n_up, n_down, statistic, p_threshold,
-                                     effect_note)) +
-    .dromas_theme(surface = surface) -> plot
+    ggplot2::labs(
+      x = if (event) {
+        if (light) "Cliff's \u03b4" else "Effect size (Cliff's delta)"
+      } else if (light) {
+        "Spearman r"
+      } else {
+        "Effect size (Spearman rho)"
+      },
+      y = if (isTRUE(use_q)) expression(-log[10](q)) else expression(-log[10](p)),
+      title = title,
+      subtitle = sprintf("%d %s \u00b7 %d up, %d down pass %s <= %.3g%s",
+                         nrow(df), unit, n_up, n_down, statistic, p_threshold,
+                         effect_note))
+  if (light) {
+    # The typographic minus on the effect axis, the way the manuscript
+    # prints it; label_number() renders it without depending on the locale.
+    plot <- plot +
+      ggplot2::scale_x_continuous(
+        labels = scales::label_number(style_negative = "minus")) +
+      .dromas_paper_theme() +
+      ggplot2::theme(panel.grid.major.x = ggplot2::element_blank())
+  } else {
+    plot <- plot + .dromas_theme(surface = surface)
+  }
 
-  # A name the screen did not test cannot be drawn, so the caller has to be
-  # able to say which ones those were instead of letting them vanish.
+  # A name the screen did not test cannot be drawn, so the caller has to
+  # be able to say which ones those were instead of letting them vanish.
   attr(plot, "labels_unmatched") <- labels_unmatched
   plot
 }
