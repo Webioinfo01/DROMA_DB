@@ -96,7 +96,7 @@ devtools::test()
 ```
 
 Tests use `Input/droma.sqlite` (via `DROMAS_TEST_DB`) and
-`Input/ctrdb.sqlite`. If the paper snapshot exists,
-`DROMAS_SNAPSHOT` or `dromas/data/snapshots/droma_v1.0.0.sqlite` is used by
-the snapshot-regression helpers. Golden anchors are listed in
-`../README.md`.
+`Input/ctrdb.sqlite`. Cache-isolation tests create temporary databases and do
+not require the archived paper snapshot in
+`Input/snapshots/droma_v1.0.0.sqlite`. Golden anchors are listed in
+`../../README.md`.

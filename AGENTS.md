@@ -62,6 +62,7 @@ git push origin main
   - **跨数据集 AUC 分布差一个量级**（各研究最高测试浓度不同，天花板效应），
     混训前必须 per-drug 归一化，否则模型学的是"数据集指纹"而不是药效。
 - 数据永不进 git。
+- 数据库统一放在 `Input/`，冻结快照放在 `Input/snapshots/`；`dromas/` 服务代码目录不存数据库。
 
 ## DROMAS 三方对齐（web / MCP / R）
 

@@ -11,8 +11,7 @@
 # the freshness check refuses to start against a stale install.
 #
 # Environment:
-#   DROMAS_DB    path to droma.sqlite (default: Input/droma.sqlite or the
-#                package snapshot)
+#   DROMAS_DB    path to droma.sqlite (default: Input/droma.sqlite)
 #   DROMAS_CTRDB path to ctrdb.sqlite
 #   DROMAS_PORT  listen port (default 8000)
 #   DROMAS_HOST  listen address (default 0.0.0.0; a server behind a proxy

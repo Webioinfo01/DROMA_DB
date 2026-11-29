@@ -289,9 +289,13 @@ dromas/dromas/
 ├── Rpackage/DROMAS/        # the R package (R/, tests/, inst/api, inst/web)
 ├── mcp/                    # fastmcp adapter (server.py, smoke_test.py)
 ├── deploy/                 # Dockerfile.api, Dockerfile.mcp, docker-compose.yml
-├── data/snapshots/         # frozen paper snapshot + MANIFEST (sqlite ignored)
 └── docs/                   # function map, design notes
 ```
+
+Databases stay in the repository's `Input/` directory. The frozen paper
+snapshot and its MANIFEST live in `Input/snapshots/`; service code holds no
+database copies. Tests use temporary databases for cache isolation and do not
+require the archived snapshot.
 
 ## Database write/read handshake
 
@@ -505,7 +509,7 @@ Every analysis endpoint returns data plus base64 PNG figures:
 
 ## Golden anchors
 
-On `data/snapshots/droma_v1.0.0.sqlite` + the current `Input/ctrdb.sqlite`
+On `Input/snapshots/droma_v1.0.0.sqlite` + the current `Input/ctrdb.sqlite`
 (`metric = "auc"`):
 
 | Check | Value |
@@ -556,7 +560,7 @@ source and a response dataset with `log10_ic50`.
 ## v1 scope
 
 Included: data browsing, metric selection, E/F/G analyses, figures, web UI,
-MCP, Docker deployment, snapshot regression tests.
+MCP, Docker deployment, regression tests.
 
 Deferred to v2: integrated priority funnel, raw dose–viability curves,
 authentication, job queue, interactive (client-side) charts.

@@ -61,19 +61,36 @@ test_that("the key covers the table, the features and the sample columns", {
   expect_identical(DROMAS:::.dromas_matrix_cache_stats()[["hit"]], 2L)
 })
 
-test_that("a different database is a different matrix", {
-  skip_if_no_db()
-  skip_if_no_snapshot()
+test_that("different databases never share cached matrix values", {
+  create_db <- function(value) {
+    path <- tempfile(fileext = ".sqlite")
+    con <- DBI::dbConnect(RSQLite::SQLite(), path)
+    on.exit(DBI::dbDisconnect(con), add = TRUE)
+    DBI::dbWriteTable(con, "Cache_mRNA",
+                     data.frame(feature_id = "GENE1", S1 = value))
+    path
+  }
+  paths <- vapply(c(1, 2), create_db, character(1))
+  a <- dromas_connect(paths[[1]])
+  b <- dromas_connect(paths[[2]])
+  on.exit({
+    dromas_disconnect(a)
+    dromas_disconnect(b)
+    unlink(paths)
+  }, add = TRUE)
   DROMAS:::.dromas_matrix_cache_enable(64)
   on.exit(DROMAS:::.dromas_matrix_cache_disable(), add = TRUE)
-  a <- dromas_connect(dromas_test_db())
-  b <- dromas_connect(dromas_snapshot_db())
-  on.exit({ dromas_disconnect(a); dromas_disconnect(b) }, add = TRUE)
-  samples <- head(DROMAS:::.dromas_sample_columns(a, "CCLE_mRNA"), 4)
-  features <- head(DROMAS:::.dromas_first_feature_ids(a, "CCLE_mRNA", 40), 2)
-  DROMAS:::.dromas_load_matrix_cached(a, "CCLE_mRNA", features, samples)
-  DROMAS:::.dromas_load_matrix_cached(b, "CCLE_mRNA", features, samples)
+  read <- function(con) {
+    DROMAS:::.dromas_load_matrix_cached(con, "Cache_mRNA", "GENE1", "S1")
+  }
+  first <- read(a)
+  second <- read(b)
+  expect_identical(first["GENE1", "S1"], 1)
+  expect_identical(second["GENE1", "S1"], 2)
   expect_identical(DROMAS:::.dromas_matrix_cache_stats()[["miss"]], 2L)
+  expect_identical(read(a), first)
+  expect_identical(read(b), second)
+  expect_identical(DROMAS:::.dromas_matrix_cache_stats()[["hit"]], 2L)
 })
 
 test_that("the cache evicts its least recently used matrix over the limit", {

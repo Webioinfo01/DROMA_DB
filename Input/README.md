@@ -11,6 +11,7 @@
 Input/
 ├── droma.sqlite            2.5G  预训练+微调主库（GDSC2 细胞系 + 全部类器官/PDX 药敏与组学 + CMP_mRNA）
 ├── ctrdb.sqlite            444M  验证：46 张队列表（表达，全部 log2；RNA-seq 为 log2(CPM+1)）；响应标注在 droma 的 sample_anno
+├── snapshots/              2.4G  冻结论文数据库 + MANIFEST（数据库不入 git）
 ├── raw/                     20G  验证原始数据（下载即得，不再变动）
 │   ├── TCGA_raw/                 10 项目 5,054 个 GDC STAR counts TSV
 │   ├── cbioportal_tcga/          临床 + 用药 + OS
@@ -33,6 +34,7 @@ Input/
 | `others/GSE280749/` | 原始 | `scripts/ingest_gse280749.py` |
 | `others/CMP/` | 原始+抽取 | 官网直链 |
 | `processed/` | 派生 | 见下方脚本链 |
+| `snapshots/` | 冻结归档 | 2026-11-18 主库快照；SHA-256、表行数与历史分析数值见同名 MANIFEST |
 | `article/table/table1.xlsx`（原 `Input/others/`）、`README.md`、`scripts/` | 记录/代码 | 入 git |
 
 ```
@@ -135,7 +137,7 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
   ⚠️ **2026-11-21 更正**：`Xeva_cnv` 早已是 **log2(CN/2)**（二倍体基线），不是绝对拷贝数。
   实测：min −5.6439、中位数 0.0000、45.8% 为负、14.8% 落在 ±0.01 内 → 已是 log2 ratio；
   min 对应的 CN = 2·2^(−5.6439) = 0.04，正是转换前的绝对拷贝数最小值。
-  活库与冻结快照 `dromas/data/snapshots/droma_v1.0.0.sqlite` 数值完全一致，无分叉。
+  活库与冻结快照 `Input/snapshots/droma_v1.0.0.sqlite` 的 Xeva_cnv 数值完全一致，无分叉。
   因此 `Xeva_cnv_log2` **从未生成**，库内也没有这张表；
   `scripts/build_xeva_cnv_log2.py` 已过时——它会二次转换，脚本内的 ≤0 守卫会报错退出
   （不会写坏库）。**Xeva_cnv 现在与 CCLE/gCSI/GDSC 的 CNV 同尺度，可直接比较。**

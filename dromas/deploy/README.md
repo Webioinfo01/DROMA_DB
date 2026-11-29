@@ -60,14 +60,14 @@ databases with `immutable=1`, so no WAL/lock files are created next to them. Bec
 `sqlite3 Input/droma.sqlite "PRAGMA wal_checkpoint(TRUNCATE);"` (with no other
 process holding the file), otherwise the service keeps serving the old
 snapshot.
-To use a frozen paper snapshot instead, mount it and set `DROMAS_DB`:
+The frozen paper snapshot lives in `Input/snapshots/`, covered by the same
+mount. To use it, override `DROMAS_DB`:
 
 ```yaml
     environment:
       DROMAS_DB: /data/snapshots/droma_v1.0.0.sqlite
     volumes:
       - ../../Input:/data:ro
-      - ../data/snapshots:/data/snapshots:ro
 ```
 
 ## Gene sets
@@ -83,7 +83,7 @@ fails with a permission error:
     environment:
       DROMAS_GENESETS_DIR: /data/custom-genesets
     volumes:
-      - ../data/custom-genesets:/data/custom-genesets
+      - ../../Input/others/gene/msigdb/custom:/data/custom-genesets
 ```
 
 `DROMAS_GSVA_WORKERS` (default `min(8, cores, sets)`, `1` = serial) sets how

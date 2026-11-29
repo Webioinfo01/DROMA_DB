@@ -27,6 +27,10 @@ venv/
 Input/*.sqlite
 Input/*.sqlite-shm
 Input/*.sqlite-wal
+# 冻结论文快照：数据库不入 git，校验清单随版本保存
+/Input/snapshots/*.sqlite
+/Input/snapshots/*.sqlite-shm
+/Input/snapshots/*.sqlite-wal
 # 原始下载（20G）与可再生中间产物（1.2G）
 /Input/raw/
 /Input/processed/
