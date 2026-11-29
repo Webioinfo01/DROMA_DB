@@ -8,6 +8,61 @@
 #' @importFrom ggrepel geom_text_repel
 NULL
 
+#' Manuscript palette
+#'
+#' The colours of the article's Figures 2-5 (`article/scripts/fig0*_agy.R`),
+#' so a web or MCP figure reads like the panel it becomes. Direction is
+#' fixed across every figure: a positive effect (higher feature with higher
+#' response, the resistant end) is coral, a negative one cobalt.
+#'
+#' @return A list: the two direction colours, the accent colours, the warm
+#'   frame, grid and reference-line neutrals, and the stem grey.
+#' @noRd
+.dromas_paper_palette <- function() {
+  list(
+    coral = "#D94B5A", cobalt = "#3272B8",
+    amber = "#C98910", teal = "#269990", plum = "#7E5A96",
+    frame = "#8A827C", grid = "#EDE6E0", reference = "#CEC5BC",
+    stem = "#9A938D", neutral = "#D9D2CB"
+  )
+}
+
+#' The manuscript theme for a web figure
+#'
+#' The warm frame and grid of the article's panels, at the type sizes a
+#' browser figure needs (the print panels are sized for 180 mm).
+#'
+#' @param base_size Base type size in points.
+#' @return A ggplot theme.
+#' @noRd
+.dromas_paper_theme <- function(base_size = 11) {
+  pal <- .dromas_paper_palette()
+  ggplot2::theme_bw(base_size = base_size) +
+    ggplot2::theme(
+      panel.border = ggplot2::element_rect(colour = pal$frame, fill = NA,
+                                           linewidth = 0.4),
+      panel.grid.major = ggplot2::element_line(colour = pal$grid,
+                                               linewidth = 0.3),
+      panel.grid.minor = ggplot2::element_blank(),
+      axis.ticks = ggplot2::element_line(colour = "grey30", linewidth = 0.3),
+      plot.title = ggplot2::element_text(face = "bold", size = 12),
+      plot.subtitle = ggplot2::element_text(size = 9, colour = "grey30"),
+      plot.caption = ggplot2::element_text(size = 8.5, colour = "grey30",
+                                           hjust = 0)
+    )
+}
+
+#' Axis labels with a true minus sign
+#'
+#' The article's panels print a Unicode minus, not a hyphen; the browser
+#' figure does the same so a screenshot reads like the panel.
+#' @param accuracy Digits to show, passed to [scales::label_number()].
+#' @return A labeller function.
+#' @noRd
+.dromas_minus_labels <- function(accuracy = NULL) {
+  scales::label_number(accuracy = accuracy, style_negative = "minus")
+}
+
 #' Figure surface: light page, dark overlay or front-page card
 #'
 #' Three treatments of the same figure:
@@ -25,8 +80,7 @@ NULL
 #' @param surface `"light"`, `"dark"` or `"card"`.
 #' @return A list of colours and the matching PNG background.
 #' @noRd
-.dromas_surface <- function(surface = c("light", "dark", "card")) {
-  surface <- match.arg(surface)
+.dromas_surface <- function(surface = c("light", "dark", "card")) {  surface <- match.arg(surface)
   if (surface == "dark") {
     list(
       background = "transparent",

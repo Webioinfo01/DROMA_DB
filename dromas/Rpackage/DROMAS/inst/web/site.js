@@ -1186,8 +1186,8 @@ function enrichBlock(initialSettings, initialData) {
         <fieldset class="enrich-direction" data-enrich-direction hidden>
           <legend>ORA genes</legend>
           <label><input type="radio" name="ora-direction" value="both" checked> Both</label>
-          <label data-enrich-side="positive"><input type="radio" name="ora-direction" value="positive"> Up</label>
-          <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Down</label>
+          <label data-enrich-side="positive"><input type="radio" name="ora-direction" value="positive"> Resistance (up)</label>
+          <label data-enrich-side="negative"><input type="radio" name="ora-direction" value="negative"> Sensitivity (down)</label>
         </fieldset>
         <p class="enrich-side-note" data-enrich-note hidden></p>
         <p class="enrich-why" data-enrich-why="ora" hidden></p>
@@ -1485,7 +1485,7 @@ function enrichBlock(initialSettings, initialData) {
         if (hasDirection) {
           columns.unshift({
             key: "direction", label: "Direction",
-            format: value => value === "positive" ? "Up" : "Down"
+            format: value => value === "positive" ? "Resistance (up)" : "Sensitivity (down)"
           });
         }
         // ORA's default order keeps the up and the down block apart; a

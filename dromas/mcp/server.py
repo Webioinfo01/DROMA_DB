@@ -595,11 +595,21 @@ def enrich(
     `source.use_q` to true to apply the ORA cutoff to adjusted q-values.
 
     ORA can be split by the sign of the effect: `positive` keeps features
-    whose high values go with high response (the resistant end, shown as "Up"
-    in the web page), `negative` the sensitive end. Each direction gets its
-    own BH family; the background universe is the same for both. The split
-    needs a ranking (screen or pasted ranking); a pasted `genes` list has no
-    sign, so it only accepts the default `both`.
+    whose high values go with high response (the resistant end, drawn coral
+    as "Resistance"), `negative` the sensitive end (cobalt, "Sensitivity").
+    Each direction gets its own BH family; the background universe is the
+    same for both. The split needs a ranking (screen or pasted ranking); a
+    pasted `genes` list has no sign, so it only accepts the default `both`.
+
+    Figures follow the manuscript (Fig. 4c/4d): ORA is a directional
+    lollipop (a stem from zero under every dot, up to 10 sets per
+    direction, dot size = genes, opacity = -log10 FDR). GSEA is a mountain
+    plot: the running enrichment score of the 3 most significant sets per
+    direction (smallest FDR, then largest |NES|), their hit barcode, the
+    ranked statistic, and under all three a bar per set with FDR < 0.05 so
+    the overview is not lost; the drawn sets are numbered in the legend.
+    The full GSEA table (every set's NES and FDR) is in the returned
+    `gsea` data either way.
 
     Args:
         collection: gene-set collection id (list_gene_sets).

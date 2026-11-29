@@ -199,6 +199,89 @@ test_that("enrichment plots return ggplot objects", {
   expect_s3_class(plotEnrichGsea(empty), "ggplot")
 })
 
+test_that("running enrichment score is the classic walking sum", {
+  # 8 features, A and D in the set: each hit adds |x| / sum(|x| over hits),
+  # each miss subtracts 1 / (n - hits); the walk ends at zero.
+  gene_list <- c(A = 9, B = 8, C = 7, D = 6, E = 5, F = 4, G = 3, H = 2)
+  es <- DROMAS:::.dromas_running_es(gene_list, c("A", "D"))
+  expect_equal(es[[1]], 9 / 15)
+  expect_equal(es[[3]], 9 / 15 - 2 / 6)
+  expect_equal(es[[4]], 9 / 15 - 2 / 6 + 6 / 15)
+  expect_equal(es[[8]], 0)
+  # The peak is the enrichment score the GSEA table reports.
+  expect_equal(max(abs(es)), 2 / 3)
+  # A set with no member, or every member, has no walk to draw.
+  expect_equal(DROMAS:::.dromas_running_es(gene_list, "ZZZ"), rep(0, 8))
+  expect_equal(DROMAS:::.dromas_running_es(gene_list, names(gene_list)),
+               rep(0, 8))
+})
+
+test_that("GSEA result carries one curve per set beside the summary table", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  res <- dromas_enrich_gsea(local_ranking(genes), "test.v1.0")
+  expect_true(is.list(res$curves))
+  expect_setequal(names(res$curves), res$data$set)
+  top <- res$curves[["SET_TOP"]]
+  expect_equal(nrow(top), res$meta$n_ranked)
+  expect_true(all(c("x", "running_score", "hit") %in% names(top)))
+  expect_equal(top$x, seq_len(res$meta$n_ranked))
+  expect_equal(names(res$rank_stat), top$gene)
+  expect_true(all(top$gene[top$hit] %in% genes$top))
+  expect_false(any(top$gene[!top$hit] %in% genes$top))
+  # The curve peak is the table's enrichment score, to floating point.
+  es <- res$data$enrichment_score[res$data$set == "SET_TOP"]
+  expect_equal(max(abs(top$running_score)), abs(es), tolerance = 1e-12)
+  expect_equal(sum(top$hit), res$data$set_size[res$data$set == "SET_TOP"])
+  # The table stays flat: the API hands it to the web result table as is.
+  expect_false(any(c("curves", "x", "running_score") %in% names(res$data)))
+})
+
+test_that("GSEA mountain plot picks the most significant sets per direction", {
+  skip_if_not_installed("clusterProfiler")
+  genes <- local_enrich_collection()
+  res <- dromas_enrich_gsea(local_ranking(genes), "test.v1.0")
+  # The default draws the strongest set of each direction; a named `sets`
+  # argument draws exactly those.
+  expect_setequal(DROMAS:::.dromas_gsea_pick(res), c("SET_TOP", "SET_BOTTOM"))
+  expect_setequal(DROMAS:::.dromas_gsea_pick(res, sets = "SET_TOP"),
+                  "SET_TOP")
+  expect_error(DROMAS:::.dromas_gsea_pick(res, sets = c("SET_TOP", "NOPE")),
+               "NOPE")
+  # A result without curves (older callers) falls back to the NES lollipop.
+  legacy <- list(data = res$data, meta = res$meta)
+  expect_s3_class(plotEnrichGsea(legacy), "ggplot")
+  p <- plotEnrichGsea(res)
+  expect_s3_class(p, "patchwork")
+  # The download is every drawn curve at every rank, with the hit flag.
+  exported <- dromas_plot_data(p)
+  expect_setequal(unique(exported$set), c("SET_TOP", "SET_BOTTOM"))
+  expect_equal(nrow(exported), 2L * res$meta$n_ranked)
+  expect_true(all(c("x", "running_score", "hit", "gene", "label") %in%
+                    names(exported)))
+  expect_equal(sum(exported$hit[exported$set == "SET_TOP"]),
+               res$data$set_size[res$data$set == "SET_TOP"])
+  # A named subset draws exactly those sets and nothing else.
+  one <- plotEnrichGsea(res, sets = "SET_TOP")
+  expect_setequal(unique(dromas_plot_data(one)$set), "SET_TOP")
+})
+
+test_that("set ids read as words with their acronyms kept", {
+  label <- DROMAS:::.dromas_set_label(c(
+    "HALLMARK_TNFA_SIGNALING_VIA_NFKB", "KEGG_SPLICEOSOME",
+    "REACTOME_PI3K_EVENTS_IN_ERBB2_SIGNALING", "GOBP_DNA_REPAIR",
+    "HALLMARK_MYC_TARGETS_V1", "HALLMARK_IL2_STAT5_SIGNALING"
+  ))
+  expect_equal(label, c(
+    "TNFA signaling via NFKB", "Spliceosome",
+    "PI3K events in ERBB2 signaling", "DNA repair",
+    "MYC targets v1", "IL2 STAT5 signaling"
+  ))
+  # Long names are trimmed with an ellipsis for the axis, not here.
+  expect_true(nchar(DROMAS:::.dromas_enrich_short_set(
+    "REACTOME_SIGNALING_BY_INTERLEUKINS")) <= 44L)
+})
+
 point_layer <- function(p) {
   which(vapply(p$layers, function(layer) {
     inherits(layer$geom, "GeomPoint")
@@ -231,8 +314,17 @@ test_that("ORA plots both directions in one panel, down left of zero", {
   expect_true(all(drawn$x[!down] > 0))
   expect_true(all(p$data$signed_ratio[down] < 0))
   expect_true(all(p$data$signed_ratio[!down] > 0))
-  pal <- DROMAS:::.dromas_surface("light")
-  expect_setequal(unique(drawn$colour), c(pal$up, pal$down))
+  pal <- DROMAS:::.dromas_paper_palette()
+  expect_setequal(unique(drawn$colour), c(pal$coral, pal$cobalt))
+
+  # The paper form: a stem from zero under every dot, at most `max_sets`
+  # rows per direction, and set names read as words.
+  expect_true(any(vapply(p$layers, function(layer) {
+    inherits(layer$geom, "GeomSegment")
+  }, logical(1))))
+  expect_lte(sum(down), 10L)
+  expect_lte(sum(!down), 10L)
+  expect_false(any(grepl("_", p$data$label)))
 
   # one direction keeps its colour and stays a single panel
   one <- dromas_enrich(local_ranking(genes), collection = "test.v1.0",
@@ -241,20 +333,20 @@ test_that("ORA plots both directions in one panel, down left of zero", {
   single <- plotEnrichOra(one$ora)
   expect_s3_class(single$facet, "FacetNull")
   expect_equal(unique(ggplot2::layer_data(single, point_layer(single))$colour),
-               pal$up)
+               pal$coral)
 })
 
 test_that("GSEA colours sets by the sign of NES", {
   skip_if_not_installed("clusterProfiler")
   genes <- local_enrich_collection()
   gsea <- dromas_enrich_gsea(local_ranking(genes), "test.v1.0")
-  p <- plotEnrichGsea(gsea)
+  p <- plotEnrichGsea(gsea, view = "lollipop")
   expect_s3_class(p$facet, "FacetNull")
   # Rows follow NES so the red and the blue block do not interleave.
   expect_equal(p$data$nes, sort(p$data$nes, decreasing = TRUE))
   drawn <- ggplot2::layer_data(p, point_layer(p))
-  pal <- DROMAS:::.dromas_surface("light")
-  expect_true(all(drawn$colour[drawn$x > 0] == pal$up))
-  expect_true(all(drawn$colour[drawn$x < 0] == pal$down))
-  expect_setequal(unique(drawn$colour), c(pal$up, pal$down))
+  pal <- DROMAS:::.dromas_paper_palette()
+  expect_true(all(drawn$colour[drawn$x > 0] == pal$coral))
+  expect_true(all(drawn$colour[drawn$x < 0] == pal$cobalt))
+  expect_setequal(unique(drawn$colour), c(pal$coral, pal$cobalt))
 })

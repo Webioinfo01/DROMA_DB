@@ -278,16 +278,19 @@ dromas_api_enrich <- function(con, params) {
   }
   ora_multi <- !is.null(res$ora) && "direction" %in% names(res$ora$data) &&
     length(unique(res$ora$data$direction)) > 1L
-  # One panel holds up to two blocks of max_sets rows, so the two-direction
-  # figure needs more height than a single-direction one.
+  # ORA draws up to 10 rows per direction: one block of ten needs 5.5
+  # inches, two blocks 7.5. GSEA is the four-track mountain plot (curves,
+  # barcode, ranked statistic, NES strip).
   ora_width <- 7
-  ora_height <- if (isTRUE(ora_multi)) 7 else 5
+  ora_height <- if (isTRUE(ora_multi)) 7.5 else 5.5
+  gsea_width <- 7
+  gsea_height <- 6.8
 
   plots <- list()
   plot_data <- list()
   if (!is.null(gsea_plot)) {
     plots$gsea <- dromas_to_base64(gsea_plot, format = format,
-                                   width = 7, height = 5)
+                                   width = gsea_width, height = gsea_height)
     if (include_data) plot_data$gsea <- dromas_plot_data(gsea_plot)
   }
   if (!is.null(ora_plot)) {
