@@ -1,0 +1,105 @@
+test_that("sparse event lists are not offered as screenable feature types", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  screenable <- droma:::.droma_screenable_feature_types(con, "CCLE")
+  expect_true("mRNA" %in% screenable)
+  expect_true("cnv" %in% screenable)
+  # the mutation and fusion tables are sparse event lists
+  expect_false("mutation_gene" %in% screenable)
+  expect_false("mutation_site" %in% screenable)
+  expect_false("fusion" %in% screenable)
+
+  # they are still part of the inventory, just not screenable
+  all_types <- droma:::.droma_available_feature_types(con, "CCLE")
+  expect_true("mutation_gene" %in% all_types)
+  long_types <- droma:::.droma_long_table_feature_types(con, "CCLE")
+  expect_true("mutation_gene" %in% long_types)
+  expect_false("mRNA" %in% long_types)
+})
+
+test_that("resolving a sparse feature type explains why it cannot be loaded", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  expect_error(
+    droma_matrix_table(con, "CCLE", "mutation_gene"),
+    "sparse event list"
+  )
+  expect_error(
+    droma_matrix_table(con, "CCLE", "fusion"),
+    "sparse event list"
+  )
+  # the message names the screenable alternatives
+  expect_error(
+    droma_matrix_table(con, "CCLE", "mutation_gene"),
+    "mRNA"
+  )
+})
+
+test_that("the cross-project omics resolver reports sparse event lists", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  # sparse event lists resolve (for the event layer) and are labelled as such;
+  # matrix callers reject them through .droma_reject_sparse_omics()
+  res <- droma_resolve_omics_table(con, "CCLE", "mutation_gene")
+  expect_identical(res$table, "CCLE_mutation_gene")
+  expect_identical(res$layout, "sparse")
+  expect_error(droma:::.droma_reject_sparse_omics(con, res),
+               "sparse event list")
+
+  # a wide type still resolves across projects; without a sample list the
+  # table with the most sample columns wins
+  res <- droma_resolve_omics_table(con, "GDSC2", "mRNA")
+  expect_identical(droma:::.droma_table_layout(con, res$table), "wide")
+  expect_gt(res$overlap, 0L)
+})
+
+test_that("droma_api_features() searches a sparse event list", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  res <- droma_api_features(con, "CCLE", "mutation_gene", query = "TP53",
+                             limit = 3)
+  expect_identical(res$status, "ok")
+  expect_true("TP53" %in% unlist(res$features))
+
+  fusions <- droma_api_features(con, "CCLE", "fusion", query = "BCR--ABL1",
+                                 limit = 3)
+  expect_true("BCR--ABL1" %in% unlist(fusions$features))
+
+  # the wide path still works
+  res <- droma_api_features(con, "CCLE", "mRNA", query = "TP53", limit = 3)
+  expect_identical(res$status, "ok")
+  expect_true("TP53" %in% unlist(res$features))
+})
+
+test_that("droma_api_batch() screens a selected mutation gene from a sparse table", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  res <- droma_api_batch(con, list(project = "CCLE", drug = "Paclitaxel",
+                                   feature_type = "mutation_gene", features = "TP53"))
+  expect_identical(res$data$feature_id, "TP53")
+  expect_gte(res$data$n_event, 3L)
+  expect_gte(res$data$n_no_event, 3L)
+  expect_gt(nchar(res$plots$volcano), 1000L)
+})
+
+test_that("the project inventory separates screenable and sparse types", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  res <- droma_api_projects(con)
+  cc <- Filter(function(p) p$project_name == "CCLE", res$projects)[[1]]
+  expect_true("mRNA" %in% unlist(cc$feature_types))
+  expect_false("mutation_gene" %in% unlist(cc$feature_types))
+  expect_true("mutation_gene" %in% unlist(cc$sparse_feature_types))
+})

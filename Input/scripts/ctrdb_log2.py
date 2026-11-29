@@ -7,7 +7,7 @@ Why
 ``Input/ctrdb.sqlite`` stores 46 cohort tables that arrived on four different
 scales: 28 were already log2, 15 were raw RNA-seq counts, one was linear
 microarray intensity and one was MAS5 signal with negative values.  The
-manifest in ``dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`` records
+manifest in ``droma/Rpackage/droma/inst/extdata/ctrdb-cohorts.csv`` records
 what each one was; this script applies that rule once, into the database, so
 the stored value is the analysed value:
 
@@ -86,7 +86,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The canonical source is the untouched backup.  Pointing the build at the
 #: already-converted ``Input/ctrdb.sqlite`` is refused by the double-log guard.
 DEFAULT_DB = ROOT / "Input" / "others" / "backup" / "ctrdb_raw.sqlite"
-DEFAULT_MANIFEST = (ROOT / "dromas" / "Rpackage" / "DROMAS" / "inst" / "extdata"
+DEFAULT_MANIFEST = (ROOT / "droma" / "Rpackage" / "droma" / "inst" / "extdata"
                     / "ctrdb-cohorts.csv")
 DEFAULT_OUT = ROOT / "Input" / "others" / "backup" / "ctrdb_converted.sqlite"
 
@@ -117,7 +117,7 @@ def transform_values(values, rule: str) -> np.ndarray:
     use :func:`transform_matrix` for it.  None/NaN/inf stay None (stored as
     NULL).
 
-    The arithmetic is written to match ``.dromas_apply_log2()`` in the R
+    The arithmetic is written to match ``.droma_apply_log2()`` in the R
     package exactly: ``log2(pmax(values, 0) + 1)`` and
     ``log2(pmax(values, 1))``.
     """

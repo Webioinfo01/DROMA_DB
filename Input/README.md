@@ -101,7 +101,7 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
 - **项目 id 不变、显示名另写**（2026-11-26）：三个项目对外显示为
   **CMP (Broad) / CMP (Sanger) / CMP (PDO)**，库内 id 仍是
   `cmp_broad` / `cmp_sanger` / `cmp_pdo`（id 同时是表名前缀，不能改）。
-  显示名只写在 DROMAS R 包一处（`R/labels.R` 的 `dromas_project_label()`），
+  显示名只写在 droma R 包一处（`R/labels.R` 的 `droma_project_label()`），
   web / API / MCP / 论文图都从那里取；API 两种写法都能收。
 - **`cmp_pdo` 附带已发表药敏**：Herranz-Ors et al. 2026（Nature，类器官生物库）
   补充表 9——21 个结直肠类器官 × 8 个单药 IC50（µM，log10 入库），存为
@@ -400,8 +400,8 @@ counts 深度归一化，没做 TPM 长度归一化，与训练端的 log2(TPM+1
 `GSE5122` 是线性强度（中位 286），现为 `log2(x+1)`；`GSE9782` 是含负值的 MAS5 signal，
 现为 `log2(max(x,1))`。`GSE59515` 全表值落在 [4.0104, 4.0461]，是常数表，**不可用**，未转换。
 
-各表口径登记在包内清单 `dromas/Rpackage/DROMAS/inst/extdata/ctrdb-cohorts.csv`
-（`dromas_ctrdb_cohorts()` 读取），三列各管一件事：
+各表口径登记在包内清单 `droma/Rpackage/droma/inst/extdata/ctrdb-cohorts.csv`
+（`droma_ctrdb_cohorts()` 读取），三列各管一件事：
 
 | 列 | 含义 | 现值 |
 |---|---|---|
@@ -426,7 +426,7 @@ counts 深度归一化，没做 TPM 长度归一化，与训练端的 log2(TPM+1
   **`log2clamp1` = `log2(max(x,1))`**（仅 `GSE9782`），**有损**：15,583 个小于 1 的值
   （其中负值 14,327 个，占 0.96%；其余是 0–1 之间的正值）全部压成 0，原值只在留底库里。
 - 逐基因猜尺度的旧实现（`max > 50`）已废弃：计数表里 32–74% 的基因会被漏掉，
-  同一张表内一半 log2 一半原始计数。读数一律走 `dromas_load_patient_expression()`，
+  同一张表内一半 log2 一半原始计数。读数一律走 `droma_load_patient_expression()`，
   返回值都是 log2；`log_transform = FALSE` 现在等价于 `TRUE`（规则为 identity）。
 - **验收**：`--verify` 按清单规则逐格重算，与写入文件比对。2026-11-26 重建后
   46 张表 **53,127,950 个单元格全部一致**；28 张 `identity`、`GSE5122`、`GSE9782`
@@ -449,7 +449,7 @@ counts 深度归一化，没做 TPM 长度归一化，与训练端的 log2(TPM+1
 仍是主口径，但要注意它们是**深度归一化之后**的统计量。
 
 **跨队列合并的口径（2026-11-22 起）**：合并证据一律走逐队列统计量的 meta——
-delta 用 `dromas_meta_condis`，AUROC 用 `dromas_meta_auc`（logit 尺度、REML、
+delta 用 `droma_meta_condis`，AUROC 用 `droma_meta_auc`（logit 尺度、REML、
 Hanley-McNeil SE）。**不再把各队列原始表达值拼成一条合并 ROC 当主指标**：
 队列响应率 14%–87%、平台还差 1–3 个单位，拼接值有相当一部分在测"样本来自
 哪个队列"（CACNA1H×Paclitaxel：拼接 0.682，meta 合并 0.627；Imatinib×ESR1：
@@ -466,7 +466,7 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
 
 - **来源**：`droma.sqlite` 的 12 张 log2(TPM+1) 表达矩阵 × `others/gene/msigdb/` 的 6 个集合。
 - **排除 z-score 数据集**（HKUPDO、LICOB）：GSVA 要看每个样本在全部基因上的表达分布，
-  z-score 之后分布被压平，分数无意义。可用数据集 = `dromas_projects_with_pathway()`。
+  z-score 之后分布被压平，分数无意义。可用数据集 = `droma_projects_with_pathway()`。
 - **表结构**：每个（数据集 × 集合）一张表 `<project>__pathway__<collection>`，
   一行一个通路、一列一个样本、`feature_id` 在最后，与 mRNA 表同形。
 - **元数据**：`pathway_meta`，每张表一行，记 MSigDB 版本、GSVA 版本、参数、
@@ -477,7 +477,7 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   `droma.sqlite` 的同名表分数当成当前数据的分数。旧库没有这三列时仍核对表名与
   样本数，其余项按旧库接受；`--force` 重建可补指纹。
 - **参数**：`method = gsva`、`kcdf = Gaussian`、`minSize = 5`、`maxSize = 500`、
-  `use = na.rm`（`dromas_gsva_scores()` 同值，两处必须同步）。
+  `use = na.rm`（`droma_gsva_scores()` 同值，两处必须同步）。
 - **NA 口径**：缺失的表达值按基因逐个剔除，通路保留分数。GSVA 的默认
   `everything` 会让含缺失基因的通路**整行 NA**——cmp_sanger 和 cmp_pdo 的
   KEGG 因此各空 10 个通路。改 `na.rm` 后无 NA；没有缺失的数据集分数逐位不变。
@@ -486,9 +486,9 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   只有 5 个基因，其中 MIR31、MIR485 在 cmp_broad 整行无值，剩 3 个，
   该通路被丢弃。其余通路的分数逐位不变（cmp_broad × GO MF 的 1,821 行相同，
   最大差 0）。每张表的 NA 个数仍记在 `pathway_meta.n_na_scores`（应为 0）。
-- **读取**：`dromas_gsva_scores()` 与通过它读矩阵的分析层先查这张库，
+- **读取**：`droma_gsva_scores()` 与通过它读矩阵的分析层先查这张库，
   命中直接返回（`meta$source = "precomputed"`），未命中才现算。路径解析：
-  `DROMAS_PATHWAY_DB` → `DROMAS_DB` 同目录 → 从工作目录向上找
+  `DROMA_PATHWAY_DB` → `DROMA_DB` 同目录 → 从工作目录向上找
   `Input/pathway.sqlite`。只读打开且不用 `immutable=1`，所以构建期间可以
   同时读。GSVA 版本、`na_use` 或来源指纹与表里记录的不一致时不用该表，回落到
   现算；用户上传的基因集没有预存表，同样现算。
@@ -503,7 +503,7 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   `--dry-run` 只列计划。中断后重跑会跳过已建好的表；表达行数或 GMT 指纹与记录
   不符的表会重算，旧库没有指纹的行按存在跳过，`--force` 可补。
 - **验收**：UMPDO2、cmp_pdo、cmp_sanger 的全部 15 张表与
-  `dromas_gsva_scores()` 现算结果逐位相同（数值、行列名、NA 位置），
+  `droma_gsva_scores()` 现算结果逐位相同（数值、行列名、NA 位置），
   最大绝对差 0；60 张表 `n_na_scores` 合计为 0。
 - MSigDB 为 CC BY 4.0，KEGG 子集有附加条款，再分发需保留归属。
 

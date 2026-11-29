@@ -1,4 +1,4 @@
-# dromas — 只入库代码与「记录性数据」（说明文档、脚本、手工策展的小表）。
+# droma — 只入库代码与「记录性数据」（说明文档、脚本、手工策展的小表）。
 # 原始下载、数据库、可再生中间产物一律不入库；它们在服务器上是准，mac 上可再生。
 
 # ── 系统垃圾 ──────────────────────────────────────────────
@@ -80,8 +80,8 @@ Input/*.sqlite-wal
 *.pdf
 *.svg
 # 网页的品牌资源不是产物：logo 与 favicon 要跟着页面走
-!dromas/Rpackage/DROMAS/inst/web/droma-mark.png
-!dromas/Rpackage/DROMAS/inst/web/favicon.png
+!droma/Rpackage/droma/inst/web/droma-mark.png
+!droma/Rpackage/droma/inst/web/favicon.png
 # 逐样本预测明细（体积大头，可由 run 目录回溯）
 preds/
 *_predictions.parquet

@@ -36,11 +36,11 @@ git push origin main            # 推到 GitHub（origin = mugpeng/droma_databas
   或对应脚本的 smoke）；验证不过不提交。
 - 一次提交只做一件事：数据构建脚本的改动不要跟论文表格的改动混在一起。
 
-R 包日常验证用 `Rscript dromas/scripts/test-r.R '<文件名正则>'`，一次加载包后
+R 包日常验证用 `Rscript droma/scripts/test-r.R '<文件名正则>'`，一次加载包后
 跑完所选文件。按改动选择相关测试，开发时小范围运行，提交前跑一次相关回归；
 只改图形、文案时不必反复跑加载器、GSVA 或任务调度测试。
-不带正则跑全部常规测试；`DROMAS_SLOW_TESTS=1` 加跑完整规模测试，适用于
-加载/筛选逻辑修改或发布前。命令和覆盖范围见 `dromas/README.md`。
+不带正则跑全部常规测试；`DROMA_SLOW_TESTS=1` 加跑完整规模测试，适用于
+加载/筛选逻辑修改或发布前。命令和覆盖范围见 `droma/README.md`。
 
 ### 2. 推送
 
@@ -67,13 +67,13 @@ git push origin main
   - **跨数据集 AUC 分布差一个量级**（各研究最高测试浓度不同，天花板效应），
     混训前必须 per-drug 归一化，否则模型学的是"数据集指纹"而不是药效。
 - 数据永不进 git。
-- 数据库统一放在 `Input/`，冻结快照放在 `Input/snapshots/`；`dromas/` 服务代码目录不存数据库。
+- 数据库统一放在 `Input/`，冻结快照放在 `Input/snapshots/`；`droma/` 服务代码目录不存数据库。
 
-## DROMAS 三方对齐（web / MCP / R）
+## droma 三方对齐（web / MCP / R）
 
-`dromas/` 子仓是单引擎架构：**所有统计与图形只在 DROMAS R 包算一次**，
+`droma/` 子仓是单引擎架构：**所有统计与图形只在 droma R 包算一次**，
 plumber API、浏览器页、MCP 适配器都是同一引擎的壳。设计文档见
-`dromas/docs/2026-11-23-three-parity-design.md`。
+`droma/docs/2026-11-23-three-parity-design.md`。
 
 ### 1. 新增能力的完整链路
 
@@ -81,11 +81,11 @@ plumber API、浏览器页、MCP 适配器都是同一引擎的壳。设计文�
 
 1. **R 函数**：分析函数（返回 data/meta 结构）+ plot 函数（`plot*(x)`
    直接吃分析返回值）；
-2. **API 端点**：`dromas_api_*` 包装 + `inst/api/plumber.R` 注册；
-3. **壳暴露**：web（`inst/web/site.js`）或 MCP（`dromas/mcp/server.py`
+2. **API 端点**：`droma_api_*` 包装 + `inst/api/plumber.R` 注册；
+3. **壳暴露**：web（`inst/web/site.js`）或 MCP（`droma/mcp/server.py`
    工具 + docstring 列合法值）——**任一侧新增，另一侧必须同步评估**，
    不做就写进 README 说明为什么；
-4. **README 矩阵行**：`dromas/README.md` 的能力矩阵是三方对齐的唯一
+4. **README 矩阵行**：`droma/README.md` 的能力矩阵是三方对齐的唯一
    权威表，新能力必须当天补行，三列（web/R/MCP）填齐。
 
 **判据**：能力对齐看"用户会问的问题"，不看端点镜像。web 的下拉级联
@@ -93,14 +93,14 @@ plumber API、浏览器页、MCP 适配器都是同一引擎的壳。设计文�
 不进 MCP——MCP 侧等价体验 = docstring 合法值 + `list_*` 发现工具 +
 服务端校验。`table_preview` 是测试/调试端点，不对外。
 
-### 2. MCP 双模式（`dromas/mcp/server.py`）
+### 2. MCP 双模式（`droma/mcp/server.py`）
 
-- **本地模式（默认）**：不设 `DROMAS_API_URL` 时，MCP 进程自动拉起
-  plumber 子进程（本地已装 DROMAS R 包，随机端口），用完随 MCP 退出。
+- **本地模式（默认）**：不设 `DROMA_API_URL` 时，MCP 进程自动拉起
+  plumber 子进程（本地已装 droma R 包，随机端口），用完随 MCP 退出。
   用户只需装 R 包 + 有 sqlite。
-- **远程模式**：设了 `DROMAS_API_URL` 直连远端 API。公网部署必须配
-  `DROMAS_API_KEY`（API 与 MCP 同值，Bearer 校验，本地环回豁免）。
-- 部署拓扑与鉴权见 `dromas/deploy/README.md`。
+- **远程模式**：设了 `DROMA_API_URL` 直连远端 API。公网部署必须配
+  `DROMA_API_KEY`（API 与 MCP 同值，Bearer 校验，本地环回豁免）。
+- 部署拓扑与鉴权见 `droma/deploy/README.md`。
 
 ### 3. 改壳不改引擎
 

@@ -67,7 +67,7 @@ def write_manifest(path: Path, *rows: str) -> Path:
 # --------------------------------------------------------------------------
 
 def test_log2p1_matches_the_r_rule(ctrdb_log2):
-    """log2(max(x, 0) + 1): the rule dromas_apply_log2() applied at read time."""
+    """log2(max(x, 0) + 1): the rule droma_apply_log2() applied at read time."""
     got = ctrdb_log2.transform_values([0, 1, 3, 10, 1000], "log2p1")
     assert got.tolist() == [0.0, 1.0, 2.0, np.log2(11), np.log2(1001)]
 

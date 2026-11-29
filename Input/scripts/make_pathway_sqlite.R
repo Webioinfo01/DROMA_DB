@@ -18,7 +18,7 @@
 # "everything", scored the whole pathway NA in every sample as soon as one
 # of its genes was missing (10 of the 186 KEGG pathways in cmp_sanger and
 # cmp_pdo). Where nothing is missing the two settings agree exactly.
-# dromas_gsva_scores() in the R package uses the same value; the two must
+# droma_gsva_scores() in the R package uses the same value; the two must
 # move together or a precomputed table and a live score would differ.
 #
 # A run resumes: a table that exists with the right shape is not recomputed.
@@ -105,7 +105,7 @@ read_gmt <- function(file) {
 names_of <- function(file) {
   sub("\t.*$", "", readLines(file, warn = FALSE, encoding = "UTF-8"))
 }
-# The same fingerprint the package computes in .dromas_geneset_cache_key().
+# The same fingerprint the package computes in .droma_geneset_cache_key().
 # A changed GMT invalidates the stored scores, because the gene sets are an
 # input to GSVA, not just a label.
 gmt_key <- function(file) {
