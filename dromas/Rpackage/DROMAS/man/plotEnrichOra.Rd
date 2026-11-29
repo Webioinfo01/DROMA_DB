@@ -2,9 +2,9 @@
 % Please edit documentation in R/enrich.R
 \name{plotEnrichOra}
 \alias{plotEnrichOra}
-\title{Dot plot of ORA results}
+\title{Directional ORA lollipop}
 \usage{
-plotEnrichOra(x, max_sets = 20L)
+plotEnrichOra(x, max_sets = 10L)
 }
 \arguments{
 \item{x}{Result of \code{\link[=dromas_enrich_ora]{dromas_enrich_ora()}}.}
@@ -15,8 +15,11 @@ plotEnrichOra(x, max_sets = 20L)
 ggplot.
 }
 \description{
-When the table carries both effect directions the plot draws them in one
-panel: down sets get negative gene ratios on the left (blue), up sets
-positive ratios on the right (red). Each direction is corrected on its
-own, so FDR is comparable only within a direction.
+The article's form (Fig. 4c): a stem from zero under every dot, set
+names as words, coral for the resistance end and cobalt for the
+sensitivity end. When the table carries both effect directions the two
+are drawn in one panel: down sets get negative gene ratios on the left,
+up sets positive ratios on the right, \code{max_sets} rows each. Each
+direction is corrected on its own, so FDR is comparable only within a
+direction.
 }
