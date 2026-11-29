@@ -1,6 +1,7 @@
 # droma MCP server
 
-Stateless MCP adapter in front of the droma plumber API. It only forwards
+DROMA (Drug Response Omics association MAp). Stateless MCP adapter in front of
+the droma plumber API. It only forwards
 requests and formats responses; all statistics and figures are produced by the
 `droma` R package.
 

@@ -39,8 +39,9 @@ TIMEOUT = float(os.environ.get("DROMA_API_TIMEOUT", "600"))
 mcp = FastMCP(
     "droma",
     instructions=(
-        "Drug response and multi-omics association analysis on harmonized "
-        "pharmacogenomic databases. Drug sensitivity metrics: 'auc' (default) "
+        "DROMA (Drug Response Omics association MAp): drug response and "
+        "omics association analysis on harmonized pharmacogenomic "
+        "databases. Drug sensitivity metrics: 'auc' (default) "
         "or 'log10_ic50'; for both, lower values mean greater sensitivity. "
         "Every analysis tool returns a JSON summary plus the same figures "
         "rendered by the R package used for the web page."

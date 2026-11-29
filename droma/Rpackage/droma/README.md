@@ -1,8 +1,8 @@
 # droma
 
-R package behind the droma web page and MCP server. It contains the only
-implementation of the drug–omic statistics and figures; the HTTP layers are
-thin adapters.
+DROMA (Drug Response Omics association MAp). R package behind the droma web
+page and MCP server. It contains the only implementation of the drug–omic
+statistics and figures; the HTTP layers are thin adapters.
 
 ## Install
 

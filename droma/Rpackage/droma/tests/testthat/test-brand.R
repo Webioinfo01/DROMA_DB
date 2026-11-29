@@ -16,3 +16,18 @@ test_that("both droma native routines are registered", {
   expect_false(is.null(get0("droma_row_spearman", envir = ns)))
   expect_false(is.null(get0("droma_row_event_ranks", envir = ns)))
 })
+
+test_that("the package states what droma stands for", {
+  description <- readLines(test_path("../../DESCRIPTION"), warn = FALSE)
+  description <- paste(description, collapse = " ")
+  expect_match(description, "Drug Response Omics association MAp", fixed = TRUE)
+  expect_false(grepl("Multi-omics Association Analysis", description, fixed = TRUE))
+})
+
+test_that("the web footer states what droma stands for", {
+  page <- paste(readLines(test_path("../../inst/web/index.html"), warn = FALSE),
+                collapse = " ")
+  expect_match(page, "Drug Response Omics association MAp", fixed = TRUE)
+  expect_false(grepl("Multi-omics Association Analysis", page, fixed = TRUE))
+  expect_false(grepl("girl the site is named after", page, fixed = TRUE))
+})

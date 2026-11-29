@@ -1,6 +1,7 @@
 # AGENTS.md
 
-DROMA 数据资产驱动的药物响应预测研究：GitHub 仓名 `droma_database`
+DROMA（Drug Response Omics association MAp）数据资产驱动的药物响应与组学关联
+研究：GitHub 仓名 `droma_database`
 （2026-11-18 从 `droma` 改名，2026-11-29 再次改为 `droma_database` 并重构目录）。
 
 ## 机器与路径

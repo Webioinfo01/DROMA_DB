@@ -1,9 +1,10 @@
 Package: droma
-Title: Drug Response and Multi-omics Association Analysis
+Title: Drug Response Omics association MAp
 Version: 0.1.0
 Authors@R: person("droma", "Team", role = c("aut", "cre"), email = "noreply@example.org")
-Description: A single-package toolkit for drug-omic association analysis on
-    harmonized pharmacogenomic databases. Provides read-only data loading,
+Description: DROMA (Drug Response Omics association MAp) is a single-package
+    toolkit for drug-omic association analysis on harmonized
+    pharmacogenomic databases. Provides read-only data loading,
     drug-omic pair association, batch feature screening, clinical validation
     and publication-ready figures. Drug sensitivity metrics are 'auc'
     (default) and 'log10_ic50'.

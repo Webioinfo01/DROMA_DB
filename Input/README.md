@@ -9,7 +9,7 @@
 
 ```
 Input/
-├── droma.sqlite            2.5G  预训练+微调主库（GDSC2 细胞系 + 全部类器官/PDX 药敏与组学 + CMP_mRNA）
+├── droma.sqlite            2.5G  药敏+组学主库（25 个数据集：GDSC2 细胞系 + 全部类器官/PDX 药敏与组学 + CMP_mRNA）；关联分析的数据底座，也供预训练/微调管线使用
 ├── ctrdb.sqlite            444M  验证：46 张队列表（表达，全部 log2；RNA-seq 为 log2(CPM+1)）；响应标注在 droma 的 sample_anno
 ├── snapshots/              2.4G  冻结论文数据库 + MANIFEST（数据库不入 git）
 ├── raw/                     20G  验证原始数据（下载即得，不再变动）

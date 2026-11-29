@@ -4,9 +4,9 @@
 \name{droma-package}
 \alias{droma}
 \alias{droma-package}
-\title{droma: Drug Response and Multi-omics Association Analysis}
+\title{droma: Drug Response Omics association MAp}
 \description{
-A single-package toolkit for drug-omic association analysis on harmonized pharmacogenomic databases. Provides read-only data loading, drug-omic pair association, batch feature screening, clinical validation and publication-ready figures. Drug sensitivity metrics are 'auc' (default) and 'log10_ic50'.
+DROMA (Drug Response Omics association MAp) is a single-package toolkit for drug-omic association analysis on harmonized pharmacogenomic databases. Provides read-only data loading, drug-omic pair association, batch feature screening, clinical validation and publication-ready figures. Drug sensitivity metrics are 'auc' (default) and 'log10_ic50'.
 }
 \author{
 \strong{Maintainer}: droma Team \email{noreply@example.org}

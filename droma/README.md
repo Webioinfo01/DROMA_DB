@@ -1,6 +1,7 @@
 # droma module
 
-Single-package drug–omic analysis stack — one engine, three interfaces:
+DROMA (Drug Response Omics association MAp) — single-package drug–omic
+analysis stack: one engine, three interfaces.
 
 ```
               ┌──────────────────────────────────────────────────┐
