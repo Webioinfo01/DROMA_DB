@@ -297,6 +297,38 @@ snapshot and its MANIFEST live in `Input/snapshots/`; service code holds no
 database copies. Tests use temporary databases for cache isolation and do not
 require the archived snapshot.
 
+### Local source and service checkpoint
+
+On the development Mac, the full repository is at
+`~/Desktop/Project/phd/droma/droma_database`. Make changes and commits there.
+`~/Desktop/Project/phd/dromas` is a sparse worktree at a fixed commit, keeping
+the R package, MCP adapter, scripts and service documentation. Its
+`Input/{droma,ctrdb,pathway}.sqlite` files link to the main repository; built-in
+GMT files link there too. Its Python environment, custom gene sets and logs
+are local. The pinned commit and dependency versions are recorded in
+`scratch/checkpoint.json` and `scratch/checkpoint-requirements.txt`.
+
+The checkpoint shares live data. Source edits in the main repository do not
+change its code, but database updates require stopping and restarting it and
+must remain compatible with that code. The worktree also uses the system R
+dependencies; their versions are recorded, not isolated.
+
+The checkpoint uses the usual local endpoints: web/API `:8760`, MCP `:8001`
+and panel `:8010`. Start or stop it from its root with
+`bash dromas/scripts/dev-stack.sh start` or `stop`.
+For a separate development stack, run from the full repository:
+
+```bash
+DROMAS_PORT=8761 DROMAS_MCP_PORT=8002 DROMAS_PANEL_PORT=8011 \
+  bash dromas/scripts/dev-stack.sh start
+# Use the same port variables with `stop` or `status`.
+```
+
+Update the checkpoint only after the main repository's changes are committed
+and verified: stop its services, check out the chosen commit explicitly,
+refresh its dependency record and restart it. A normal main-branch commit or
+pull leaves the checkpoint at its existing commit.
+
 ## Database write/read handshake
 
 The service opens SQLite with `immutable=1`, which deliberately ignores

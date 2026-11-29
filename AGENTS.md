@@ -7,7 +7,12 @@ DROMA 数据资产驱动的药物响应预测研究：新仓名 `dromas`（2026-
 
 | 机器 | 仓库根 | 职责 |
 |---|---|---|
-| mac | `~/Desktop/Project/phd/dromas` | 唯一写代码端；测试、提交、推送、汇总 |
+| mac | `~/Desktop/Project/phd/droma/droma_database` | 完整主仓；唯一写代码端；测试、提交、推送、汇总 |
+
+`~/Desktop/Project/phd/dromas` 保留为 web/MCP 服务检查点：固定提交的精简
+worktree，只运行服务，不在这里开发或提交。数据库链接到主仓 `Input/`，数据变化
+后需重启服务；自定义基因集、Python 环境和日志在检查点单独保存。实际固定的提交号
+与依赖版本见检查点 `scratch/checkpoint.json` 和 `scratch/checkpoint-requirements.txt`。
 
 mac 上配 remote：`origin`（GitHub，私有）。
 
@@ -18,7 +23,7 @@ mac 上配 remote：`origin`（GitHub，私有）。
 **任何对代码的修改——哪怕一行——都要在同一个会话里走完：**
 
 ```bash
-# 在 dromas/ 根目录
+# 在 droma/droma_database/ 根目录
 git status                      # 确认要入库的只有代码与文档
 git add -A
 git commit -m "..."             # 提交信息写清楚改了什么、为什么
