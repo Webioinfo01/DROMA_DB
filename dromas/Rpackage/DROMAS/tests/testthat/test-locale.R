@@ -96,3 +96,35 @@ test_that("the test runner pins a UTF-8 locale before it loads the package", {
   # and it tries a UTF-8 locale rather than trust the environment
   expect_true(any(grepl("en_US.UTF-8", lines, fixed = TRUE)))
 })
+
+test_that("the package sources carry no non-ASCII character outside a comment", {
+  # A literal delta or minus in a string is parsed under whatever locale
+  # R started in. In the C locale it is marked "unknown" and the graphics
+  # device draws it as "<U+03b4>". The escapes ("\u03b4", "\u2212") are
+  # ASCII in the file and resolve to the character whatever the locale, so
+  # every non-ASCII character that reaches a figure is written that way.
+  # The API's locale pin is the second line of defence, not this one.
+  sources <- list.files(file.path("..", "..", "R"), pattern = "\\.R$",
+                        full.names = TRUE)
+  expect_gt(length(sources), 0L)
+  offenders <- character(0)
+  for (f in sources) {
+    lines <- readLines(f, warn = FALSE, encoding = "UTF-8")
+    code <- lines[!grepl("^\\s*#", lines)]
+    hits <- code[grepl("[^ -~]", code)]
+    if (length(hits)) {
+      offenders <- c(offenders, sprintf("%s: %s", basename(f), hits[[1]]))
+    }
+  }
+  expect_identical(offenders, character(0))
+
+  # and the two formatters are defined once, as escapes
+  defs <- unlist(lapply(sources, function(f) {
+    lines <- readLines(f, warn = FALSE)
+    sub(" <- function.*$", "", grep("^\\.dromas_fmt_(num|p) <- function", lines,
+                                    value = TRUE))
+  }), use.names = FALSE)
+  expect_identical(sort(defs), c(".dromas_fmt_num", ".dromas_fmt_p"))
+  expect_identical(.dromas_fmt_num(-0.5), "-0.50" |> sub(pattern = "^-",
+                                                         replacement = "\u2212"))
+})

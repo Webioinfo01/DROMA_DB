@@ -71,27 +71,6 @@
   )
 }
 
-#' A number written for a figure
-#'
-#' @param x A number.
-#' @param digits Decimal places.
-#' @return The number as a string, with a real minus sign.
-#' @noRd
-.dromas_fmt_num <- function(x, digits = 2) {
-  sub("^-", "−", sprintf(paste0("%.", digits, "f"), x))
-}
-
-#' A p-value written for a figure
-#'
-#' @param p A p-value.
-#' @return The p-value as a string.
-#' @noRd
-.dromas_fmt_p <- function(p) {
-  if (!is.finite(p)) return("p = NA")
-  if (p < 0.001) return("p < 0.001")
-  sprintf("p = %s", format.pval(p, digits = 2, eps = 0.001))
-}
-
 #' A dataset label a reader can read
 #'
 #' "haematopoietic/lymphoid cancer" becomes "Haematopoietic/lymphoid", the
@@ -591,7 +570,7 @@ plotDrugFeatureGroups <- function(feature, project, group_by,
                         yend = c(bracket, bracket), colour = "#333333",
                         linewidth = 0.28) +
       ggplot2::annotate("text", x = 1.5, y = bracket, label = sprintf(
-        "Wilcoxon %s, δ = %s", .dromas_fmt_p(test$p.value),
+        "Wilcoxon %s, \u03b4 = %s", .dromas_fmt_p(test$p.value),
         .dromas_fmt_num(delta)), vjust = 0, size = 2.8, colour = pal[["ink"]])
   }
   plot
