@@ -298,6 +298,17 @@ test_that("createForestPlot() puts the estimate and its p in one right column", 
   expect_gte(x_range[[2]], 0.90)
 })
 
+test_that("pair forest plots use the intervals returned with each estimate", {
+  stats <- data.frame(
+    study = c("A", "B"), effect = c(0.25, -0.2), p = c(0.1, 0.2),
+    n = c(40L, 3L), ci_lower = c(-0.15, NA_real_),
+    ci_upper = c(0.55, NA_real_)
+  )
+  plot <- createForestPlot(stats)
+  expect_equal(plot$data$ci_lower, stats$ci_lower)
+  expect_equal(plot$data$ci_upper, stats$ci_upper)
+})
+
 test_that("plotClinicalDrugResponseRoc() and plotGroupComparison() work", {
   skip_if_no_db()
   skip_if_no_ctrdb()

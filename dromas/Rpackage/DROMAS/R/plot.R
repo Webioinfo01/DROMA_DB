@@ -210,7 +210,7 @@ NULL
 #' @noRd
 .dromas_forest_column <- function(effect, ci_lower, ci_upper, p,
                                   extra = NULL) {
-  span_range <- range(c(ci_lower, ci_upper, extra, 0), na.rm = TRUE)
+  span_range <- range(c(effect, ci_lower, ci_upper, extra, 0), na.rm = TRUE)
   span <- diff(span_range)
   if (!is.finite(span) || span <= 0) span <- 1
   forest_x <- c(span_range[1] - 0.03 * span, span_range[2] + 0.03 * span)
@@ -734,7 +734,10 @@ createForestPlot <- function(x, meta = NULL,
     n = x$n,
     stringsAsFactors = FALSE
   )
-  if (condis) {
+  if (all(c("ci_lower", "ci_upper") %in% names(x))) {
+    df$ci_lower <- x$ci_lower
+    df$ci_upper <- x$ci_upper
+  } else if (condis) {
     se <- sqrt((1 - df$effect^2) * (x$n1 + x$n2 + 1) / (12 * x$n1 * x$n2))
     df$ci_lower <- df$effect - 1.96 * se
     df$ci_upper <- df$effect + 1.96 * se
@@ -833,6 +836,7 @@ createForestPlot <- function(x, meta = NULL,
     ggplot2::geom_vline(xintercept = 0, linetype = "dashed",
                         colour = ref_colour) +
     ggplot2::geom_errorbar(
+      data = df[is.finite(df$ci_lower) & is.finite(df$ci_upper), , drop = FALSE],
       ggplot2::aes(xmin = .data$ci_lower, xmax = .data$ci_upper),
       orientation = "y", width = 0.15, colour = ci_colour
     ) +
