@@ -206,7 +206,30 @@ async def main() -> None:
         pair_data = _json_block(pair)
         assert pair_data["metric"] == "auc"
         assert abs(pair_data["datasets"][0]["effect"] - 0.1063) < 0.01
+        assert pair_data["datasets"][0]["ci_lower"] < pair_data["datasets"][0]["effect"]
+        assert "sample_data" not in pair_data
         assert _count_images(pair) >= 1
+
+        with_samples = _json_block(await client.call_tool(
+            "drug_omic_pair",
+            {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H",
+             "include_samples": True},
+        ))
+        sample_rows = with_samples["sample_data"]["CCLE"]
+        assert len(sample_rows) == with_samples["datasets"][0]["n"]
+        assert any(row["sample"] == "22RV1" and row["tumor_type"] == "prostate cancer"
+                   for row in sample_rows)
+
+        event_pair = _json_block(await client.call_tool(
+            "drug_omic_pair",
+            {"project": "GDSC2", "drug": "Dabrafenib", "feature": "BRAF",
+             "feature_type": "mutation_gene", "include_samples": True},
+        ))
+        event_row = event_pair["datasets"][0]
+        event_samples = event_pair["sample_data"]["GDSC2"]
+        assert len(event_samples) == event_row["n_event"] + event_row["n_no_event"]
+        assert sum(row["event_status"] == "Recorded" for row in event_samples) == event_row["n_event"]
+        assert event_pair["sample_counts"]["GDSC2"]["n_excluded"] == event_row["n_excluded"]
 
         batch = await client.call_tool(
             "batch_screen",

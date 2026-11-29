@@ -3051,6 +3051,108 @@ function wireAnalysis(id, progress, analyze, ready = () => true,
   };
 }
 
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-pair-statistics]");
+  if (button) downloadText("DROMAS_pair_statistics.csv", button.dataset.pairStatistics);
+});
+
+function pairInterval(row) {
+  if (!Number.isFinite(row.ci_lower) || !Number.isFinite(row.ci_upper)) return "Not available";
+  return `${fmt(row.ci_lower, 3)} to ${fmt(row.ci_upper, 3)}`;
+}
+
+function pairInterpretation(row, data, event) {
+  if (!Number.isFinite(row.effect)) return "The effect could not be estimated.";
+  if (row.effect === 0) return "The estimated effect is zero.";
+  const lower = row.effect < 0;
+  const response = data.metric === "auc" ? "AUC" : "log10(IC50)";
+  const direction = lower ? "lower" : "higher";
+  const sensitivity = lower ? "greater" : "less";
+  if (event) {
+    return `In pairwise comparisons, samples with the event recorded tended to have ${direction} ${response} values. Lower values indicate greater sensitivity.`;
+  }
+  return `In these samples, higher feature values tended to accompany ${direction} ${response} values, a direction consistent with ${sensitivity} sensitivity. The estimate does not establish causation.`;
+}
+
+function pairResult(data, payload) {
+  const row = data.data?.[0];
+  if (!row) return '<p class="note">No matched samples were found.</p>';
+  const pair = data.pairs?.[row.study] || Object.values(data.pairs || {})[0] || {};
+  const event = isEventType(data.feature_type);
+  const response = data.metric === "auc" ? "AUC (0–1)" : "log10 IC50 (µM)";
+  const samples = pair.sample_data || [];
+  const omics = event ? row.event_project : row.omics_project;
+  const effect = Number.isFinite(row.effect) && row.effect !== 0
+    ? `${!event && Math.abs(row.effect) < 0.2 ? "Small " : ""}${row.effect < 0 ? "negative" : "positive"} ${event ? "effect" : "association"}`.replace(/^./, c => c.toUpperCase())
+    : "Estimated effect";
+  const stats = [
+    [event ? "Cliff's delta" : "Spearman rho", fmt(row.effect, 4)],
+    [event ? "95% CI" : "95% CI (approx.)", pairInterval(row)],
+    ["p-value", fmt(row.p)],
+    [event ? "Compared samples" : "Matched samples", fmt(row.n)]
+  ];
+  const details = [
+    ["Statistical method", event ? "Two-sided Wilcoxon rank-sum test" : "Two-sided Spearman rank correlation"],
+    ["p-value", "Unadjusted"],
+    ["Confidence interval", event ? "Cliff's delta, effsize confidence interval" : "Approximate Fisher z interval for Spearman rho; unavailable for n ≤ 3 or perfect correlation"],
+    ...(!event ? [["Effect description", "Small means |rho| < 0.2; this is descriptive, not a significance threshold"]] : []),
+    ["Drug response", `${response} · lower = more sensitive`],
+    ...(!event ? [["Feature values", data.feature_transform === "z-score" ? "z-score within the complete pairs" : "Stored feature scale"]] : []),
+    ["Drug response dataset", projectLabel(row.study)],
+    ["Omics dataset", projectLabel(omics)],
+    ["Tumor scope", tumorLabel(payload.tumor_type)],
+    ...(!event ? [["Matched after tumor filter", fmt(pair.n_matched)],
+      ["Incomplete matched pairs excluded", fmt(pair.n_incomplete)]] :
+      [["Not profiled, excluded", fmt(row.n_excluded)]])
+  ];
+  const group = event ? `<div class="pair-groups">
+    ${[["Recorded", row.n_event, row.median_event, row.q1_event, row.q3_event],
+       ["Not recorded", row.n_no_event, row.median_no_event, row.q1_no_event, row.q3_no_event]]
+      .map(([label, n, median, q1, q3]) => `<div><strong>${esc(label)}</strong>
+        <span>${esc(fmt(n))} samples · median ${esc(fmt(median, 3))} (IQR ${esc(fmt(q1, 3))}–${esc(fmt(q3, 3))})</span></div>`).join("")}
+    </div><p class="pair-caveat">Not recorded means the selected event is absent from the sample's event list; it does not establish a negative result. ${esc(fmt(row.n_excluded))} samples not profiled were excluded.</p>` : "";
+
+  const statisticsCsv = rowsCsv([{
+    drug: data.drug, feature: data.feature, feature_type: data.feature_type,
+    metric: data.metric, tumor_type: payload.tumor_type,
+    feature_transform: data.feature_transform ?? "categorical",
+    test_method: event ? "Wilcoxon rank-sum" : "Spearman rank correlation",
+    ci_method: event ? "effsize Cliff's delta" : "Fisher z approximation",
+    p_adjustment: "none",
+    ...row, ...(event ? {} : { n_matched: pair.n_matched, n_incomplete: pair.n_incomplete })
+  }]);
+  const columns = [
+    { key: "sample", label: "Sample ID" },
+    ...(samples.some(sample => sample.drug_sample && sample.drug_sample !== sample.sample)
+      ? [{ key: "drug_sample", label: "Drug sample ID" }] : []),
+    { key: "tumor_type", label: "Tumor type" },
+    ...(event ? [{ key: "event_status", label: "Event status" }] :
+      [{ key: "feature", label: data.feature_transform === "z-score" ? "Feature (z-score)" : "Feature value", digits: 5 }]),
+    { key: "drug", label: response, digits: 5 },
+    ...(data.metric === "log10_ic50" ? [{ key: "censor", label: "IC50 flag" }] : [])
+  ];
+  return `<section class="pair-summary" aria-labelledby="pair-summary-title">
+    <div class="pair-section-head"><h4 id="pair-summary-title">Association summary</h4>
+      <button class="button secondary" type="button" data-pair-statistics="${esc(statisticsCsv)}">Download statistics</button></div>
+    <div class="pair-summary-body">
+      <p class="pair-comparison">${esc(data.drug)} <span aria-hidden="true">×</span> ${esc(data.feature)}</p>
+      <p class="pair-context">${esc(projectLabel(row.study))} drug response · ${esc(projectLabel(omics))} omics · ${esc(datasetLabel(row.dataset_type))} · ${esc(tumorLabel(payload.tumor_type))}<br>${esc(metricLabel(data.metric))} · ${esc(featureLabel(data.feature_type))}</p>
+      <dl class="pair-stats">${stats.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+      <p class="pair-effect">${esc(effect)}</p><p class="pair-interpretation">${esc(pairInterpretation(row, data, event))}</p>
+      ${group}
+    </div></section>
+    <section class="pair-samples" aria-labelledby="pair-samples-title">
+      <div class="pair-section-head"><div><h4 id="pair-samples-title">Sample data</h4><p>Paired values used in this analysis.</p></div></div>
+      ${tableBlock(samples, columns, "Pair sample data", "No sample data available.", "DROMAS_pair_samples", {
+        pageSize: 10, search: { keys: ["sample", "drug_sample", "tumor_type", "event_status"], placeholder: "Search samples or tumor types" }
+      })}
+      ${data.metric === "log10_ic50" ? '<p class="pair-caveat">IC50 flags are shown as stored. All finite values are included in this test.</p>' : ""}
+    </section>
+    <details class="disclosure pair-details"><summary><span>Analysis details</span></summary>
+      <dl>${details.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+    </details>`;
+}
+
 const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
   const payload = {
     project: activePair.drug_project,
@@ -3064,52 +3166,17 @@ const pairAnalysis = wireAnalysis("pair", "Analyzing…", async signal => {
       ? currentCollection("pair") : undefined
   };
   const data = await post("/api/pair", payload, signal);
-  const meta = Array.isArray(data.meta) ? data.meta[0] : data.meta;
-  const pooled = meta?.n_datasets > 1
-    ? `<p class="note"><strong>Pooled effect</strong> ${esc(fmt(meta.effect_size, 4))} (p = ${esc(fmt(meta.p_value))}, ${esc(fmt(meta.n_datasets))} datasets).</p>`
-    : "";
   const eventResult = isEventType(data.feature_type);
   const plotCaptions = eventResult
     ? { scatter: "Drug response by event status", forest: "Dataset effects and pooled estimate" }
     : { scatter: "Feature values and drug response", forest: "Dataset effects and pooled estimate" };
-  const columns = eventResult
-    ? [
-        { key: "study", label: "Drug dataset", format: projectCell },
-        { key: "event_project", label: "Omics dataset", format: projectCell },
-        { key: "dataset_type", label: "Model type" },
-        { key: "effect", label: "Cliff's delta", digits: 4 },
-        { key: "p", label: "p-value" },
-        { key: "n_event", label: "Recorded" },
-        { key: "n_no_event", label: "Not recorded" },
-        { key: "n_excluded", label: "Not profiled" }
-      ]
-    : [
-        { key: "study", label: "Drug dataset", format: projectCell },
-        { key: "omics_project", label: "Omics dataset", format: projectCell },
-        { key: "dataset_type", label: "Model type" },
-        { key: "effect", label: "Spearman rho", digits: 4 },
-        { key: "p", label: "p-value" },
-        { key: "n", label: "Samples" }
-      ];
-  const note = eventResult
-    ? `<p class="note">Only samples recorded in the ${esc(featureLabel(data.feature_type))} event list are compared. "Not profiled" samples are excluded, never treated as negative.</p>`
-    : "";
   return {
     status: data.metric_info?.description || metricLabel(data.metric),
     content: figures(data.plots, plotCaptions, {
       name: "DROMAS_pair",
       data: data.plot_data,
       file: format => post("/api/pair", { ...payload, format }).then(result => result.plots)
-    }) + note +
-    tableBlock(data.data.map(row => ({ ...row, dataset_type: datasetLabel(row.dataset_type) })),
-      columns, "Pair analysis results", "No matched samples were found.",
-      "DROMAS_pair_results", {
-        search: {
-          keys: ["study", "omics_project", "event_project"],
-          placeholder: "Search dataset"
-        },
-        filters: [{ key: "dataset_type", label: "Model type" }]
-      }) + pooled
+    }) + pairResult(data, payload)
   };
 }, () => pairSelection?.ready === true, true, {
   // What a run consumes, in the panel's words. The values come from the

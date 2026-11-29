@@ -22,7 +22,7 @@ requests and formats responses; all statistics and figures are produced by the
 | `drug_response_profile(drug, metric, project, tumor_type, data_type)` | one drug's response distribution per dataset + distribution figure |
 | `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA |
 | `search_annotations(kind, query, project, tumor_type, limit, offset, order, order_dir)` | sample or drug annotation lookup |
-| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface)` | E group: Spearman per dataset + Fisher-z meta + scatter & forest plots (feature_type="pathway" scores gene sets; event types compare drug response by recorded event status and draw box plots) |
+| `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface, include_samples)` | E group: per-dataset estimates and confidence intervals, Fisher-z meta, scatter/forest plots, and optional tested sample rows; event types compare drug response by recorded event status |
 | `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: compare datasets, return raw `p` and BH-adjusted `q` for studies used in pooling, and draw grid and forest plots |
 | `batch_screen(project, drug, feature_type, metric, p_threshold, ..., use_q)` | F group: screen features or drugs and draw a volcano plot. `features` screens an explicit list. |
 | `batch_screen_advanced(drug_projects, omic_projects, ..., use_q)` | F+ group: screen the anchor across dataset pairs and pool per item. Items testable in one dataset appear in `single_hits`. |
@@ -36,6 +36,12 @@ transform is applied. **For both metrics, lower values mean greater
 sensitivity.** `log10_ic50` also reports censoring flags (`none`, `right`,
 `left`, `interp`, `extrapolated_high`, `conflict`); the adapter keeps every
 pair by default so a truncated IC50 is never silently treated as measured.
+
+`drug_omic_pair(include_samples=true)` adds the tested sample rows, tumor
+annotations where available and IC50 flags. The default response omits the
+rows to keep it compact. Its per-dataset Spearman 95% interval is an
+approximate Fisher-z interval and is unavailable for n ≤ 3 or perfect rho;
+event results use the `effsize` Cliff's delta interval. P-values are unadjusted.
 
 ## Figure surface
 

@@ -57,7 +57,7 @@ so nothing is web-only or MCP-only:
 | Tumor types per project | Tumor type dropdown | `dromas_api_tumor_types()` | `GET /api/tumor_types` | `list_tumor_types` |
 | Model type facet (cell line / organoid / xenograft / culture) | Model type dropdown | `projects.dataset_type` | `GET /api/projects` | `list_projects` |
 | Clinical drugs & tumor types (CTRDB) | Clinical tab dropdowns | `dromas_api_clinical_options()` | `GET /api/clinical_options` | `list_clinical_options` |
-| E: one drug x one feature + scatter/forest figures | Pair analysis tab | `analyzeDrugOmicPair()` + `plotCorrelation()` / `createForestPlot()` | `POST /api/pair` | `drug_omic_pair` |
+| E: one drug x one feature, per-study intervals, paired samples and figures | Pair analysis: association summary, sample table and separate CSV downloads | `analyzeDrugOmicPair()` / `analyzeDrugEventPair()`: `data` and `pairs[[project]]$sample_data`; `plotCorrelation()` / `createForestPlot()` | `POST /api/pair`: `data` and `pairs[project].sample_data` | `drug_omic_pair`; `include_samples=true` adds the sample rows |
 | E+: cross-dataset pairing (every drug dataset x every omics dataset) | Cross-dataset tab | `analyzeDrugOmicCross()` | `POST /api/cross` | `cross_dataset_pair` |
 | Event features in Cross and both Batch screens (drug response by recorded event status, in either screen direction) | Cross-dataset tab and both Batch screens take `Gene mutations` / `Site mutations` / `Fusions` as the feature type | `analyzeDrugOmicCross()`, `batchScreen()`, `batchScreenAdvanced()`, `batchFindSignificantFeatures()` with `feature_type="mutation_gene"` | `feature_type="mutation_gene"\|"mutation_site"\|"fusion"` on `POST /api/cross`, `/api/batch`, `/api/batch_advanced` | the same `feature_type` on `cross_dataset_pair`, `batch_screen`, `batch_screen_advanced` |
 | F: genome-wide screen + volcano figure in the manuscript's screen-panel style (Fig. 4a/b: cobalt sensitivity / coral resistance / warm neutral, black-rimmed labelled hits, hit counts and the p cut inside the panel) | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
@@ -88,6 +88,17 @@ so a downloaded CSV and the picture on screen cannot disagree. The
 cross-dataset scatter grid is the one exception on the wire: its points
 already travel in `pairs`, so the response does not repeat them in
 `plot_data` and the web rebuilds the grid's CSV from that single copy.
+
+Single-pair results report unadjusted p-values and 95% intervals per dataset.
+The Spearman interval is a Fisher-z approximation; it is unavailable for
+three or fewer complete pairs or a perfect correlation. Event comparisons
+report the Cliff's delta interval from `effsize`, plus group medians and
+quartiles. The sample table holds the values actually tested, with tumor
+annotations where available and stored IC50 flags. Continuous-pair exclusions
+count incomplete values among matched samples after the tumor filter; event
+exclusions count samples absent from the event table. MCP leaves sample rows
+out of its default summary to limit output size; set `include_samples=true`
+to return the same rows.
 
 `min_samples` (default 3: the floor Spearman needs for a pair, and the
 minimum per event group) is accepted by the pair,

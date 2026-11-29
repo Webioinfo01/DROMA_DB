@@ -850,12 +850,14 @@ def drug_omic_pair(
     min_samples: int = 3,
     surface: str = "light",
     gene_set_collection: str | None = None,
+    include_samples: bool = False,
 ) -> list[TextContent | ImageContent]:
     """Test one drug against one omics feature (E-group analysis).
 
     Continuous features (mRNA, cnv, meth, protein) use Spearman correlation
-    per dataset with Fisher-z pooling; figures are a scatter plot and, for
-    multiple datasets, a forest plot.
+    per dataset with Fisher-z pooling; per-dataset 95% intervals use an
+    approximate Fisher-z interval (unavailable for n <= 3 or perfect rho).
+    Figures are a scatter plot and, for multiple datasets, a forest plot.
 
     Event features (mutation_gene, mutation_site, fusion) are stored as event
     lists, so the test is a two-group Wilcoxon comparison: samples recorded
@@ -894,6 +896,9 @@ def drug_omic_pair(
             marks for the white card on the warm band.
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
+        include_samples: include each tested sample, its tumor annotation,
+            feature or event status, drug value and available IC50 flag.
+            False by default to keep the summary small.
     """
     payload: dict[str, Any] = {
         "project": project,
@@ -919,7 +924,18 @@ def drug_omic_pair(
         "datasets": data["data"],
         "meta": data["meta"],
         "merged": data.get("merged"),
+        "feature_transform": data.get("feature_transform"),
+        "sample_counts": {
+            name: {key: pair[key] for key in ("n_matched", "n_incomplete", "n_excluded")
+                   if key in pair}
+            for name, pair in data.get("pairs", {}).items()
+        },
     }
+    if include_samples:
+        summary["sample_data"] = {
+            name: pair.get("sample_data", [])
+            for name, pair in data.get("pairs", {}).items()
+        }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
     blocks += _plot_blocks(data.get("plots"), ("scatter", "forest"))
     return blocks
