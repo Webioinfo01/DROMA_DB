@@ -1,7 +1,7 @@
 # AGENTS.md
 
-DROMA 数据资产驱动的药物响应预测研究：新仓名 `dromas`（2026-11-18 从
-`droma` 改名并重构目录）。
+DROMA 数据资产驱动的药物响应预测研究：GitHub 仓名 `droma_database`
+（2026-11-18 从 `droma` 改名，2026-11-29 再次改为 `droma_database` 并重构目录）。
 
 ## 机器与路径
 
@@ -27,7 +27,7 @@ mac 上配 remote：`origin`（GitHub，私有）。
 git status                      # 确认要入库的只有代码与文档
 git add -A
 git commit -m "..."             # 提交信息写清楚改了什么、为什么
-git push origin main            # 推到 GitHub（origin = mugpeng/dromas，私有）
+git push origin main            # 推到 GitHub（origin = mugpeng/droma_database，私有）
 ```
 
 - **不许留未提交的改动过夜**，不许把「下次一起提交」当常态。GitHub 是唯一的
