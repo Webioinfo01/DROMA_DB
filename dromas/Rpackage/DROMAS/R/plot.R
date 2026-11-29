@@ -114,6 +114,8 @@ NULL
 #' * `neutral` / `neutral_fill` are the recessive grey a de-emphasised
 #'   group drops back to when another group is highlighted, and `stem` the
 #'   grey of a lollipop's stem.
+#' * `clay` and `umber` are two warm hues the library overview adds for
+#'   organ systems beyond the five model types (Fig. 2).
 #'
 #' @return A named character vector.
 #' @noRd
@@ -124,6 +126,8 @@ NULL
     coral_dark = "#D94B5A", coral = "#EE5D6C",
     cobalt_dark = "#204F85", cobalt = "#3272B8",
     lilac_dark = "#7E62AD", lilac = "#B79BE0",
+    # two organ-system hues the library overview adds to the type colours
+    clay = "#E9A062", umber = "#B98A6B",
     slate = "#5A544E",
     neutral = "#9A8F8A", neutral_fill = "#D9D2CB",
     stem = "#9A938D")

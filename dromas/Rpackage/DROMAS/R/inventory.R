@@ -8,14 +8,17 @@
 
 # Dataset-type colours
 #
-# One colour per model type, shared by library overview figures. Shapes
+# One colour per model type, shared by library overview figures, read from
+# the manuscript palette so a model type is the same colour in every figure
+# (Fig. 2's type legend, the drug feature boxes, the forest). Shapes
 # provide a second cue in the coverage matrix.
 #
 # @return A named character vector.
 # @noRd
 .dromas_dataset_type_colors <- function() {
-  c(CellLine = "#3DB5AC", PDC = "#3272B8", PDO = "#F6C245",
-    PDX = "#B79BE0", Clinical = "#EE5D6C")
+  pal <- .dromas_paper()
+  c(CellLine = pal[["teal"]], PDC = pal[["cobalt"]], PDO = pal[["amber"]],
+    PDX = pal[["lilac"]], Clinical = pal[["coral"]])
 }
 
 # Feature-type display labels
@@ -47,17 +50,19 @@
 
 #' Organ-system colours for the tumor type bubble
 #'
-#' Eight muted hues: the five dataset-type colours plus three that sit in
-#' the same range. Keyed by system name, so a collapsed system keeps its
+#' Eight muted hues read from the manuscript palette: the five model-type
+#' colours, two warm ones (`clay`, `umber`) that sit in the same range, and
+#' the neutral grey. Keyed by system name, so a collapsed system keeps its
 #' colour.
 #'
 #' @return A named character vector.
 #' @noRd
 .dromas_system_colors <- function() {
-  c(`Blood & Lymphatic` = "#EE5D6C", `Reproductive - Female` = "#E9A062",
-    Digestive = "#F6C245", `Nervous System` = "#3272B8",
-    Respiratory = "#3DB5AC", Urinary = "#B79BE0",
-    `Reproductive - Male` = "#B98A6B", Other = "#9A8F8A")
+  pal <- .dromas_paper()
+  c(`Blood & Lymphatic` = pal[["coral"]], `Reproductive - Female` = pal[["clay"]],
+    Digestive = pal[["amber"]], `Nervous System` = pal[["cobalt"]],
+    Respiratory = pal[["teal"]], Urinary = pal[["lilac"]],
+    `Reproductive - Male` = pal[["umber"]], Other = pal[["neutral"]])
 }
 
 #' Map tumor types onto organ systems
@@ -238,7 +243,7 @@ plotInventoryMatrix <- function(con) {
       axis.text.y = ggplot2::element_text(size = 9.5),
       panel.grid.major = ggplot2::element_line(colour = "#EFEAE4", linewidth = 0.25),
       panel.grid.minor = ggplot2::element_blank(),
-      panel.border = ggplot2::element_rect(colour = "#8A827C", fill = NA, linewidth = 0.4),
+      panel.border = ggplot2::element_rect(colour = .dromas_paper()[["frame"]], fill = NA, linewidth = 0.4),
       legend.position = "top",
       legend.key.size = ggplot2::unit(0.9, "cm") * 0.22,
       plot.caption = ggplot2::element_text(size = 7.5, colour = "grey30",
@@ -264,6 +269,7 @@ plotInventoryMatrix <- function(con) {
 #' @return A ggplot object.
 #' @export
 plotInventoryCounts <- function(con) {
+  pal <- .dromas_paper()
   projects <- dromas_project_info(con)
   if (!nrow(projects)) stop("No projects found", call. = FALSE)
   projects$dataset_type[is.na(projects$dataset_type)] <- "Other"
@@ -316,7 +322,7 @@ plotInventoryCounts <- function(con) {
     ggplot2::geom_text(ggplot2::aes(label = format(.data$count, big.mark = ",", trim = TRUE)),
                        position = ggplot2::position_dodge(width = 0.85),
                        vjust = -0.4, size = 2.6, check_overlap = TRUE) +
-    ggplot2::scale_fill_manual(values = c(`Drug names` = "#EE5D6C", Samples = "#3272B8"), name = NULL) +
+    ggplot2::scale_fill_manual(values = c(`Drug names` = pal[["coral"]], Samples = pal[["cobalt"]]), name = NULL) +
     ggplot2::scale_y_continuous(breaks = ticks, labels = labels,
                                 expand = ggplot2::expansion(mult = c(0, 0.10))) +
     # ASCII only: the graphics device escapes a non-ASCII character it cannot
@@ -356,7 +362,7 @@ plotSampleOverlap <- function(con, top = 15L) {
   .dromas_upset(membership, top = top,
                 title = "Sample overlap across datasets",
                 unit = "samples",
-                colour = "#3272B8",
+                colour = .dromas_paper()[["cobalt"]],
                 identity = "Sample identity is the Cellosaurus ID, falling back to the sample ID.")
 }
 
@@ -378,7 +384,7 @@ plotDrugOverlap <- function(con, top = 15L, min_projects = 2L) {
   plot <- .dromas_upset(stats$membership, top = top,
                         title = "Drug overlap across datasets",
                         unit = "drugs",
-                        colour = "#EE5D6C",
+                        colour = .dromas_paper()[["coral"]],
                         identity = "Drug identity is the harmonized drug name.")
   plot + patchwork::plot_annotation(caption = paste0(
     "Top ", nrow(dromas_plot_data(plot)), " exact intersections; each bar counts drugs in exactly the connected datasets.\n",
@@ -434,8 +440,8 @@ plotDrugMoa <- function(con, top = 15L) {
   ggplot2::ggplot(counts, ggplot2::aes(.data$drug, .data$moa)) +
     ggplot2::geom_segment(ggplot2::aes(x = 0, xend = .data$drug,
                                        yend = .data$moa),
-                           colour = "#E9A062", linewidth = 1.1) +
-    ggplot2::geom_point(colour = "#E9A062", size = 3.5) +
+                           colour = .dromas_paper()[["clay"]], linewidth = 1.1) +
+    ggplot2::geom_point(colour = .dromas_paper()[["clay"]], size = 3.5) +
     ggplot2::geom_text(ggplot2::aes(label = .data$drug),
                        nudge_x = max(counts$drug) * 0.025,
                        hjust = 0, size = 3.2, colour = "grey25") +
@@ -448,7 +454,7 @@ plotDrugMoa <- function(con, top = 15L) {
     .dromas_theme() +
     ggplot2::theme(panel.grid.major.y = ggplot2::element_blank(),
       panel.grid.major.x = ggplot2::element_line(colour = "#EFEAE4", linewidth = 0.3),
-      panel.border = ggplot2::element_rect(colour = "#8A827C", fill = NA, linewidth = 0.4))
+      panel.border = ggplot2::element_rect(colour = .dromas_paper()[["frame"]], fill = NA, linewidth = 0.4))
 }
 
 #' Tumor types by organ system, unique samples per type
@@ -615,7 +621,7 @@ plotInventoryTumorTypes <- function(con) {
 #' @param colour Colour shared by the bars, membership dots and connectors.
 #' @noRd
 .dromas_upset <- function(membership, top = 15L, title = NULL, unit = "items",
-                          identity = NULL, colour = "#3272B8") {
+                          identity = NULL, colour = .dromas_paper()[["cobalt"]]) {
   if (length(membership) < 2L) {
     stop("Need at least two identities to plot overlap", call. = FALSE)
   }
@@ -668,7 +674,7 @@ plotInventoryTumorTypes <- function(con) {
                    axis.ticks.x = ggplot2::element_blank(),
                    panel.grid.major.x = ggplot2::element_blank(),
                    panel.grid.major.y = ggplot2::element_line(colour = "#EFEAE4", linewidth = 0.3),
-                   panel.border = ggplot2::element_rect(colour = "#8A827C", fill = NA, linewidth = 0.4))
+                   panel.border = ggplot2::element_rect(colour = .dromas_paper()[["frame"]], fill = NA, linewidth = 0.4))
   lower <- ggplot2::ggplot(dots, ggplot2::aes(.data$combo, .data$set)) +
     ggplot2::geom_rect(data = row_bands,
       ggplot2::aes(xmin = -Inf, xmax = Inf, ymin = .data$y - 0.5,

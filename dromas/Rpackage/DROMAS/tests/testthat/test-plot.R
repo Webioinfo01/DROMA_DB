@@ -694,4 +694,19 @@ test_that("the manuscript palette is one object", {
         grep("^\\.dromas_paper(_theme)? <- function", lines, value = TRUE))
   }), use.names = FALSE)
   expect_identical(sort(defs), c(".dromas_paper", ".dromas_paper_theme"))
+
+  # and no source outside plot.R writes a manuscript colour as a literal:
+  # the figures read it from the palette, so a colour changes in one place.
+  # (.dromas_surface() keeps the site's own colours for the hero cards and
+  # is not the manuscript palette; it lives in plot.R.)
+  hexes <- paste0("#", toupper(c("8A827C", "EDE6E0", "CEC5BC", "269990", "3DB5AC",
+                                "C98910", "F6C245", "D94B5A", "EE5D6C", "204F85",
+                                "3272B8", "7E62AD", "B79BE0", "E9A062", "B98A6B",
+                                "9A938D", "9A8F8A", "D9D2CB")))
+  owners <- vapply(sources, function(f) {
+    lines <- readLines(f, warn = FALSE)
+    code <- lines[!grepl("^\\s*#", lines)]
+    any(vapply(hexes, function(h) any(grepl(h, code, fixed = TRUE)), logical(1)))
+  }, logical(1))
+  expect_identical(basename(sources)[owners], "plot.R")
 })
