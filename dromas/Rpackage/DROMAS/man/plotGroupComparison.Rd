@@ -2,7 +2,7 @@
 % Please edit documentation in R/plot.R
 \name{plotGroupComparison}
 \alias{plotGroupComparison}
-\title{Box plot comparing responders and non-responders}
+\title{Expression by clinical response, two groups}
 \usage{
 plotGroupComparison(
   x,
@@ -28,5 +28,9 @@ non-responder values.}
 A ggplot object.
 }
 \description{
-Box plot comparing responders and non-responders
+The same drawing as the manuscript's event panel (Fig. 3d): a violin, a
+narrow box, one dot per patient, and the Wilcoxon test with Cliff's delta
+on a bracket. Non-responders are cobalt, responders coral (Fig. 5b).
+The delta is the plotted groups' own (response vs non-response), the
+statistic \code{analyzeClinicalDrugResponse()} computes per cohort.
 }

@@ -595,3 +595,70 @@ test_that("the volcano wears the manuscript palette of Fig. 4a/b", {
   expect_false(identical(dark_cloud[[1]]$aes_params$colour, "white"))
   expect_true(is.null(dark_cloud[[1]]$aes_params$shape))
 })
+
+test_that("plotGroupComparison() draws the manuscript's two-group panel", {
+  # The clinical response panel is the event panel (Fig. 3d) with clinical
+  # labels: the same violin, box and swarm, cobalt then coral, and the test
+  # with Cliff's delta on a bracket. It used to be the reference box + jitter
+  # in the site's old colours, the one figure left off the manuscript palette.
+  no <- c(2.1, 2.4, 2.9, 3.3, 3.6, 3.9, 4.2, 4.5)
+  yes <- c(4.8, 5.1, 5.6, 6.0, 6.3)
+  p <- plotGroupComparison(no, yes)
+  expect_s3_class(p, "ggplot")
+
+  geoms <- vapply(p$layers, function(l) class(l$geom)[1], character(1))
+  expect_true(all(c("GeomViolin", "GeomBoxplot", "GeomPoint") %in% geoms))
+  # the swarm is a point layer placed by a quasirandom position, not a jitter
+  expect_true(any(vapply(p$layers, function(l) {
+    inherits(l$position, "PositionQuasirandom")
+  }, logical(1))))
+  expect_false(any(vapply(p$layers, function(l) {
+    inherits(l$position, "PositionJitter")
+  }, logical(1))))
+
+  # the bracket carries the test and the effect size of the two plotted groups
+  labels <- unlist(lapply(p$layers, function(l) {
+    if (!is.null(l$aes_params$label)) as.character(l$aes_params$label)
+  }))
+  expect_length(labels, 1L)
+  expect_match(labels, "Wilcoxon")
+  expect_match(labels, "\u03b4")
+  # cliff.delta(response, non-response) of the two vectors above
+  delta <- effsize::cliff.delta(yes, no)$estimate
+  expect_match(labels, .dromas_fmt_num(delta), fixed = TRUE)
+
+  # What the panel actually paints: cobalt for non-responders, coral for
+  # responders (the manuscript's unmarked / marked order), on the warm frame.
+  # Read from the built data, so the check does not lean on ggplot2's
+  # internal scale class names.
+  paper <- .dromas_paper()
+  painted <- unique(ggplot2::ggplot_build(p)$data[[1]][, c("group", "fill")])
+  expect_identical(unique(painted$fill[painted$group == 1]), paper[["cobalt"]])
+  expect_identical(unique(painted$fill[painted$group == 2]), paper[["coral"]])
+  expect_identical(p$theme$panel.border$colour, paper[["frame"]])
+  # a log2 expression panel has no AUC = 1 reference line
+  expect_false("GeomHline" %in% geoms)
+  # no layer still carries a site colour
+  params <- unlist(lapply(p$layers, function(l) c(l$aes_params, l$stat_params)))
+  expect_false(any(grepl("#6C8EBF|#B23A48", params)))
+})
+
+test_that("plotGroupComparison() and plotEventComparison() share one drawing", {
+  # One drawing for the two panels. Outside the response range neither draws
+  # the AUC = 1 reference line, so the layer lists are the same.
+  kinds <- function(p) vapply(p$layers, function(l) class(l$geom)[1], character(1))
+  no <- c(2.1, 2.4, 2.9, 3.3, 3.6)
+  event <- c(4.8, 5.1, 5.6)
+  pair <- list(no_values = no, event_values = event, effect = -0.5,
+               p_value = 0.05, n_event = 3L, n_no_event = 5L)
+  expect_identical(kinds(plotGroupComparison(no, event)), kinds(plotEventComparison(pair)))
+
+  # A response range earns the reference line, in both panels alike.
+  resp_no <- c(0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1.0)
+  resp_event <- c(0.8, 0.85, 0.9, 0.95)
+  resp_pair <- list(no_values = resp_no, event_values = resp_event, effect = -0.5,
+                    p_value = 0.05, n_event = 4L, n_no_event = 7L)
+  group <- kinds(plotGroupComparison(resp_no, resp_event))
+  expect_identical(group, kinds(plotEventComparison(resp_pair)))
+  expect_true("GeomHline" %in% group)
+})

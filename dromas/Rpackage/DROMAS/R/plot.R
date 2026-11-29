@@ -1638,7 +1638,13 @@ plotClinicalCohorts <- function(x, title = "Expression by response, per cohort")
   .dromas_with_data(plot, x$cohort_values)
 }
 
-#' Box plot comparing responders and non-responders
+#' Expression by clinical response, two groups
+#'
+#' The same drawing as the manuscript's event panel (Fig. 3d): a violin, a
+#' narrow box, one dot per patient, and the Wilcoxon test with Cliff's delta
+#' on a bracket. Non-responders are cobalt, responders coral (Fig. 5b).
+#' The delta is the plotted groups' own (response vs non-response), the
+#' statistic `analyzeClinicalDrugResponse()` computes per cohort.
 #'
 #' @param x A result of [analyzeClinicalDrugResponse()] or a numeric vector of
 #'   non-responder values.
@@ -1678,17 +1684,17 @@ plotGroupComparison <- function(x, yes = NULL,
     df$value[df$group == group_labels[[1]]]
   ))
 
-  ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value,
-                                   fill = .data$group)) +
-    ggplot2::geom_boxplot(width = 0.5, outlier.shape = NA, alpha = 0.5,
-                          colour = "grey30") +
-    ggplot2::geom_jitter(width = 0.12, size = 1.1, alpha = 0.5,
-                         colour = "grey25") +
-    ggplot2::scale_fill_manual(values = c("#6C8EBF", "#B23A48"),
-                               guide = "none") +
-    ggplot2::labs(x = NULL, y = y_label, title = title,
-                  subtitle = sprintf("Wilcoxon p = %.3g", test$p.value)) +
-    .dromas_theme()
+  # Cliff's delta of the two plotted groups, the way the clinical analysis
+  # computes it (response vs non-response); NA leaves it off the bracket.
+  delta <- tryCatch(
+    suppressWarnings(effsize::cliff.delta(
+      df$value[df$group == group_labels[[2]]],
+      df$value[df$group == group_labels[[1]]]
+    )$estimate),
+    error = function(e) NA_real_
+  )
+
+  .dromas_two_group_panel(df, test, delta, y_label = y_label, title = title)
 }
 
 #' Box plot comparing two groups (event vs no-record)
@@ -1770,15 +1776,36 @@ plotEventComparison <- function(x, event_values = NULL,
   # and IQR, and every sample as a white-edged dot on top. The test moves
   # from the subtitle to a bracket over the two groups, where the reader
   # compares them.
-  paper <- .dromas_paper()
-  group_fill <- c(paper[["cobalt"]], paper[["coral"]])
-  group_line <- c(paper[["cobalt_dark"]], paper[["coral_dark"]])
-  names(group_fill) <- names(group_line) <- levels(df$group)
   delta <- if (is.list(x) && !is.null(x$effect) && is.finite(x$effect)) {
     x$effect
   } else {
     NA_real_
   }
+  .dromas_two_group_panel(df, test, delta, y_label = y_label, title = title,
+                          subtitle = subtitle)
+}
+
+#' The manuscript's two-group panel (Fig. 3d)
+#'
+#' A violin for the shape, a narrow box for the median and IQR, every sample
+#' as a white-edged dot, and the Wilcoxon test with Cliff's delta on a bracket
+#' over the two groups. Cobalt is the first group (the unmarked one: no
+#' event, non-responder), coral the second. Shared by [plotEventComparison()]
+#' and [plotGroupComparison()] so the event panel and the clinical response
+#' panel are one drawing.
+#'
+#' @param df A data.frame with `group` (factor, two levels) and `value`.
+#' @param test The `stats::wilcox.test()` result.
+#' @param delta Cliff's delta, or `NA` to leave it off the bracket.
+#' @inheritParams plotEventComparison
+#' @return A ggplot object.
+#' @noRd
+.dromas_two_group_panel <- function(df, test, delta = NA_real_, y_label,
+                                    title = NULL, subtitle = NULL) {
+  paper <- .dromas_paper()
+  group_fill <- c(paper[["cobalt"]], paper[["coral"]])
+  group_line <- c(paper[["cobalt_dark"]], paper[["coral_dark"]])
+  names(group_fill) <- names(group_line) <- levels(df$group)
 
   plot <- ggplot2::ggplot(df, ggplot2::aes(x = .data$group, y = .data$value))
   # An AUC = 1 ceiling only means something when both groups sit in the
