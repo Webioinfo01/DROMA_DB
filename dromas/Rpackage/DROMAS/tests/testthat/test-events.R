@@ -51,6 +51,29 @@ test_that("BRAF mutation vs Dabrafenib splits 63 / 642 and excludes 48", {
   expect_false(is.null(res$meta))
 })
 
+test_that("event pair samples and summaries preserve group membership", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- analyzeDrugEventPair(
+    con, project = "GDSC2", drug = "Dabrafenib", feature = "BRAF",
+    feature_type = "mutation_gene", metric = "auc"
+  )
+  pair <- res$pairs[[1]]
+  samples <- pair$sample_data
+  expect_equal(nrow(samples), pair$n_event + pair$n_no_event)
+  expect_equal(sum(samples$event_status == "Recorded"), pair$n_event)
+  expect_equal(sum(samples$event_status == "Not recorded"), pair$n_no_event)
+  expect_equal(sort(samples$drug[samples$event_status == "Recorded"]),
+               sort(pair$event_values))
+  expect_equal(res$data$median_event, median(pair$event_values))
+  expect_equal(res$data$q1_no_event, unname(quantile(pair$no_values, 0.25)))
+  expect_equal(res$data$q3_no_event, unname(quantile(pair$no_values, 0.75)))
+  expect_lte(res$data$ci_lower, res$data$effect)
+  expect_gte(res$data$ci_upper, res$data$effect)
+})
+
 test_that("BCR-ABL1 fusion vs Nilotinib splits 5 / 383 and excludes 28", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

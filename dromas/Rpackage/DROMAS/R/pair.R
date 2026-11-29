@@ -54,15 +54,27 @@
   keep <- is.finite(x) & is.finite(y)
   censor <- attr(drug_all, "censor")
   list(expression = x[keep], drug = y[keep], samples = matched$a[keep],
-       censor = censor[matched$b[keep]])
+       drug_samples = matched$b[keep], censor = censor[matched$b[keep]])
 }
 
 .dromas_pair_varies <- function(values) {
   length(unique(values$expression)) > 1L && length(unique(values$drug)) > 1L
 }
 
+.dromas_spearman_ci <- function(r, n) {
+  if (!is.finite(r) || abs(r) >= 1 || !is.finite(n) || n <= 3) {
+    return(c(NA_real_, NA_real_))
+  }
+  tanh(atanh(r) + c(-1, 1) * stats::qnorm(0.975) / sqrt(n - 3))
+}
+
+.dromas_sample_tumors <- function(con, project, samples) {
+  anno <- .dromas_project_anno(con, project)
+  anno$TumorType[match(samples, anno$SampleID)]
+}
+
 .dromas_pair_result <- function(values, project, dataset_type, omics,
-                                 metric, zscore) {
+                                 metric, zscore, tumors, n_matched) {
   x <- values$expression
   y <- values$drug
   if (isTRUE(zscore)) {
@@ -70,10 +82,19 @@
     x <- if (is.finite(s) && s > 0) (x - mean(x)) / s else rep(0, length(x))
   }
   test <- suppressWarnings(stats::cor.test(x, y, method = "spearman"))
+  ci <- .dromas_spearman_ci(unname(test$estimate), length(x))
+  samples <- data.frame(
+    sample = values$samples, drug_sample = values$drug_samples,
+    tumor_type = tumors, feature = unname(x), drug = unname(y),
+    censor = if (is.null(values$censor)) rep(NA_character_, length(x)) else
+      unname(values$censor), stringsAsFactors = FALSE
+  )
   list(project = project, dataset_type = dataset_type, table = omics$table,
-       omics_project = omics$project, effect = unname(test$estimate),
-       p_value = test$p.value, n_samples = length(x), expression = x, drug = y,
-       samples = values$samples, censor = values$censor, drug_metric = metric)
+        omics_project = omics$project, effect = unname(test$estimate),
+        p_value = test$p.value, n_samples = length(x), expression = x, drug = y,
+        samples = values$samples, censor = values$censor, drug_metric = metric,
+        ci_lower = ci[[1]], ci_upper = ci[[2]], sample_data = samples,
+        n_matched = n_matched, n_incomplete = n_matched - length(x))
 }
 
 #' Analyse one drug x feature pair in one project
@@ -121,7 +142,9 @@
 
   project_info <- dromas_project_info(con, project)
   .dromas_pair_result(values, project, project_info$dataset_type[[1]],
-                       omics, metric, zscore)
+                       omics, metric, zscore,
+                       .dromas_sample_tumors(con, project, values$drug_samples),
+                       nrow(matched))
 }
 
 #' Analyse a drug x omics-feature association across projects
@@ -182,6 +205,8 @@ analyzeDrugOmicPair <- function(con, project, feature, drug,
       omics_project = r$omics_project,
       dataset_type = r$dataset_type,
       effect = r$effect,
+      ci_lower = r$ci_lower,
+      ci_upper = r$ci_upper,
       p = r$p_value,
       n = r$n_samples,
       stringsAsFactors = FALSE
@@ -206,6 +231,7 @@ analyzeDrugOmicPair <- function(con, project, feature, drug,
     feature = feature,
     drug = drug,
     feature_type = feature_type,
+    feature_transform = if (isTRUE(zscore)) "z-score" else "none",
     metric = metric,
     metric_info = info,
     data = stats,

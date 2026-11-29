@@ -244,6 +244,8 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
       event_project = r$event_project,
       dataset_type = r$dataset_type,
       effect = r$effect,
+      ci_lower = r$ci_lower,
+      ci_upper = r$ci_upper,
       p = r$p_value,
       n1 = r$n_event,
       n2 = r$n_no_event,
@@ -251,6 +253,12 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
       n_event = r$n_event,
       n_no_event = r$n_no_event,
       n_excluded = r$n_excluded,
+      median_event = stats::median(r$event_values),
+      q1_event = unname(stats::quantile(r$event_values, 0.25)),
+      q3_event = unname(stats::quantile(r$event_values, 0.75)),
+      median_no_event = stats::median(r$no_values),
+      q1_no_event = unname(stats::quantile(r$no_values, 0.25)),
+      q3_no_event = unname(stats::quantile(r$no_values, 0.75)),
       ties = r$ties,
       stringsAsFactors = FALSE
     )
@@ -318,6 +326,17 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
   test <- suppressWarnings(stats::wilcox.test(event_values, no_values))
   delta <- suppressWarnings(effsize::cliff.delta(event_values, no_values))
   counts <- table(c(event_values, no_values))
+  samples <- c(names(event_values), names(no_values))
+  censor <- attr(drug_all, "censor")
+  sample_data <- data.frame(
+    sample = samples,
+    tumor_type = .dromas_sample_tumors(con, project, samples),
+    event_status = c(rep("Recorded", length(event_values)),
+                     rep("Not recorded", length(no_values))),
+    drug = unname(c(event_values, no_values)),
+    censor = if (is.null(censor)) rep(NA_character_, length(samples)) else
+      unname(censor[samples]), stringsAsFactors = FALSE
+  )
 
   project_info <- dromas_project_info(con, project)
   list(
@@ -327,6 +346,8 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
     table = event_table,
     feature_type = feature_type,
     effect = unname(delta$estimate),
+    ci_lower = unname(delta$conf.int[[1]]),
+    ci_upper = unname(delta$conf.int[[2]]),
     p_value = test$p.value,
     n_event = length(event_values),
     n_no_event = length(no_values),
@@ -334,6 +355,7 @@ analyzeDrugEventPair <- function(con, project, feature, drug,
     ties = sum(counts^3 - counts),
     event_values = unname(event_values),
     no_values = unname(no_values),
+    sample_data = sample_data,
     drug = drug, feature = feature, metric = metric,
     censor = attr(drug_all, "censor")
   )

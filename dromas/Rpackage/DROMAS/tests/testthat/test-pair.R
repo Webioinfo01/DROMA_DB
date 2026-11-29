@@ -186,6 +186,34 @@ test_that("analyzeDrugOmicPair() runs one project end to end", {
   expect_null(res$plots)
 })
 
+test_that("single-pair intervals are approximate and unavailable when unsupported", {
+  ci <- DROMAS:::.dromas_spearman_ci(0.3, 50L)
+  expect_equal(ci, tanh(atanh(0.3) + c(-1, 1) * qnorm(0.975) / sqrt(47)))
+  expect_true(all(is.na(DROMAS:::.dromas_spearman_ci(0.3, 3L))))
+  expect_true(all(is.na(DROMAS:::.dromas_spearman_ci(1, 50L))))
+  expect_true(all(is.na(DROMAS:::.dromas_spearman_ci(NA_real_, 50L))))
+})
+
+test_that("pair samples and exclusions describe the same observations as the test", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  res <- analyzeDrugOmicPair(con, "CCLE", "CACNA1H", "Paclitaxel")
+  pair <- res$pairs$CCLE
+  samples <- pair$sample_data
+  expect_equal(nrow(samples), res$data$n)
+  expect_equal(samples$sample, pair$samples)
+  expect_equal(samples$feature, unname(pair$expression))
+  expect_equal(samples$drug, unname(pair$drug))
+  expect_identical(samples$tumor_type[match("22RV1", samples$sample)],
+                   "prostate cancer")
+  expect_equal(pair$n_matched, nrow(samples) + pair$n_incomplete)
+  expect_equal(c(res$data$ci_lower, res$data$ci_upper),
+               DROMAS:::.dromas_spearman_ci(res$data$effect, res$data$n))
+  expect_identical(res$feature_transform, "z-score")
+})
+
 test_that("analyzeDrugOmicPair() supports log10_ic50", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())
