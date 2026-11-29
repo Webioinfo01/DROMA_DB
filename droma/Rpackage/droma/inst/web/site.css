@@ -92,12 +92,12 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   align-items: center;
   gap: 10px;
   color: var(--ink);
-  font-size: 1.2rem;
+  font-size: 1.4rem;
   font-weight: 700;
-  letter-spacing: 0.085em;
+  letter-spacing: 0.06em;
   text-decoration: none;
 }
-.brand img { width: 42px; height: 42px; }
+.brand img { width: 46px; height: 46px; }
 .site-nav, .tool-nav { display: flex; gap: 4px; }
 .site-nav a, .tool-nav a {
   display: grid;
@@ -106,6 +106,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible
   padding: 8px 15px;
   border-radius: var(--radius);
   color: var(--muted);
+  font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
@@ -1067,10 +1068,10 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 
 @media (max-width: 580px) {
   .header-inner { min-height: 64px; gap: 8px; }
-  .brand { gap: 5px; font-size: 1rem; letter-spacing: 0.06em; }
-  .brand img { width: 32px; height: 32px; }
+  .brand { gap: 6px; font-size: 1.15rem; letter-spacing: 0.05em; }
+  .brand img { width: 36px; height: 36px; }
   .site-nav { gap: 1px; }
-  .site-nav a { padding-inline: 8px; font-size: 0.94rem; }
+  .site-nav a { padding-inline: 8px; font-size: 1rem; }
   .hero { padding-block: 34px; }
   .hero h1 { font-size: clamp(2.25rem, 10vw, 2.9rem); }
   .hero-actions { margin-top: 20px; }
@@ -1093,9 +1094,9 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
 
 @media (max-width: 360px) {
   .header-inner { flex-wrap: wrap; gap: 4px; }
-  .brand { gap: 4px; font-size: 0.875rem; }
-  .brand img { width: 27px; height: 27px; }
-  .site-nav a { padding-inline: 4px; font-size: 0.875rem; }
+  .brand { gap: 4px; font-size: 1.05rem; }
+  .brand img { width: 32px; height: 32px; }
+  .site-nav a { padding-inline: 4px; font-size: 0.94rem; }
 }
 
 /* ---- Browse all picker ---- */
