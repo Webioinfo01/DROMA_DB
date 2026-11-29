@@ -42,7 +42,9 @@ matched through harmonized identifiers.}
 A list with \code{feature}, \code{drug}, \code{feature_type}, \code{metric},
 \code{metric_info}, \code{data} (one row per project), \code{pairs} (per-project groups
 and test), \code{meta} (pooled Cliff's delta) and \code{plots} (NULL here; the
-plotting layer fills them).
+plotting layer fills them). The \code{data} rows include Cliff's delta 95\%
+intervals and group medians and quartiles; each \code{pairs} element includes
+the tested \code{sample_data} and the number not profiled.
 }
 \description{
 Splits samples with a drug response value into event / no-record groups

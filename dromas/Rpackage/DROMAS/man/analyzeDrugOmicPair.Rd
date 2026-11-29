@@ -53,7 +53,11 @@ matched through harmonized identifiers.}
 A list with \code{feature}, \code{drug}, \code{feature_type}, \code{metric},
 \code{metric_info}, \code{data} (one row per project), \code{pairs} (per-project paired
 values), \code{merged} (pooled scatter data, only when \code{zscore = TRUE}),
-\code{meta} (pooled effect) and \code{plots} (filled by the plotting layer).
+\code{meta} (pooled effect) and \code{plots} (filled by the plotting layer). Each
+\code{data} row has an approximate Fisher-z 95\% interval for Spearman rho;
+the interval is unavailable for n <= 3 or a perfect correlation. Each
+\code{pairs} element includes \code{sample_data}, \code{n_matched} and \code{n_incomplete};
+these counts refer to matched samples after tumor filtering.
 }
 \description{
 Analyse a drug x omics-feature association across projects

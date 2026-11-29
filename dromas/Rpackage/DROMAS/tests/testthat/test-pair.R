@@ -214,6 +214,25 @@ test_that("pair samples and exclusions describe the same observations as the tes
   expect_identical(res$feature_transform, "z-score")
 })
 
+test_that("paired sample rows preserve cross-dataset identifiers and IC50 flags", {
+  skip_if_no_db()
+  con <- dromas_connect(dromas_test_db())
+  on.exit(dromas_disconnect(con), add = TRUE)
+
+  cross <- analyzeDrugOmicPair(con, "GDSC2", "TP53", "Paclitaxel",
+                               omic_project = "CCLE")$pairs$GDSC2$sample_data
+  expect_true(any(cross$sample != cross$drug_sample))
+  anno <- DROMAS:::.dromas_project_anno(con, "GDSC2")
+  expect_equal(cross$tumor_type, anno$TumorType[match(cross$drug_sample, anno$SampleID)])
+
+  result <- analyzeDrugOmicPair(con, "GDSC2", "TP53", "Paclitaxel",
+                                omic_project = "GDSC", metric = "log10_ic50")
+  samples <- result$pairs$GDSC2$sample_data
+  flags <- attr(dromas_load_drug(con, "GDSC2", "Paclitaxel", metric = "log10_ic50"), "censor")
+  expect_identical(samples$censor, unname(flags[samples$drug_sample]))
+  expect_true(any(samples$censor == "right", na.rm = TRUE))
+})
+
 test_that("analyzeDrugOmicPair() supports log10_ic50", {
   skip_if_no_db()
   con <- dromas_connect(dromas_test_db())

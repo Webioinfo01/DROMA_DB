@@ -214,7 +214,9 @@ dromas_event_table <- function(con, project, feature_type, samples = NULL) {
 #' @return A list with `feature`, `drug`, `feature_type`, `metric`,
 #'   `metric_info`, `data` (one row per project), `pairs` (per-project groups
 #'   and test), `meta` (pooled Cliff's delta) and `plots` (NULL here; the
-#'   plotting layer fills them).
+#'   plotting layer fills them). The `data` rows include Cliff's delta 95%
+#'   intervals and group medians and quartiles; each `pairs` element includes
+#'   the tested `sample_data` and the number not profiled.
 #' @export
 analyzeDrugEventPair <- function(con, project, feature, drug,
                                  feature_type = "mutation_gene",

@@ -170,7 +170,11 @@
 #' @return A list with `feature`, `drug`, `feature_type`, `metric`,
 #'   `metric_info`, `data` (one row per project), `pairs` (per-project paired
 #'   values), `merged` (pooled scatter data, only when `zscore = TRUE`),
-#'   `meta` (pooled effect) and `plots` (filled by the plotting layer).
+#'   `meta` (pooled effect) and `plots` (filled by the plotting layer). Each
+#'   `data` row has an approximate Fisher-z 95% interval for Spearman rho;
+#'   the interval is unavailable for n <= 3 or a perfect correlation. Each
+#'   `pairs` element includes `sample_data`, `n_matched` and `n_incomplete`;
+#'   these counts refer to matched samples after tumor filtering.
 #' @export
 analyzeDrugOmicPair <- function(con, project, feature, drug,
                                 feature_type = "mRNA", metric = "auc",
