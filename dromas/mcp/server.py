@@ -1289,7 +1289,7 @@ def clinical_validate(
         "merged_roc_auc": data.get("merged_roc_auc"),
     }
     blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("forest", "cohorts", "roc", "box"))
+    blocks += _plot_blocks(data.get("plots"), ("forest", "cohorts", "roc"))
     return blocks
 
 
