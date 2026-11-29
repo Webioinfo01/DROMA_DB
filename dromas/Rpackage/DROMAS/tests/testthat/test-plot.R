@@ -662,3 +662,36 @@ test_that("plotGroupComparison() and plotEventComparison() share one drawing", {
   expect_identical(group, kinds(plotEventComparison(resp_pair)))
   expect_true("GeomHline" %in% group)
 })
+
+test_that("the manuscript palette is one object", {
+  # Every manuscript-styled figure reads .dromas_paper(). An earlier
+  # generation (.dromas_paper_palette(), a list with its own key names)
+  # sat unused at the top of plot.R while a second definition of the theme
+  # shadowed the first; nothing else may grow a palette of its own again.
+  pal <- .dromas_paper()
+  expect_type(pal, "character")
+  expect_equal(anyDuplicated(names(pal)), 0L)
+  # every entry a 6-digit hex colour
+  expect_true(all(grepl("^#[0-9A-F]{6}$", pal)))
+  # the keys the figures read by name
+  expect_true(all(c("frame", "grid", "ref", "ink", "stem", "neutral",
+                    "neutral_fill", "slate", "coral", "coral_dark",
+                    "cobalt", "cobalt_dark", "teal", "teal_dark", "amber",
+                    "amber_dark", "lilac", "lilac_dark") %in% names(pal)))
+  # direction is fixed: coral is the resistant end, cobalt the sensitive one
+  expect_identical(pal[["coral"]], "#EE5D6C")
+  expect_identical(pal[["cobalt"]], "#3272B8")
+  # no second definition of the theme, and no second palette, in the
+  # package. A helper that maps the palette's entries (such as
+  # .dromas_paper_type_dark()) is fine; a function that owns colour values
+  # is not. The working directory is tests/testthat/, so R/ is one level up.
+  sources <- list.files(file.path("..", "..", "R"), pattern = "\\.R$",
+                        full.names = TRUE)
+  expect_gt(length(sources), 0L)
+  defs <- unlist(lapply(sources, function(f) {
+    lines <- readLines(f, warn = FALSE)
+    sub(" <- function.*$", "",
+        grep("^\\.dromas_paper(_theme)? <- function", lines, value = TRUE))
+  }), use.names = FALSE)
+  expect_identical(sort(defs), c(".dromas_paper", ".dromas_paper_theme"))
+})

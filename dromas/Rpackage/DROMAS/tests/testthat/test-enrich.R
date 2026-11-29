@@ -314,8 +314,8 @@ test_that("ORA plots both directions in one panel, down left of zero", {
   expect_true(all(drawn$x[!down] > 0))
   expect_true(all(p$data$signed_ratio[down] < 0))
   expect_true(all(p$data$signed_ratio[!down] > 0))
-  pal <- DROMAS:::.dromas_paper_palette()
-  expect_setequal(unique(drawn$colour), c(pal$coral, pal$cobalt))
+  pal <- DROMAS:::.dromas_paper()  # one palette: coral_dark is the lollipop dot, coral the light fill
+  expect_setequal(unique(drawn$colour), c(pal[["coral_dark"]], pal[["cobalt"]]))
 
   # The paper form: a stem from zero under every dot, at most `max_sets`
   # rows per direction, and set names read as words.
@@ -333,7 +333,7 @@ test_that("ORA plots both directions in one panel, down left of zero", {
   single <- plotEnrichOra(one$ora)
   expect_s3_class(single$facet, "FacetNull")
   expect_equal(unique(ggplot2::layer_data(single, point_layer(single))$colour),
-               pal$coral)
+               DROMAS:::.dromas_paper()[["coral_dark"]])
 })
 
 test_that("GSEA colours sets by the sign of NES", {
@@ -345,8 +345,8 @@ test_that("GSEA colours sets by the sign of NES", {
   # Rows follow NES so the red and the blue block do not interleave.
   expect_equal(p$data$nes, sort(p$data$nes, decreasing = TRUE))
   drawn <- ggplot2::layer_data(p, point_layer(p))
-  pal <- DROMAS:::.dromas_paper_palette()
-  expect_true(all(drawn$colour[drawn$x > 0] == pal$coral))
-  expect_true(all(drawn$colour[drawn$x < 0] == pal$cobalt))
-  expect_setequal(unique(drawn$colour), c(pal$coral, pal$cobalt))
+  pal <- DROMAS:::.dromas_paper()
+  expect_true(all(drawn$colour[drawn$x > 0] == pal[["coral_dark"]]))
+  expect_true(all(drawn$colour[drawn$x < 0] == pal[["cobalt"]]))
+  expect_setequal(unique(drawn$colour), c(pal[["coral_dark"]], pal[["cobalt"]]))
 })

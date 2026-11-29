@@ -566,18 +566,18 @@ plotEnrichGsea <- function(x, view = c("mountain", "lollipop"), sets = NULL,
     ifelse(df$nes >= 0, "Resistance", "Sensitivity"),
     levels = c("Resistance", "Sensitivity")
   )
-  pal <- .dromas_paper_palette()
+  pal <- .dromas_paper()
   directions <- unique(as.character(df$direction_label))
   ggplot2::ggplot(df, ggplot2::aes(x = nes, y = row)) +
-    ggplot2::geom_vline(xintercept = 0, colour = pal$reference,
+    ggplot2::geom_vline(xintercept = 0, colour = pal[["ref"]],
                         linewidth = 0.3) +
     ggplot2::geom_segment(ggplot2::aes(x = 0, xend = nes, yend = row),
-                          colour = pal$stem, linewidth = 0.4) +
+                          colour = pal[["stem"]], linewidth = 0.4) +
     ggplot2::geom_point(ggplot2::aes(size = set_size,
                                      colour = direction_label,
                                      alpha = significance)) +
     ggplot2::scale_colour_manual(
-      values = c(Resistance = pal$coral, Sensitivity = pal$cobalt),
+      values = c(Resistance = pal[["coral_dark"]], Sensitivity = pal[["cobalt"]]),
       breaks = intersect(c("Resistance", "Sensitivity"), directions),
       name = NULL,
       guide = if (length(directions) > 1L) "legend" else "none"
@@ -616,7 +616,7 @@ plotEnrichGsea <- function(x, view = c("mountain", "lollipop"), sets = NULL,
   curves <- x$curves[picked]
   n_rank <- x$meta$n_ranked
   if (is.null(n_rank)) n_rank <- nrow(curves[[1]])
-  pal <- .dromas_paper_palette()
+  pal <- .dromas_paper()
 
   # Shade ladder: the first set of a direction is the paper colour and
   # each next one a step lighter, so the number, the shade and the curve
@@ -634,7 +634,7 @@ plotEnrichGsea <- function(x, view = c("mountain", "lollipop"), sets = NULL,
   table_rows <- df[match(picked, df$set), , drop = FALSE]
   n_pos <- sum(table_rows$nes > 0)
   n_neg <- sum(table_rows$nes < 0)
-  set_col <- c(shades(pal$coral, n_pos), shades(pal$cobalt, n_neg))
+  set_col <- c(shades(pal[["coral_dark"]], n_pos), shades(pal[["cobalt"]], n_neg))
   names(set_col) <- picked
   # Legend text: "1  Spliceosome (+2.73)". The label is trimmed to a fixed
   # total width per entry, so three entries always fit one row of a 7-inch
@@ -677,7 +677,7 @@ plotEnrichGsea <- function(x, view = c("mountain", "lollipop"), sets = NULL,
   p_es <- ggplot2::ggplot(curve_df,
                           ggplot2::aes(x = x, y = running_score,
                                        colour = set)) +
-    ggplot2::geom_hline(yintercept = 0, colour = pal$reference,
+    ggplot2::geom_hline(yintercept = 0, colour = pal[["ref"]],
                         linetype = "dashed", linewidth = 0.25) +
     ggplot2::geom_line(linewidth = 0.6) +
     ggplot2::scale_colour_manual(values = set_col, breaks = picked,
@@ -725,20 +725,20 @@ plotEnrichGsea <- function(x, view = c("mountain", "lollipop"), sets = NULL,
 
   # Ranked statistic: coral above zero (resistance end), cobalt below.
   p_rank <- ggplot2::ggplot(rank_df, ggplot2::aes(x = x, y = stat)) +
-    ggplot2::geom_hline(yintercept = 0, colour = pal$reference,
+    ggplot2::geom_hline(yintercept = 0, colour = pal[["ref"]],
                         linewidth = 0.25) +
-    ggplot2::geom_vline(xintercept = zero_cross, colour = pal$reference,
+    ggplot2::geom_vline(xintercept = zero_cross, colour = pal[["ref"]],
                         linetype = "dashed", linewidth = 0.25) +
     ggplot2::geom_area(data = rank_df[rank_df$stat >= 0, , drop = FALSE],
-                       fill = pal$coral, alpha = 0.35) +
+                       fill = pal[["coral_dark"]], alpha = 0.35) +
     ggplot2::geom_area(data = rank_df[rank_df$stat <= 0, , drop = FALSE],
-                       fill = pal$cobalt, alpha = 0.35) +
+                       fill = pal[["cobalt"]], alpha = 0.35) +
     ggplot2::annotate("text", x = n_rank * 0.02, y = 0,
                       label = "Resistance", hjust = 0, vjust = -0.6,
-                      size = 3.2, fontface = "bold", colour = pal$coral) +
+                      size = 3.2, fontface = "bold", colour = pal[["coral_dark"]]) +
     ggplot2::annotate("text", x = n_rank * 0.98, y = 0,
                       label = "Sensitivity", hjust = 1, vjust = 1.6,
-                      size = 3.2, fontface = "bold", colour = pal$cobalt) +
+                      size = 3.2, fontface = "bold", colour = pal[["cobalt"]]) +
     ggplot2::scale_x_continuous(labels = scales::label_comma(),
                                 expand = ggplot2::expansion(0)) +
     ggplot2::scale_y_continuous(labels = .dromas_minus_labels()) +
@@ -805,10 +805,10 @@ plotEnrichGsea <- function(x, view = c("mountain", "lollipop"), sets = NULL,
   ymax <- max(abs(sig$nes))
   sig$i <- seq_len(nrow(sig))
   sig$drawn <- sig$set %in% picked
-  sig$fill <- ifelse(sig$drawn, set_col[sig$set], pal$neutral)
+  sig$fill <- ifelse(sig$drawn, set_col[sig$set], pal[["neutral_fill"]])
   sig$tag <- ifelse(sig$drawn, match(sig$set, picked), NA_integer_)
   ggplot2::ggplot(sig, ggplot2::aes(x = i, y = nes)) +
-    ggplot2::geom_hline(yintercept = 0, colour = pal$reference,
+    ggplot2::geom_hline(yintercept = 0, colour = pal[["ref"]],
                         linewidth = 0.25) +
     ggplot2::geom_col(ggplot2::aes(fill = fill), width = 0.8,
                       show.legend = FALSE) +
@@ -865,7 +865,7 @@ plotEnrichOra <- function(x, max_sets = 10L) {
     df$signed_ratio <- df$ratio
     df$direction_label <- factor("All")
   }
-  pal <- .dromas_paper_palette()
+  pal <- .dromas_paper()
   df$side <- factor(
     ifelse(df$signed_ratio < 0, "Sensitivity", "Resistance"),
     levels = c("Resistance", "Sensitivity")
@@ -874,15 +874,15 @@ plotEnrichOra <- function(x, max_sets = 10L) {
   # Labels as words: the id prefix is the collection's, not the set's name.
   df$label <- .dromas_set_label(df$set)
   p <- ggplot2::ggplot(df, ggplot2::aes(x = signed_ratio, y = row)) +
-    ggplot2::geom_vline(xintercept = 0, colour = pal$reference,
+    ggplot2::geom_vline(xintercept = 0, colour = pal[["ref"]],
                         linewidth = 0.3) +
     ggplot2::geom_segment(ggplot2::aes(x = 0, xend = signed_ratio, yend = row),
-                          colour = pal$stem, linewidth = 0.4) +
+                          colour = pal[["stem"]], linewidth = 0.4) +
     ggplot2::geom_point(ggplot2::aes(size = n_overlap, colour = side,
                                      alpha = significance)) +
     ggplot2::scale_colour_manual(
-      values = c(Resistance = pal$coral, Sensitivity = pal$cobalt,
-                 All = pal$coral),
+      values = c(Resistance = pal[["coral_dark"]], Sensitivity = pal[["cobalt"]],
+                 All = pal[["coral_dark"]]),
       breaks = c("Resistance", "Sensitivity"),
       name = NULL,
       guide = if (multi) "legend" else "none"
@@ -928,7 +928,7 @@ plotEnrichOra <- function(x, max_sets = 10L) {
     # one ends and the other begins.
     n_down <- sum(df$signed_ratio < 0)
     p <- p +
-      ggplot2::geom_hline(yintercept = n_down + 0.5, colour = pal$reference,
+      ggplot2::geom_hline(yintercept = n_down + 0.5, colour = pal[["ref"]],
                           linewidth = 0.3, linetype = "dashed") +
       ggplot2::scale_y_discrete(labels = .dromas_enrich_row_labels)
   }
