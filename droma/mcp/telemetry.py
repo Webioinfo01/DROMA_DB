@@ -1,6 +1,7 @@
 """Optional tool timing records for the administrator console; no arguments."""
 
 import json
+import sys
 import time
 
 from fastmcp.server.dependencies import get_http_request
@@ -23,4 +24,4 @@ class ToolTelemetry(Middleware):
             print("DROMA_TOOL " + json.dumps({
                 "ts": time.time(), "tool": context.message.name, "ok": ok,
                 "ms": round((time.monotonic() - started) * 1000, 2), "monitor": monitor,
-            }), flush=True)
+            }), file=sys.stderr, flush=True)

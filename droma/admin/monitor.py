@@ -83,7 +83,13 @@ def import_access(store, path):
         for _ in range(5000):
             position = source.tell()
             line = source.readline(65536)
-            if not line or not line.endswith(b"\n"):
+            if not line:
+                break
+            if not line.endswith(b"\n") and len(line) >= 65536:
+                while line and not line.endswith(b"\n"):
+                    line = source.readline(65536)
+                continue
+            if not line.endswith(b"\n"):
                 source.seek(position)
                 break
             try:
@@ -312,7 +318,7 @@ class Monitor:
                 for task_id in ids:
                     response = client.get(self.config.api_url + "/api/tasks/" + task_id, headers=PROBE_HEADERS)
                     if response.status_code == 200:
-                        tasks.append(response.json())
+                        tasks.append({**response.json(), "task_id": task_id})
         except (RuntimeError, httpx.HTTPError):
             pass
         try:

@@ -2,6 +2,7 @@
 
 import asyncio
 import hmac
+import ipaddress
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -72,11 +73,12 @@ def create_app(config=None, store=None):
 
         async def collect():
             while True:
+                force = app.state.trigger.is_set()
+                app.state.trigger.clear()
                 try:
-                    await asyncio.to_thread(monitor.collect, app.state.trigger.is_set())
+                    await asyncio.to_thread(monitor.collect, force)
                 except Exception:
                     LOG.exception("Monitoring collection failed")
-                app.state.trigger.clear()
                 try:
                     await asyncio.wait_for(app.state.trigger.wait(), timeout=15)
                 except TimeoutError:
@@ -109,6 +111,10 @@ def create_app(config=None, store=None):
             return error("请输入账号和密码", 400)
         peer = request.client.host if request.client else "unknown"
         ip = request.headers.get("x-real-ip", peer) if peer in ("127.0.0.1", "::1") else peer
+        try:
+            ip = str(ipaddress.ip_address(ip))
+        except ValueError:
+            ip = peer
         try:
             async with request.app.state.login_lock:
                 result = await asyncio.to_thread(request.app.state.store.login, username, password, ip, request.headers.get("user-agent", ""))

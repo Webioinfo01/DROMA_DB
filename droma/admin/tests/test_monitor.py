@@ -47,6 +47,17 @@ def test_tool_metrics_keep_failures_and_exclude_monitoring(tmp_path):
     assert usage["tools"]["errors"] == 1
     assert usage["tools"]["p95_ms"] >= 12
     assert {r["name"] for r in usage["tools"]["routes"]} == {"drug_catalog", "drug_omic_pair"}
+    assert sum(row["count"] for row in usage["timeline"]) == 0
+
+
+def test_oversized_access_line_does_not_block_future_records(tmp_path):
+    store = Store(tmp_path / "admin.sqlite")
+    path = tmp_path / "access.jsonl"
+    row = {"ts": time.time(), "method": "GET", "uri": "/api/drugs", "status": 200, "seconds": 0.1}
+    line = json.dumps(row) + "\n"
+    path.write_text(line + ("x" * 70000) + "\n" + line)
+    import_access(store, path)
+    assert store.usage(24)["http"]["count"] == 2
 
 
 def test_access_rotation_keeps_the_unread_tail(tmp_path):

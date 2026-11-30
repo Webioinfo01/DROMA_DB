@@ -184,7 +184,7 @@ class Store:
                     "routes": sorted(({**g, "avg_ms": round(g["total_ms"] / g["count"], 1)} for g in groups.values()), key=lambda g: -g["count"])[:30],
                 }
             result["timeline"] = [dict(r) for r in db.execute("""SELECT CAST(ts/3600 AS INTEGER)*3600 AS ts,
-                COUNT(*) AS count,SUM(status>=400) AS errors FROM requests WHERE ts>? GROUP BY 1 ORDER BY 1""", (since,))]
+                COUNT(*) AS count,SUM(status>=400) AS errors FROM requests WHERE ts>? AND channel='http' GROUP BY 1 ORDER BY 1""", (since,))]
         return result
 
     def prune(self):

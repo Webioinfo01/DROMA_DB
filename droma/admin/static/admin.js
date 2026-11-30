@@ -149,9 +149,9 @@ $('pause-logs').addEventListener('click', event => { paused = !paused; event.cur
 $('log-filters').addEventListener('submit', event => { event.preventDefault(); paused = false; $('pause-logs').textContent = '暂停刷新'; loadLogs().catch(e => notice(e.message, true)); });
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-for (const event of ['pointerdown', 'keydown']) document.addEventListener(event, () => {
+for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus']) document.addEventListener(event, () => {
   if (csrf && Date.now() - lastActivity > 60000) { lastActivity = Date.now(); api('keepalive', { method: 'POST' }).catch(() => {}); }
-}, { passive: true });
+}, { passive: true, capture: true });
 (async () => {
   try {
     const me = await api('me'); csrf = me.csrf;

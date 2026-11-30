@@ -23,7 +23,9 @@ def test_real_tool_calls_record_success_and_failure_without_arguments(capsys):
             await client.call_tool("catalog", {"query": "private-query"})
             await client.call_tool("broken", {"secret": "private-argument"}, raise_on_error=False)
     asyncio.run(run())
-    rows = [json.loads(line.split("DROMA_TOOL ", 1)[1]) for line in capsys.readouterr().out.splitlines() if line.startswith("DROMA_TOOL ")]
+    captured = capsys.readouterr()
+    assert "DROMA_TOOL " not in captured.out
+    rows = [json.loads(line.split("DROMA_TOOL ", 1)[1]) for line in captured.err.splitlines() if line.startswith("DROMA_TOOL ")]
     assert len(rows) == 2
     assert rows[0]["tool"] == "catalog" and rows[0]["ok"]
     assert rows[1]["tool"] == "broken" and not rows[1]["ok"]

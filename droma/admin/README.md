@@ -46,6 +46,7 @@ request frequency. Credentials, cookies and the state database never enter Git.
 Use the existing conda Python only to create an independent virtualenv:
 
 ```bash
+cd /home/ubuntu/droma
 /home/ubuntu/miniforge3/envs/droma/bin/python -m venv /home/ubuntu/droma-admin-venv
 /home/ubuntu/droma-admin-venv/bin/pip install -r droma/admin/requirements.txt
 sudo apt-get install -y acl
@@ -69,6 +70,10 @@ sudo systemctl enable --now droma-admin
 sudo systemctl restart droma-mcp
 sudo systemctl reload nginx
 ```
+
+Nginx accepts the probe flag only from this server's loopback/public source
+addresses and overwrites the forwarded header; public clients cannot opt out
+of HTTP or tool accounting by supplying it.
 
 The OS account can read journals/nginx logs through `adm`, but has no sudo or
 service-control privileges. systemd limits memory/CPU and makes the filesystem
