@@ -8,7 +8,14 @@ DROMA（Drug Response Omics association MAp）数据资产驱动的药物响应�
 
 | 机器 | 仓库根 | 职责 |
 |---|---|---|
-| mac | `~/Desktop/Project/phd/droma/droma_database` | 完整主仓；唯一写代码端；测试、提交、推送、汇总 |
+| mac | `~/Desktop/Project/phd/droma/droma_database` | 代码与数据库主仓；测试、提交、推送、汇总 |
+
+论文自 2026-11-30 起单独放在
+`~/Library/CloudStorage/OneDrive-Personal/28PHD_peng/droma/droma_database/article/`，
+由 OneDrive 同步，不再进入本仓 Git。本机 `article` 仅是通往该目录的软链接，
+不入库；其他目录保持原位。论文脚本用 `DROMA_REPO` 指定代码仓库，默认就是
+上表路径，图表输出到论文目录。迁移记录见
+`docs/plans/2026-11-30-article-onedrive-migration.md`。
 
 `~/Desktop/Project/phd/dromas` 保留为 web/MCP 服务检查点：固定提交的精简
 worktree，只运行服务，不在这里开发或提交。数据库链接到主仓 `Input/`，数据变化
@@ -31,8 +38,8 @@ git commit -m "..."             # 提交信息写清楚改了什么、为什么
 git push origin main            # 推到 GitHub（origin = mugpeng/droma_database，私有）
 ```
 
-- **不许留未提交的改动过夜**，不许把「下次一起提交」当常态。GitHub 是唯一的
-  备份与溯源点。
+- **不许留未提交的改动过夜**，不许把「下次一起提交」当常态。GitHub 是本仓
+  代码的备份与溯源点；独立论文目录由 OneDrive 管理。
 - 提交前先在 mac 跑通最小验证（`python -m compileall`、`python -m pytest`、
   或对应脚本的 smoke）；验证不过不提交。
 - 一次提交只做一件事：数据构建脚本的改动不要跟论文表格的改动混在一起。
@@ -112,5 +119,5 @@ filter / site.js / 部署文件 / 文档），不动 `R/` 里的统计与图形�
 ## 脏测试
 
 - 脏尝试放 `scratch/`（已 gitignore）。
-- **不进** `preprocess/tests/`（那是入库的回归门禁），**不进** `article/`
-  （会被论文素材扫描带进去）。
+- **不进** `preprocess/tests/`（那是入库的回归门禁），也不写入独立论文目录
+  或本机的 `article` 软链接（会被论文素材扫描带进去）。

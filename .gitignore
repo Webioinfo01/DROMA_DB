@@ -65,9 +65,9 @@ Input/*.sqlite-wal
 /Input/others/Gao2015_PDXE/MOESM9_ESM.pdf
 
 # ── article/：论文素材 ───────────────────────────────────
-# table1.xlsx 是论文的 Table 1，随代码版本走；备份快照不入库（旧版在 git 历史里）
-/article/table/~$*
-/article/table/*_backup.xlsx
+# 2026-11-30 起由 OneDrive 同步；本机 article 是指向论文目录的软链接。
+# 迁移前的脚本、文稿和表格仍可从 git 历史找回。
+/article
 
 # ── 通用产物 ─────────────────────────────────────────────
 # R 包的编译产物：装包/`pkgload::load_all()` 时生成。入库后 `R CMD INSTALL`

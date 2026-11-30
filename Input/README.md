@@ -35,7 +35,8 @@ Input/
 | `others/CMP/` | 原始+抽取 | 官网直链 |
 | `processed/` | 派生 | 见下方脚本链 |
 | `snapshots/` | 冻结归档 | 2026-11-18 主库快照；SHA-256、表行数与历史分析数值见同名 MANIFEST |
-| `article/table/table1.xlsx`（原 `Input/others/`）、`README.md`、`scripts/` | 记录/代码 | 入 git |
+| `README.md`、`scripts/` | 记录/代码 | 入 git |
+| 论文表格 `article/table/`（已迁往 OneDrive） | 论文素材 | OneDrive 同步；本仓仅保留历史，见 `../docs/plans/2026-11-30-article-onedrive-migration.md` |
 
 ```
 raw/TCGA_raw/(5,054 TSV) ──build_tcga_expr.py──▶ processed/tcga_expr/（按项目表达矩阵）
