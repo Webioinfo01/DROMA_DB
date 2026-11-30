@@ -10,6 +10,8 @@ MCP client ──▶ :8001 fastmcp ──▶ the same plumber process
 Both application ports listen on `127.0.0.1` only. Nginx serves the public
 website at <https://droma.webioinfo.top/> and MCP at
 <https://droma.webioinfo.top/mcp>.
+The private administrator console is at `/admin/`; see
+[administrator setup](../../admin/README.md).
 
 | | |
 |---|---|

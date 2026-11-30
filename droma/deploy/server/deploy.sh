@@ -24,6 +24,9 @@ echo "deployed commit: $(git rev-parse --short HEAD) $(git log -1 --format=%s)"
 PATH="$ENV/bin:$PATH" bash droma/scripts/install-r-package.sh
 
 sudo systemctl restart droma-api droma-mcp
+if systemctl cat droma-admin.service > /dev/null 2>&1; then
+  sudo systemctl restart droma-admin
+fi
 
 for _ in $(seq 1 90); do
   curl -sf http://127.0.0.1:8000/api/health > /dev/null && break

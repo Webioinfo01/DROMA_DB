@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理员登录 · DROMA</title><link rel="stylesheet" href="/admin/static/admin.css"><script src="/admin/static/login.js" defer></script></head>
+<body class="login-page">
+<main class="login-layout">
+  <section class="login-intro"><a class="wordmark" href="/">DROMA<span class="private-label">OPERATIONS</span></a>
+    <div><p class="eyebrow">SERVICE OBSERVATORY</p><h1>让服务状态<br>清楚可见。</h1><p>网站、MCP 与服务器的运行记录，<br>集中在你的管理后台。</p></div>
+    <p class="intro-foot">droma.webioinfo.top <span>管理员专用</span></p>
+  </section>
+  <section class="login-form-wrap"><div class="login-form-inner"><p class="eyebrow">ADMINISTRATOR</p><h2>登录管理后台</h2><p class="muted">使用管理员账号继续。</p>
+    <form id="login-form"><label for="username">账号</label><input id="username" name="username" autocomplete="username" required maxlength="100" autofocus>
+      <label for="password">密码</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="show-password" type="button" aria-label="显示密码">显示</button></div>
+      <p id="login-error" class="error-text" role="alert"></p><button class="button primary login-submit" id="login-submit" type="submit">登录 <span>→</span></button>
+    </form><p class="login-note">会话闲置 30 分钟后过期。账号恢复通过服务器管理。</p><a class="quiet-link" href="/">← 返回 DROMA 网站</a>
+  </div></section>
+</main></body></html>

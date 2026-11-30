@@ -504,6 +504,11 @@ two seconds. It is its own process and probes each side separately, so one
 service being down never hides the other's status. Health probes stay out of
 the request log.
 
+The deployed server has a separate authenticated [administrator console](admin/README.md)
+at <https://droma.webioinfo.top/admin/>. It monitors real MCP calls, HTTPS,
+systemd services, resources, usage history and logs. Its credentials and state
+stay outside the repository; the local development panel remains independent.
+
 ## Drug sensitivity metrics
 
 | metric | table | scale | direction |

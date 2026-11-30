@@ -1,0 +1,32 @@
+[Unit]
+Description=DROMA administrator monitoring console
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=droma-admin
+Group=droma-admin
+SupplementaryGroups=adm
+WorkingDirectory=/home/ubuntu/droma
+Environment=DROMA_ADMIN_STATE=/var/lib/droma-admin
+Environment=DROMA_ADMIN_ORIGIN=https://droma.webioinfo.top
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/droma-admin-venv/bin/uvicorn droma.admin.app:create_app --factory --host 127.0.0.1 --port 8010 --no-proxy-headers --no-access-log
+StateDirectory=droma-admin
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+RestrictSUIDSGID=true
+MemoryMax=240M
+CPUQuota=50%
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

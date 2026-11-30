@@ -18,6 +18,7 @@ Environment=DROMA_MCP_PORT=8001
 # How long a caller waits behind another user's screen before giving up.
 Environment=DROMA_MCP_QUEUE_WAIT=600
 Environment=PYTHONUNBUFFERED=1
+Environment=DROMA_MCP_TELEMETRY=1
 
 ExecStart=/home/ubuntu/miniforge3/envs/droma/bin/python /home/ubuntu/droma/droma/mcp/server.py
 

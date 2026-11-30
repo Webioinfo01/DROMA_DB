@@ -76,6 +76,10 @@ mcp = FastMCP(
     ),
 )
 
+if os.environ.get("DROMA_MCP_TELEMETRY") == "1":
+    from telemetry import ToolTelemetry
+    mcp.add_middleware(ToolTelemetry())
+
 # Inbound shared-secret auth for the remote (http) mode, mirroring the
 # plumber filter. Loopback/stdio clients are not HTTP-exposed, so the
 # middleware only matters when the server is reachable over the network.
