@@ -77,7 +77,7 @@ so nothing is web-only or MCP-only:
 | Library overview figures (coverage, counts, sample/drug exact intersections, MOA lollipop, tumor types; CTRDB expression is catalogued separately in the clinical database) | Browse Data tab; full-width Drug overlap / MOA switch in Drugs | `plotInventory*()` / `plotSampleOverlap()` / `plotDrugOverlap()` / `plotDrugMoa()` / `plotInventoryTumorTypes()` | `GET /api/inventory_plot` | `library_overview` (same figures and data scope) |
 | Sample / drug annotation lookup (CTRDB rows included: search the cohort, the drug or the response) | Browse Data tab, Datasets / Samples / Drugs views | `droma_api_annotations()` | `GET /api/annotations` | `search_annotations` |
 | Sort, search and filter any table; stable annotation order | Every result table: click a header to cycle ascending / descending / default, search the rows, and filter by the dimensions the table carries; Browse Data keeps its server-side search and filters and gains sortable columns | `droma_api_annotations(order=, order_dir=)` for the annotation tables; the analysis tables are ordered in the browser | `GET /api/annotations?order=&order_dir=` | `search_annotations(order=, order_dir=)` |
-| Figure / table downloads (PNG, SVG, PDF + the data behind the figure) | every figure and result table has a download bar | `droma_to_base64()`, `droma_plot_data()` | `format=` on plot endpoints, `plot_data` in the response | figures already arrive as images; no file download |
+| Figure / table downloads (PNG, SVG, PDF + the data behind the figure) | every figure and result table has a download bar | `droma_to_base64()`, `droma_plot_data()` | `format=` on plot endpoints, `plot_data` in the response | all 8 plotting tools: `format="png"\|"svg"\|"pdf"` (inline PNG / embedded SVG/PDF resource), `include_plot_data=true` for source rows, `include_plots=false` for text only; named `figures` manifest; `truncated` / `single_truncated` say when a screen's rows are a preview |
 
 Conventions shared by all three: drug metrics are `auc` (default) and
 `log10_ic50`, both **lower = more sensitive**; every analysis returns
@@ -129,7 +129,8 @@ The web interface is served from `inst/web/` and uses the discovery endpoints
 to populate selectors and dataset counts. For programmers,
 `?droma_connect` and the other function help pages show the arguments. For AI clients, each
 MCP tool docstring lists valid values and the discovery tools return them with
-counts.
+counts; the tool schemas also carry those choices as enums and the numeric
+bounds, so a client validates an argument before the call reaches the API.
 
 ## Analysis form layout
 

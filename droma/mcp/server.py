@@ -13,12 +13,14 @@ Environment:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 # fastmcp's startup banner queries PyPI for a newer release. That outbound
 # call inherits the host's proxy variables, and on a host with a SOCKS proxy
@@ -28,13 +30,31 @@ from typing import Any
 os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
 
 import httpx
-from mcp.types import ImageContent, TextContent
+from mcp.types import BlobResourceContents, EmbeddedResource, ImageContent, TextContent
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from pydantic import Field
 
 API_URL = os.environ.get("DROMA_API_URL", "http://127.0.0.1:8000").rstrip("/")
 API_KEY = os.environ.get("DROMA_API_KEY", "")
 TIMEOUT = float(os.environ.get("DROMA_API_TIMEOUT", "600"))
+
+Metric = Literal["auc", "log10_ic50"]
+FeatureType = Literal["mRNA", "cnv", "meth", "proteinms", "proteinrppa",
+                      "mutation_gene", "mutation_site", "fusion", "pathway"]
+PlotFormat = Annotated[Literal["png", "svg", "pdf"], Field(
+    description="PNG preview (default), or SVG/PDF embedded file resources.")]
+IncludePlots = Annotated[bool, Field(
+    description="Include figure content. False returns text only; the R API may still render figures.")]
+IncludePlotData = Annotated[bool, Field(
+    description="Include the source rows behind each figure (can be large). Default false.")]
+MinSamples = Annotated[int, Field(ge=3)]
+NonnegativeInt = Annotated[int, Field(ge=0)]
+PositiveInt = Annotated[int, Field(ge=1)]
+Probability = Annotated[float, Field(ge=0, le=1)]
+EffectThreshold = Annotated[float, Field(ge=0)]
+PlotContent = TextContent | ImageContent | EmbeddedResource
+READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}
 
 mcp = FastMCP(
     "droma",
@@ -43,8 +63,16 @@ mcp = FastMCP(
         "omics association analysis on harmonized pharmacogenomic "
         "databases. Drug sensitivity metrics: 'auc' (default) "
         "or 'log10_ic50'; for both, lower values mean greater sensitivity. "
-        "Every analysis tool returns a JSON summary plus the same figures "
-        "rendered by the R package used for the web page."
+        "Start with list_projects, drug_catalog and list_features to discover "
+        "valid names; use list_clinical_options for clinical validation. "
+        "Every analysis returns a JSON summary and R-rendered figures. "
+        "Plot tools share format ('png', 'svg', 'pdf'), include_plots "
+        "(default true) and include_plot_data (default false). PNG is an "
+        "inline image; SVG/PDF are embedded file resources, not download URLs. "
+        "The figures manifest identifies each content block. Keep source data "
+        "off unless needed. Screen top_hits may be a preview: check truncated "
+        "and use top_n=0 for all tested rows. Prefer use_q=true when screening "
+        "many hypotheses. save_gene_set is the only tool that saves user data."
     ),
 )
 
@@ -118,7 +146,8 @@ QUEUE_WAIT = float(os.environ.get("DROMA_MCP_QUEUE_WAIT", "600"))
 POLL_SECONDS = 0.5
 
 
-def _run_task(kind: str, params: dict[str, Any], format: str | None = None) -> dict:
+def _run_task(kind: str, params: dict[str, Any], format: str | None = None,
+              include_plot_data: bool = False) -> dict:
     """Run a screen as a task and return what the synchronous endpoint would.
 
     The synchronous endpoint holds the R process for the whole screen, so a
@@ -161,7 +190,9 @@ def _run_task(kind: str, params: dict[str, Any], format: str | None = None) -> d
             raise ToolError(state.get("message") or f"The screen {status}.")
         time.sleep(POLL_SECONDS)
 
-    query = {"format": format} if format else None
+    query = {"format": format} if format else {}
+    if include_plot_data:
+        query["plot_data"] = "1"
     result = _get(f"/api/tasks/{task_id}/result", query)
     if status == "cancelled" or result.get("status") == "cancelled":
         raise ToolError("The screen was stopped before it finished.")
@@ -175,23 +206,47 @@ def _text(payload: Any) -> TextContent:
     )
 
 
-def _image(base64_png: str) -> ImageContent:
-    return ImageContent(type="image", data=base64_png, mimeType="image/png")
-
-
-def _plot_blocks(plots: dict[str, Any] | None,
-                 preferred: tuple[str, ...]) -> list[ImageContent]:
-    """Emit every figure the API returned, preferred order first.
-
-    Listing the keys explicitly would silently drop a figure whenever the
-    R package renames one, which is how the clinical tool ended up returning
-    no image at all after the plot split.
-    """
-    if not plots:
-        return []
+def _analysis_result(summary: dict, data: dict, preferred: tuple[str, ...],
+                     format: PlotFormat, include_plots: bool,
+                     include_plot_data: bool) -> list[PlotContent]:
+    """Keep figure names, bytes and source rows together without storing files."""
+    plots = (data.get("plots") or {}) if include_plots else {}
     ordered = [name for name in preferred if plots.get(name)]
-    ordered += [name for name in sorted(plots) if name not in ordered]
-    return [_image(plots[name]) for name in ordered if plots.get(name)]
+    ordered += [name for name in sorted(plots) if name not in ordered and plots[name]]
+    mime = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}[format]
+    content: list[PlotContent] = []
+    figures = []
+    for name in ordered:
+        encoded = plots[name]
+        figure = {"name": name, "format": format, "mime_type": mime,
+                  "content_index": len(content) + 1}
+        if format == "png":
+            content.append(ImageContent(type="image", data=encoded, mimeType=mime))
+        else:
+            digest = hashlib.sha256(encoded.encode()).hexdigest()[:16]
+            uri = f"droma://figures/{digest}/{quote(name, safe='')}.{format}"
+            figure["uri"] = uri
+            content.append(EmbeddedResource(type="resource", resource=BlobResourceContents(
+                uri=uri, mimeType=mime, blob=encoded,
+            )))
+        figures.append(figure)
+    summary["figures"] = figures
+    if include_plot_data:
+        summary["plot_data"] = data.get("plot_data") or {}
+    return [_text(summary), *content]
+
+
+def _screen_preview(summary: dict) -> None:
+    """Make a capped result distinguishable from the complete tested table."""
+    summary["n_returned"] = len(summary["top_hits"])
+    summary["truncated"] = summary["n_returned"] < summary["n_features"]
+    # The advanced screen caps its one-dataset rows with the same top_n.
+    if "n_single" in summary:
+        summary["n_single_returned"] = len(summary["single_hits"])
+        summary["single_truncated"] = summary["n_single_returned"] < summary["n_single"]
+        summary["truncated"] = summary["truncated"] or summary["single_truncated"]
+    if summary["truncated"]:
+        summary["result_note"] = "top_hits is a preview; use top_n=0 for all tested rows."
 
 
 def _metric_blurb(metric: str) -> str:
@@ -363,7 +418,7 @@ def _prepare_backend() -> None:
     print(f"droma: local plumber API on {url}", file=sys.stderr)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def list_projects() -> list[TextContent]:
     """List every droma project with its dataset type and available drug metrics.
 
@@ -410,7 +465,7 @@ def list_projects() -> list[TextContent]:
     return [_text({"n": data["n"], "projects": compact})]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def database_coverage() -> list[TextContent]:
     """Summarize what the droma database holds.
 
@@ -422,7 +477,7 @@ def database_coverage() -> list[TextContent]:
     return [_text(_get("/api/coverage"))]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def list_metrics(project: str) -> list[TextContent]:
     """Describe the drug sensitivity metrics available in one project.
 
@@ -437,7 +492,7 @@ def list_metrics(project: str) -> list[TextContent]:
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def list_tumor_types(project: str) -> list[TextContent]:
     """List tumor types annotated in one project (for the tumor_type filter).
 
@@ -449,7 +504,7 @@ def list_tumor_types(project: str) -> list[TextContent]:
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def list_clinical_options() -> list[TextContent]:
     """List the drugs and tumor types available in the CTRDB clinical layer.
 
@@ -460,12 +515,12 @@ def list_clinical_options() -> list[TextContent]:
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def list_features(
     project: str,
-    feature_type: str = "mRNA",
+    feature_type: FeatureType = "mRNA",
     query: str | None = None,
-    limit: int = 50,
+    limit: PositiveInt = 50,
     gene_set_collection: str | None = None,
 ) -> list[TextContent]:
     """Search feature ids (genes, proteins, events, gene sets) of one project.
@@ -495,11 +550,11 @@ def list_features(
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def list_gene_sets(
     collection: str | None = None,
     query: str | None = None,
-    limit: int = 50,
+    limit: PositiveInt = 50,
 ) -> list[TextContent]:
     """List gene-set collections, or the sets inside one collection.
 
@@ -523,7 +578,7 @@ def list_gene_sets(
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def gene_set_genes(collection: str, set: str) -> list[TextContent]:
     """Member genes of one gene set.
 
@@ -535,7 +590,7 @@ def gene_set_genes(collection: str, set: str) -> list[TextContent]:
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations={"readOnlyHint": False, "destructiveHint": True, "openWorldHint": False})
 def save_gene_set(
     name: str,
     genes: str,
@@ -545,7 +600,9 @@ def save_gene_set(
 
     Creates a one-set collection named `name`; it then appears in
     list_gene_sets and can be used as a pathway feature type or as the
-    vocabulary for enrich. Uploaded GMT files are a web-only affordance; an
+    vocabulary for enrich. Saving again under an existing custom name
+    replaces that collection; built-in collection names are refused.
+    Uploaded GMT files are a web-only affordance; an
     AI client should pass the gene list here instead. Deletion stays on the
     web page.
 
@@ -562,18 +619,21 @@ def save_gene_set(
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def enrich(
     collection: str,
-    method: str = "both",
-    ora_direction: str = "both",
+    method: Literal["gsea", "ora", "both"] = "both",
+    ora_direction: Literal["both", "positive", "negative"] = "both",
     source: dict[str, Any] | None = None,
     ranking: list[dict[str, Any]] | None = None,
     genes: list[str] | None = None,
     universe: list[str] | None = None,
-    p_threshold: float = 0.05,
-    effect_threshold: float = 0.0,
-) -> list[TextContent | ImageContent]:
+    p_threshold: Probability = 0.05,
+    effect_threshold: EffectThreshold = 0.0,
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """ORA and pre-ranked GSEA on a screen result or a pasted gene list.
 
     Two ways to supply the input:
@@ -602,15 +662,9 @@ def enrich(
     same for both. The split needs a ranking (screen or pasted ranking); a
     pasted `genes` list has no sign, so it only accepts the default `both`.
 
-    Figures follow the manuscript (Fig. 4c/4d): ORA is a directional
-    lollipop (a stem from zero under every dot, up to 10 sets per
-    direction, dot size = genes, opacity = -log10 FDR). GSEA is a mountain
-    plot: the running enrichment score of the 3 most significant sets per
-    direction (smallest FDR, then largest |NES|), their hit barcode, the
-    ranked statistic, and under all three a bar per set with FDR < 0.05 so
-    the overview is not lost; the drawn sets are numbered in the legend.
-    The full GSEA table (every set's NES and FDR) is in the returned
-    `gsea` data either way.
+    Returns the manuscript's Fig. 4c/4d figures (directional ORA lollipops,
+    GSEA running-score plots) and the full enrichment tables (NES and FDR).
+    Source rows are optional.
 
     Args:
         collection: gene-set collection id (list_gene_sets).
@@ -629,6 +683,8 @@ def enrich(
         "method": method,
         "ora_direction": ora_direction,
         "source": source or {},
+        "format": format,
+        "plot_data": include_plot_data,
     }
     if source is None:
         payload["source"] = {"kind": "list"}
@@ -649,19 +705,18 @@ def enrich(
         "gsea": data["data"].get("gsea"),
         "ora": data["data"].get("ora"),
     }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("gsea", "ora"))
-    return blocks
+    return _analysis_result(summary, data, ("gsea", "ora"), format,
+                            include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def drug_catalog(
     query: str | None = None,
     project: str | None = None,
-    metric: str = "auc",
-    limit: int = 50,
-    offset: int = 0,
-    sort: str = "name",
+    metric: Metric = "auc",
+    limit: Annotated[int, Field(ge=1, le=500)] = 50,
+    offset: NonnegativeInt = 0,
+    sort: Literal["name", "prevalence"] = "name",
 ) -> list[TextContent]:
     """Search the drug catalogue across every dataset.
 
@@ -693,23 +748,25 @@ def drug_catalog(
     return [_text(data)]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def drug_response_profile(
     drug: str,
-    metric: str = "auc",
+    metric: Metric = "auc",
     project: str | None = None,
     tumor_type: str = "all",
     data_type: str = "all",
-    view: str = "datasets",
+    view: Literal["datasets", "tumor_type", "subtype", "gender", "age"] = "datasets",
     highlight: str | None = None,
-) -> list[TextContent | ImageContent]:
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Show how one drug's response is distributed across datasets, or
     grouped inside one dataset.
 
     Returns per-dataset sample counts (n_samples / n_measured) and the
-    R-rendered distribution figure the web Drug Feature page shows. Raw
-    per-sample values are not included (use the R package or the web table
-    for those).
+    R-rendered distribution figure the web Drug Feature page shows.
+    include_plot_data adds the values behind the selected figure.
 
     Args:
         drug: drug name, e.g. "Paclitaxel" (see drug_catalog).
@@ -750,13 +807,13 @@ def drug_response_profile(
             for d in data["datasets"]
         ],
     }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
     # The figure must answer the same filtered query as the table: a project
     # or tumor/model filter that only narrowed the summary would leave the
     # picture showing a different population than the counts beside it.
     plot_params: dict[str, Any] = {
         "drug": drug, "metric": metric, "view": view,
         "tumor_type": tumor_type, "data_type": data_type,
+        "format": format,
     }
     if project is not None:
         plot_params["project"] = project
@@ -765,22 +822,25 @@ def drug_response_profile(
     plot = _get("/api/drug_feature_plot", plot_params)
     # The figure states which tumour types it could have marked, so a caller
     # discovers the valid `highlight` values by asking, not by guessing.
-    blocks.append(_text({
+    summary.update({
         "view": plot.get("view", view),
         "highlight": plot.get("highlight"),
         "highlight_options": plot.get("highlight_options", []),
-    }))
-    png = plot.get("plot")
-    if png:
-        blocks.append(_image(png))
-    return blocks
+    })
+    return _analysis_result(summary, {
+        "plots": {view: plot.get("plot")},
+        "plot_data": {view: plot.get("plot_data")},
+    }, (view,), format, include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def library_overview(
-    view: str = "matrix",
-    top: int = 15,
-) -> list[TextContent | ImageContent]:
+    view: Literal["matrix", "counts", "sample_overlap", "drug_overlap", "moa", "tumor_type"] = "matrix",
+    top: PositiveInt = 15,
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Whole-library shape figures (same as the web Browse Data tab).
 
     Args:
@@ -795,20 +855,23 @@ def library_overview(
             Cellosaurus-deduplicated).
         top: intersections or categories to show, where applicable.
     """
-    data = _get("/api/inventory_plot", {"view": view, "top": top})
-    return [_text({"view": data["view"]}), _image(data["plot"])]
+    data = _get("/api/inventory_plot", {"view": view, "top": top, "format": format})
+    return _analysis_result({"view": data["view"]}, {
+        "plots": {view: data.get("plot")},
+        "plot_data": {view: data.get("plot_data")},
+    }, (view,), format, include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def search_annotations(
-    kind: str = "samples",
+    kind: Literal["samples", "drugs"] = "samples",
     query: str | None = None,
     project: str | None = None,
     tumor_type: str | None = None,
-    limit: int = 20,
-    offset: int = 0,
+    limit: Annotated[int, Field(ge=1, le=1000)] = 20,
+    offset: NonnegativeInt = 0,
     order: str | None = None,
-    order_dir: str = "asc",
+    order_dir: Literal["asc", "desc"] = "asc",
 ) -> list[TextContent]:
     """Search sample or drug annotation tables.
 
@@ -838,21 +901,24 @@ def search_annotations(
     return [_text(_get("/api/annotations", params))]
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def drug_omic_pair(
-    project: str,
+    project: str | list[str],
     drug: str,
     feature: str,
-    metric: str = "auc",
-    feature_type: str = "mRNA",
+    metric: Metric = "auc",
+    feature_type: FeatureType = "mRNA",
     tumor_type: str = "all",
     zscore: bool = True,
     omic_project: str | None = None,
-    min_samples: int = 3,
-    surface: str = "light",
+    min_samples: MinSamples = 3,
+    surface: Literal["light", "dark", "card"] = "light",
     gene_set_collection: str | None = None,
     include_samples: bool = False,
-) -> list[TextContent | ImageContent]:
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Test one drug against one omics feature (E-group analysis).
 
     Continuous features (mRNA, cnv, meth, protein) use Spearman correlation
@@ -867,10 +933,8 @@ def drug_omic_pair(
     as negative). The effect size is Cliff's delta (negative = the event group
     has lower response, i.e. more sensitive since high AUC/IC50 means
     resistant); the result reports recorded / not-recorded / excluded counts.
-    The figure is the manuscript's event panel (Fig. 3d): a violin and a
-    narrow box per group, one white-edged dot per sample (cobalt = no record,
-    coral = event), and the Wilcoxon p with Cliff's delta on a bracket over
-    the two groups.
+    Event figures are the manuscript's event panel (Fig. 3d): both groups,
+    individual samples and the test result.
 
     Args:
         project: one project name or a list of projects (e.g. ["CCLE","GDSC2"]).
@@ -887,7 +951,9 @@ def drug_omic_pair(
             only; ignored for event features).
         omic_project: optional project that provides the omics matrix; set it
             to a project other than `project` for cross-dataset pairing
-            (samples matched through harmonized ids). None = auto.
+            (samples matched through harmonized ids). None = auto. For an
+            event feature with several projects it is refused; use
+            cross_dataset_pair instead.
         min_samples: minimum matched samples a dataset needs to be analysed
             (default 3, the floor Spearman requires). Raise it to demand
             better-powered pairs; a dataset below it is reported as skipped.
@@ -901,6 +967,15 @@ def drug_omic_pair(
             feature or event status, drug value and available IC50 flag.
             False by default to keep the summary small.
     """
+    # The engine reads an event table from one project only: with several
+    # projects it drops omic_project and falls back to each project's own
+    # table, which is not what a caller who named a source asked for.
+    if (omic_project is not None and isinstance(project, list) and len(project) > 1
+            and feature_type in ("mutation_gene", "mutation_site", "fusion")):
+        raise ToolError(
+            "omic_project cannot be used with an event feature and several "
+            "projects; pass one project, or use cross_dataset_pair"
+        )
     payload: dict[str, Any] = {
         "project": project,
         "drug": drug,
@@ -911,6 +986,7 @@ def drug_omic_pair(
         "zscore": zscore,
         "min_samples": min_samples,
         "surface": surface,
+        "format": format,
     }
     if omic_project is not None:
         payload["omic_project"] = omic_project
@@ -937,24 +1013,26 @@ def drug_omic_pair(
             name: pair.get("sample_data", [])
             for name, pair in data.get("pairs", {}).items()
         }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("scatter", "forest"))
-    return blocks
+    return _analysis_result(summary, data, ("scatter", "forest"), format,
+                            include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def cross_dataset_pair(
     drug_projects: list[str] | None = None,
     omic_projects: list[str] | None = None,
     drug: str = "Paclitaxel",
     feature: str = "CACNA1H",
-    feature_type: str = "mRNA",
-    metric: str = "auc",
+    feature_type: FeatureType = "mRNA",
+    metric: Metric = "auc",
     tumor_type: str = "all",
-    min_samples: int = 3,
+    min_samples: MinSamples = 3,
     gene_set_collection: str | None = None,
-    censor_filter: str = "all",
-) -> list[TextContent | ImageContent]:
+    censor_filter: Literal["all", "measured"] = "all",
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Pair every drug dataset with every omics dataset (E+ advanced analysis).
 
     Continuous features use Spearman correlation and a grid of scatter
@@ -995,6 +1073,7 @@ def cross_dataset_pair(
         "tumor_type": tumor_type,
         "min_samples": min_samples,
         "censor_filter": censor_filter,
+        "format": format,
     }
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
@@ -1011,33 +1090,51 @@ def cross_dataset_pair(
         "overlap": data.get("overlap", []),
         "skipped": data["skipped"],
     }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("grid", "forest"))
-    return blocks
+    if include_plot_data:
+        # The API sends grid points once, in pairs. Match the web's CSV rows.
+        rows = []
+        for dataset, pair in (data.get("pairs") or {}).items():
+            if feature_type in ("mutation_gene", "mutation_site", "fusion"):
+                for group, prefix in (("No record", "no"), ("Event", "event")):
+                    rows.extend({"dataset": dataset, "sample": sample,
+                                 "group": group, "drug": value}
+                                for sample, value in zip(pair[f"{prefix}_samples"],
+                                                         pair[f"{prefix}_values"]))
+            else:
+                rows.extend({"dataset": dataset, "sample": sample,
+                             "feature": feature, "drug": value}
+                            for sample, feature, value in zip(pair["samples"],
+                                                             pair["expression"], pair["drug"]))
+        data["plot_data"] = {**(data.get("plot_data") or {}), "grid": rows}
+    return _analysis_result(summary, data, ("grid", "forest"), format,
+                            include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def batch_screen(
     project: str,
     drug: str | None = None,
     feature: str | None = None,
     omics_project: str | None = None,
-    direction: str = "features",
-    feature_type: str = "mRNA",
-    metric: str = "auc",
-    p_threshold: float = 0.05,
-    effect_threshold: float = 0.0,
-    label_top: int = 5,
-    labels: list[str] | None = None,
-    max_features: int | None = None,
+    direction: Literal["features", "drugs"] = "features",
+    feature_type: FeatureType = "mRNA",
+    metric: Metric = "auc",
+    p_threshold: Probability = 0.05,
+    effect_threshold: EffectThreshold = 0.0,
+    label_top: Annotated[int, Field(ge=0, le=10)] = 5,
+    labels: Annotated[list[str], Field(max_length=20)] | None = None,
+    max_features: PositiveInt | None = None,
     features: list[str] | None = None,
-    min_samples: int = 3,
-    top_n: int = 50,
-    surface: str = "light",
+    min_samples: MinSamples = 3,
+    top_n: NonnegativeInt = 50,
+    surface: Literal["light", "dark"] = "light",
     gene_set_collection: str | None = None,
-    censor_filter: str = "all",
+    censor_filter: Literal["all", "measured"] = "all",
     use_q: bool = False,
-) -> list[TextContent | ImageContent]:
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Screen one anchor against every item of the other side (F-group analysis).
 
     `direction="features"` fixes a drug and screens molecular features.
@@ -1095,6 +1192,8 @@ def batch_screen(
         "top_n": top_n,
         "surface": surface,
         "censor_filter": censor_filter,
+        "format": format,
+        "plot_data": include_plot_data,
     }
     if direction == "features":
         payload["drug"] = drug
@@ -1127,33 +1226,37 @@ def batch_screen(
         "labels_unmatched": data.get("labels_unmatched"),
         "feature_match": data.get("feature_match"),
         "top_hits": data["data"],
+        "reason": data.get("reason"),
     }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("volcano",))
-    return blocks
+    _screen_preview(summary)
+    return _analysis_result(summary, data, ("volcano",), format,
+                            include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def batch_screen_advanced(
     drug_projects: list[str],
     omic_projects: list[str],
     drug: str | None = None,
     feature: str | None = None,
-    direction: str = "features",
-    feature_type: str = "mRNA",
-    metric: str = "auc",
-    p_threshold: float = 0.05,
-    effect_threshold: float = 0.0,
-    label_top: int = 5,
-    labels: list[str] | None = None,
-    max_features: int | None = None,
+    direction: Literal["features", "drugs"] = "features",
+    feature_type: FeatureType = "mRNA",
+    metric: Metric = "auc",
+    p_threshold: Probability = 0.05,
+    effect_threshold: EffectThreshold = 0.0,
+    label_top: Annotated[int, Field(ge=0, le=10)] = 5,
+    labels: Annotated[list[str], Field(max_length=20)] | None = None,
+    max_features: PositiveInt | None = None,
     features: list[str] | None = None,
-    min_samples: int = 3,
-    top_n: int = 50,
+    min_samples: MinSamples = 3,
+    top_n: NonnegativeInt = 50,
     gene_set_collection: str | None = None,
-    censor_filter: str = "all",
+    censor_filter: Literal["all", "measured"] = "all",
     use_q: bool = False,
-) -> list[TextContent | ImageContent]:
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Screen one anchor across every combination of the selected datasets.
 
     Both directions support continuous features and recorded events. Each item
@@ -1229,7 +1332,8 @@ def batch_screen_advanced(
     # A task, not the synchronous call: the same body and the same answer,
     # but a second caller is told a screen is running instead of waiting on a
     # call that says nothing, and the same screen is not computed twice.
-    data = _run_task("advanced", payload, format="png")
+    data = _run_task("advanced", payload, format=format,
+                     include_plot_data=include_plot_data)
     summary = {
         "direction": data.get("direction", direction),
         "feature_type": data["feature_type"],
@@ -1249,18 +1353,21 @@ def batch_screen_advanced(
         "overlap": data.get("overlap", []),
         "skipped": data.get("skipped", []),
     }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("volcano",))
-    return blocks
+    _screen_preview(summary)
+    return _analysis_result(summary, data, ("volcano",), format,
+                            include_plots, include_plot_data)
 
 
-@mcp.tool
+@mcp.tool(annotations=READ_ONLY)
 def clinical_validate(
     drug: str,
     feature: str,
     tumor_type: str = "all",
-    normalization: str = "none",
-) -> list[TextContent | ImageContent]:
+    normalization: Literal["none", "zscore"] = "none",
+    format: PlotFormat = "png",
+    include_plots: IncludePlots = True,
+    include_plot_data: IncludePlotData = False,
+) -> list[PlotContent]:
     """Validate a drug x feature association in CTRDB clinical cohorts (G group).
 
     Cohorts are compared with Cliff's delta (responders vs non-responders) and
@@ -1272,9 +1379,9 @@ def clinical_validate(
     one curve. ROC CIs use the forest's Hanley-McNeil logit-scale method.
 
     Two discrimination numbers are reported and they are not interchangeable:
-    `roc_auc` is the meta-pooled per-cohort AUC (the headline number, 0.61
+    `roc_auc` is the meta-pooled per-cohort AUC (the headline number, 0.63
     for the Paclitaxel / CACNA1H breast example) and `merged_roc_auc` is the
-    AUC of the raw pooled samples (0.67 for the same example). The raw pool
+    AUC of the raw pooled samples (0.68 for the same example). The raw pool
     partly ranks by cohort, because the cohorts differ in both response rate
     and expression scale; the web Clinical tab shows the meta-pooled one as
     the headline.
@@ -1295,6 +1402,7 @@ def clinical_validate(
             "feature": feature,
             "tumor_type": tumor_type,
             "normalization": normalization,
+            "format": format,
         },
     )
     summary = {
@@ -1305,9 +1413,8 @@ def clinical_validate(
         "roc_auc": data["roc_auc"],
         "merged_roc_auc": data.get("merged_roc_auc"),
     }
-    blocks: list[TextContent | ImageContent] = [_text(summary)]
-    blocks += _plot_blocks(data.get("plots"), ("forest", "cohorts", "roc"))
-    return blocks
+    return _analysis_result(summary, data, ("forest", "cohorts", "roc"), format,
+                            include_plots, include_plot_data)
 
 
 if __name__ == "__main__":

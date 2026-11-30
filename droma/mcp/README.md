@@ -16,18 +16,102 @@ requests and formats responses; all statistics and figures are produced by the
 | `list_gene_sets(collection, query, limit)` | collections with set counts, or the sets inside one collection |
 | `gene_set_genes(collection, set)` | member genes of one set |
 | `save_gene_set(name, genes, description)` | save typed genes as a reusable collection |
-| `enrich(collection, method, ora_direction, source, ranking, genes, universe)` | ORA (both / up / down) / GSEA on a screen or a pasted ranking, plus dot plots |
+| `enrich(collection, method, ora_direction, source, ranking, genes, universe)` | directional ORA lollipops / GSEA running-score plots, from a screen or a pasted ranking |
 | `list_clinical_options()` | drugs and tumor types available in the CTRDB clinical layer |
 | `database_coverage()` | database-wide counts: deduplicated samples, drugs, response samples, datasets |
 | `drug_catalog(query, project, metric, limit, offset, sort)` | drug name search with per-dataset counts |
-| `drug_response_profile(drug, metric, project, tumor_type, data_type)` | one drug's response distribution per dataset + distribution figure |
-| `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA |
+| `drug_response_profile(drug, metric, project, tumor_type, data_type, view, highlight)` | response distribution across datasets, or within one dataset by tumor type, subtype, gender or age |
+| `library_overview(view, top)` | whole-library figures: coverage matrix, counts, sample/drug overlap, MOA, tumor types |
 | `search_annotations(kind, query, project, tumor_type, limit, offset, order, order_dir)` | sample or drug annotation lookup |
 | `drug_omic_pair(project, drug, feature, metric, feature_type, tumor_type, zscore, surface, include_samples)` | E group: per-dataset estimates and confidence intervals, Fisher-z meta, scatter/forest plots, and optional tested sample rows; event types compare drug response by recorded event status |
 | `cross_dataset_pair(drug_projects, omic_projects, drug, feature, ...)` | E+ group: compare datasets, return raw `p` and BH-adjusted `q` for studies used in pooling, and draw grid and forest plots |
 | `batch_screen(project, drug, feature_type, metric, p_threshold, ..., use_q)` | F group: screen features or drugs and draw a volcano plot. `features` screens an explicit list. |
 | `batch_screen_advanced(drug_projects, omic_projects, ..., use_q)` | F+ group: screen the anchor across dataset pairs and pool per item. Items testable in one dataset appear in `single_hits`. |
 | `clinical_validate(drug, feature, tumor_type, normalization)` | G group: CTRDB validation with the AUROC forest, per-cohort violin/box/sample distributions and within-cohort ROC curves with 95% CIs |
+
+## Choosing a tool
+
+Discover names with `list_projects`, `drug_catalog` and `list_features` before
+analysing a pair. Use `cross_dataset_pair` for separate drug-response and omics
+datasets. `drug_omic_pair.project` accepts one project or a list.
+
+Start a screen with an explicit `features` list or a small `max_features`.
+Prefer `use_q=true` when testing many hypotheses. Both screen tools report
+`n_returned` and `truncated`: `top_hits` is a preview when `truncated=true`.
+Use `top_n=0` for the complete tested table. `batch_screen_advanced` also
+reports `n_single_returned` and `single_truncated` for its one-dataset rows.
+When a screen produces no rows, `reason` carries the engine's explanation.
+
+For enrichment, pass the screen parameters in `source` so the R engine uses
+the full ranking. For clinical validation, discover drugs and tumor types
+with `list_clinical_options` and use `clinical_validate`.
+
+`drug_omic_pair` pairs one drug dataset with an omics dataset from another
+project through `omic_project`. For an event feature (mutation, fusion) the
+engine reads one project's event table, so `omic_project` with several
+`project` values is refused; use `cross_dataset_pair` for that comparison.
+
+Tool schemas list closed choices (metrics, feature types, views, formats)
+and numeric bounds. Invalid choices fail before an API request. Values the
+R API used to clamp or accept silently now fail the same way:
+`drug_catalog.limit` above 500, `search_annotations.limit` above 1000,
+`min_samples` below 3, `label_top` above 10, more than 20 `labels`.
+All tools carry `readOnlyHint=true` except `save_gene_set`, which writes a
+collection and is marked destructive: saving again under an existing custom
+name replaces it.
+
+## Figures and source data
+
+All eight plotting tools share these optional arguments:
+
+| Argument | Default | Behaviour |
+|---|---|---|
+| `format` | `"png"` | `"png"`: inline image; `"svg"` / `"pdf"`: embedded file resource with the correct MIME type |
+| `include_plots` | `true` | Set `false` to omit image/file content and reduce the MCP response size. The R API may still render figures. |
+| `include_plot_data` | `false` | Set `true` to add `plot_data`, keyed by figure name. These are source rows, independent of the `top_n` summary limit. Large plots can return many rows. |
+
+The first content block is a JSON summary. Its `figures` manifest names each
+figure and gives its `format`, `mime_type` and `content_index`, the figure's
+zero-based position in the tool's content array. Index 0 is the summary, so
+the first figure is at index 1. Missing figures are omitted. With
+`include_plots=false` the manifest is empty; source data can still be
+requested with `include_plot_data=true`.
+
+SVG/PDF resources embed base64 file bytes in `resource.blob`. A client can
+decode and save them; rendering or a Save button depends on the client.
+Their `droma://figures/...` URIs identify the embedded content, **not download
+URLs**. The adapter does not save files or expose a file server.
+
+Cross-dataset `plot_data.grid` contains the same rows as the web CSV:
+`dataset`, `sample`, `feature`, `drug` for continuous features; `dataset`,
+`sample`, `group`, `drug` for events. The adapter reshapes the API's `pairs`
+without recalculating statistics. Other source tables come directly from R.
+
+Examples of tool arguments:
+
+```json
+{
+  "project": ["CCLE", "GDSC2"],
+  "drug": "Paclitaxel",
+  "feature": "CACNA1H",
+  "format": "svg",
+  "include_plot_data": true
+}
+```
+
+This `drug_omic_pair` call returns vector figures and their source rows.
+For a compact `batch_screen` result:
+
+```json
+{
+  "project": "CCLE",
+  "drug": "Paclitaxel",
+  "features": ["ABCB1", "CACNA1H", "TP53"],
+  "use_q": true,
+  "include_plots": false,
+  "top_n": 0
+}
+```
 
 ## Metric semantics
 
@@ -110,7 +194,7 @@ Local (stdio, no service to start):
   "mcpServers": {
     "droma": {
       "command": "/abs/path/droma/mcp/.venv/bin/python",
-      "args": ["server.py"],
+      "args": ["/abs/path/droma/mcp/server.py"],
       "env": {
         "DROMA_MCP_TRANSPORT": "stdio",
         "DROMA_DB": "/abs/path/Input/droma.sqlite",
@@ -143,6 +227,9 @@ surface). See `../deploy/README.md` for the public deployment topology.
 ## Test
 
 ```bash
+# protocol and output contracts (no API or database needed)
+.venv/bin/python -m pytest test_server.py -q
+
 # remote mode (needs a running API)
 DROMA_API_URL=http://127.0.0.1:8000 .venv/bin/python smoke_test.py
 

@@ -8,6 +8,7 @@ Requires a running plumber API (set DROMA_API_URL) and the fastmcp client.
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -31,6 +32,24 @@ def _count_images(result) -> int:
     return sum(1 for b in result.content if getattr(b, "type", None) == "image")
 
 
+def _check_figures(result, format: str = "png") -> None:
+    summary = _json_block(result)
+    figures = summary["figures"]
+    assert figures, summary
+    for figure in figures:
+        block = result.content[figure["content_index"]]
+        assert figure["format"] == format
+        if format == "png":
+            assert block.type == "image"
+            assert base64.b64decode(block.data).startswith(b"\x89PNG")
+        else:
+            assert block.type == "resource"
+            resource = block.resource.model_dump(by_alias=True)
+            assert resource["mimeType"] == {"svg": "image/svg+xml", "pdf": "application/pdf"}[format]
+            raw = base64.b64decode(resource["blob"])
+            assert (b"<svg" in raw) if format == "svg" else raw.startswith(b"%PDF-")
+
+
 async def main() -> None:
     async with Client(mcp) as client:
         tools = {tool.name for tool in await client.list_tools()}
@@ -46,6 +65,7 @@ async def main() -> None:
             "library_overview",
             "search_annotations",
             "drug_omic_pair",
+            "cross_dataset_pair",
             "batch_screen",
             "batch_screen_advanced",
             "clinical_validate",
@@ -54,7 +74,7 @@ async def main() -> None:
             "save_gene_set",
             "enrich",
         }
-        assert expected <= tools, tools
+        assert expected == tools, tools
 
         coverage = _json_block(await client.call_tool("database_coverage", {}))
         assert coverage["n_datasets"] >= 20
@@ -133,6 +153,7 @@ async def main() -> None:
         assert profile_data["n_datasets"] >= 1
         assert all("n_measured" in d for d in profile_data["datasets"])
         assert _count_images(profile) == 1
+        _check_figures(profile)
 
         # A project filter narrows the summary and the figure together; the
         # figure request carries the same filters as the table request.
@@ -160,10 +181,14 @@ async def main() -> None:
             "collection": default,
             "method": "ora",
             "genes": members["genes"][:20],
+            "format": "svg",
+            "include_plot_data": True,
         })
         enrich_data = _json_block(enrich_res)
         assert enrich_data["method"] == "ora"
         assert enrich_data["source_kind"] == "list"
+        _check_figures(enrich_res, "svg")
+        assert enrich_data["plot_data"]["ora"]
 
         # A pasted ranking splits ORA by effect sign; "positive" keeps only
         # the up half and stamps the direction on every row.
@@ -188,9 +213,10 @@ async def main() -> None:
                        for row in split["ora"])
 
         overview = await client.call_tool(
-            "library_overview", {"view": "moa"},
+            "library_overview", {"view": "moa", "format": "pdf", "include_plot_data": True},
         )
-        assert _count_images(overview) == 1
+        _check_figures(overview, "pdf")
+        assert _json_block(overview)["plot_data"]["moa"]
 
         anno = _json_block(await client.call_tool(
             "search_annotations",
@@ -209,12 +235,16 @@ async def main() -> None:
         assert pair_data["datasets"][0]["ci_lower"] < pair_data["datasets"][0]["effect"]
         assert "sample_data" not in pair_data
         assert _count_images(pair) >= 1
+        _check_figures(pair)
 
-        with_samples = _json_block(await client.call_tool(
+        sample_result = await client.call_tool(
             "drug_omic_pair",
-            {"project": "CCLE", "drug": "Paclitaxel", "feature": "CACNA1H",
-             "include_samples": True},
-        ))
+            {"project": ["CCLE"], "drug": "Paclitaxel", "feature": "CACNA1H",
+             "include_samples": True, "format": "svg", "include_plot_data": True},
+        )
+        _check_figures(sample_result, "svg")
+        with_samples = _json_block(sample_result)
+        assert with_samples["plot_data"]["scatter"]
         sample_rows = with_samples["sample_data"]["CCLE"]
         assert len(sample_rows) == with_samples["datasets"][0]["n"]
         assert any(row["sample"] == "22RV1" and row["tumor_type"] == "prostate cancer"
@@ -231,6 +261,23 @@ async def main() -> None:
         assert sum(row["event_status"] == "Recorded" for row in event_samples) == event_row["n_event"]
         assert event_pair["sample_counts"]["GDSC2"]["n_excluded"] == event_row["n_excluded"]
 
+        for feature_type, drug, feature, drug_project, omic_project in [
+            ("mRNA", "Paclitaxel", "CACNA1H", "CCLE", "CCLE"),
+            ("mutation_gene", "Dabrafenib", "BRAF", "GDSC2", "GDSC"),
+        ]:
+            cross = await client.call_tool("cross_dataset_pair", {
+                "drug_projects": [drug_project], "omic_projects": [omic_project],
+                "drug": drug, "feature": feature, "feature_type": feature_type,
+                "include_plot_data": True, "format": "svg",
+            })
+            _check_figures(cross, "svg")
+            grid = _json_block(cross)["plot_data"]["grid"]
+            assert len(grid) > 0
+            if feature_type == "mRNA":
+                assert set(grid[0]) == {"dataset", "sample", "feature", "drug"}
+            else:
+                assert {row["group"] for row in grid} == {"No record", "Event"}
+
         batch = await client.call_tool(
             "batch_screen",
             {
@@ -240,6 +287,8 @@ async def main() -> None:
                 "min_samples": 10,
                 "top_n": 5,
                 "label_top": 2,
+                "format": "svg",
+                "include_plot_data": True,
             },
         )
         batch_data = _json_block(batch)
@@ -248,7 +297,10 @@ async def main() -> None:
         # two per direction is the cap the caller asked for
         assert 0 <= batch_data["n_labelled"] <= 4
         assert batch_data["labels_unmatched"] == []
-        assert _count_images(batch) == 1
+        _check_figures(batch, "svg")
+        assert batch_data["n_returned"] == len(batch_data["top_hits"]) == 5
+        assert batch_data["truncated"]
+        assert batch_data["plot_data"]["volcano"]
 
         drugs = await client.call_tool(
             "batch_screen",
@@ -259,13 +311,15 @@ async def main() -> None:
                 "feature": "TP53",
                 "max_features": 100,
                 "top_n": 5,
+                "format": "pdf",
+                "include_plot_data": True,
             },
         )
         drugs_data = _json_block(drugs)
         assert drugs_data["direction"] == "drugs"
         assert drugs_data["feature"] == "TP53"
         assert drugs_data["n_features"] <= 100
-        assert _count_images(drugs) == 1
+        _check_figures(drugs, "pdf")
 
         advanced = await client.call_tool(
             "batch_screen_advanced",
@@ -276,6 +330,8 @@ async def main() -> None:
                 "max_features": 50,
                 "min_samples": 10,
                 "top_n": 5,
+                "format": "pdf",
+                "include_plot_data": True,
             },
         )
         advanced_data = _json_block(advanced)
@@ -289,7 +345,8 @@ async def main() -> None:
         assert all("omics_project" not in row and "drug_project" not in row
                    for row in rows)
         assert all(row["method"] == "fisher_z_reml_hk" for row in rows)
-        assert _count_images(advanced) == 1
+        _check_figures(advanced, "pdf")
+        assert advanced_data["plot_data"]["volcano"]
 
         clinical = await client.call_tool(
             "clinical_validate",
@@ -297,6 +354,7 @@ async def main() -> None:
                 "drug": "Paclitaxel",
                 "feature": "CACNA1H",
                 "tumor_type": "breast cancer",
+                "include_plot_data": True,
             },
         )
         clinical_data = _json_block(clinical)
@@ -307,6 +365,19 @@ async def main() -> None:
         assert abs(clinical_data["roc_auc"] - 0.627) < 0.02
         assert abs(clinical_data["merged_roc_auc"] - 0.682) < 0.01
         assert _count_images(clinical) == 3
+        _check_figures(clinical)
+        assert set(clinical_data["plot_data"]) == {"forest", "cohorts", "roc"}
+
+        compact = await client.call_tool("batch_screen", {
+            "project": "CCLE", "drug": "Paclitaxel",
+            "features": ["ABCB1", "CACNA1H", "TP53"],
+            "top_n": 0, "include_plots": False, "include_plot_data": True,
+        })
+        compact_data = _json_block(compact)
+        assert len(compact.content) == 1
+        assert compact_data["figures"] == []
+        assert not compact_data["truncated"]
+        assert compact_data["plot_data"]["volcano"]
 
         # Figures can be rendered for a dark background: the web front page
         # needs it and an MCP client may show them in a dark UI.
