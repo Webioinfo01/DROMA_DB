@@ -167,8 +167,10 @@ adapter that does not sit next to a checkout.
 
 ## Public deployment (one server, web + MCP)
 
-The same host serves both interfaces; the only difference is which port the
-client talks to.
+The same host serves both interfaces. A reverse proxy exposes the website
+and `/mcp` on one HTTPS domain; application ports stay on loopback. The
+running public service and nginx setup are documented in
+[server/README.md](server/README.md#exposure).
 
 ```
                     ┌──────────────────────── host ────────────────────────┐
@@ -182,8 +184,9 @@ client talks to.
   `/mcp` on the same domain by forwarding that path to 8001.
 - **TLS**: terminate it at a reverse proxy (caddy/nginx) in front of both
   ports. Do not expose 8000/8001 directly to the internet.
-- **Auth**: set `DROMA_API_KEY` (same value for both containers) and
-  export it before `docker compose up`:
+- **Auth**: the public DROMA service allows anonymous use and leaves
+  `DROMA_API_KEY` unset. For a deployment that requires a shared key, set
+  the same value for both containers before `docker compose up`:
 
   ```bash
   export DROMA_API_KEY=$(openssl rand -hex 24)
@@ -195,9 +198,9 @@ client talks to.
   it. Loopback is decided by the TCP peer address (`REMOTE_ADDR`), never
   by headers, so a remote client cannot get the exemption by forging
   `Host: 127.0.0.1`; the MCP → API hop and health checks keep working
-  without extra plumbing. An empty key leaves both interfaces open, which
-  is the right setting for a private host and the wrong one for the
-  public internet.
+  without extra plumbing. A reverse proxy on the same host also reaches
+  the API from loopback; enforce any access policy at that proxy as well.
+  An empty key allows anonymous requests to both interfaces.
 
 ### Client configuration (public MCP)
 
@@ -205,12 +208,15 @@ client talks to.
 {
   "mcpServers": {
     "droma": {
-      "url": "https://your-host/mcp",
-      "headers": { "Authorization": "Bearer <DROMA_API_KEY>" }
+      "url": "https://droma.webioinfo.top/mcp"
     }
   }
 }
 ```
+
+The public service needs no authentication headers. For a deployment with
+a shared key, add `"headers": { "Authorization": "Bearer <DROMA_API_KEY>" }`
+to the server entry.
 
 ## Local mode (user's own machine)
 

@@ -7,8 +7,9 @@ browser ──▶ :8000 plumber (R 4.5.1) ──▶ Input/*.sqlite
 MCP client ──▶ :8001 fastmcp ──▶ the same plumber process
 ```
 
-Both ports listen on `127.0.0.1` only. Nothing is reachable from outside the
-box until a tunnel or proxy is put in front of it.
+Both application ports listen on `127.0.0.1` only. Nginx serves the public
+website at <https://droma.webioinfo.top/> and MCP at
+<https://droma.webioinfo.top/mcp>.
 
 | | |
 |---|---|
@@ -81,8 +82,16 @@ That makes the server unable to run code that `main` does not have, and
 ```bash
 curl -s http://127.0.0.1:8000/api/health
 journalctl -u droma-api -n 20 --no-pager    # "pathway scores: 72 of 72 ... usable"
-curl -s -X POST http://127.0.0.1:8001/mcp -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | head -c 200
+/home/ubuntu/miniforge3/envs/droma/bin/python - <<'PY'
+import asyncio
+from fastmcp import Client
+
+async def check():
+    async with Client("http://127.0.0.1:8001/mcp") as client:
+        print("MCP tools:", len(await client.list_tools()))
+
+asyncio.run(check())
+PY
 ```
 
 The startup log line matters: a precomputed pathway table that is not usable
@@ -96,8 +105,63 @@ one plumber process, so the lock and the matrix cache are not duplicated.
 
 ## Exposure
 
-The two units bind loopback. When the tunnel or proxy exists, point it at
-`127.0.0.1:8000` (web/API) and `127.0.0.1:8001/mcp`; keep `DROMA_HOST` as it
-is. If the ports are ever opened directly, set `DROMA_API_KEY` (same value
-for the API and the MCP) — loopback callers are exempt, everything else must
-send `Authorization: Bearer <key>`.
+The public service allows anonymous use; leave `DROMA_API_KEY` unset. Both
+units keep their loopback bindings. The cloud security group allows 80 and
+443 for the proxy, plus SSH for administration; it does not need 8000/8001.
+
+The `droma.webioinfo.top` A record points to `43.128.145.87`. Nginx forwards
+`/mcp` to port 8001 and everything else to port 8000. It preserves MCP session
+headers, disables buffering for streaming, and allows 660 seconds of upstream
+idle time. Analysis submissions, writes, figure-rendering GETs and MCP calls
+share a per-IP limit of 10 requests/second with a burst of 20; excess requests
+return 429. Metadata discovery and task polling are exempt so page startup
+can fetch each dataset's options. This limits request frequency, not compute
+time. Screen jobs still use the engine's shared task queue.
+
+### First HTTPS setup
+
+Run on the server after DNS resolves and the cloud security group allows
+TCP 80/443:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends nginx certbot
+sudo install -d /var/www/letsencrypt
+sudo install -m 644 droma/deploy/server/nginx-http.conf /etc/nginx/sites-available/droma
+sudo ln -s /etc/nginx/sites-available/droma /etc/nginx/sites-enabled/droma
+sudo nginx -t
+sudo systemctl enable --now nginx
+sudo systemctl reload nginx
+
+sudo certbot certonly --webroot -w /var/www/letsencrypt \
+  -d droma.webioinfo.top --non-interactive --agree-tos \
+  --register-unsafely-without-email \
+  --deploy-hook 'nginx -t && systemctl reload nginx'
+
+sudo install -m 644 droma/deploy/server/nginx.conf /etc/nginx/sites-available/droma
+sudo nginx -t
+sudo systemctl reload nginx
+sudo systemctl enable --now certbot.timer
+```
+
+Registration uses no email; certbot's timer handles renewal and its deploy
+hook validates and reloads nginx. Keep port 80 open for renewals. Check it
+with `sudo certbot renew --dry-run --cert-name droma.webioinfo.top`.
+
+When changing proxy settings, copy `nginx.conf`, run `sudo nginx -t`, then
+reload nginx. The normal package deploy does not overwrite proxy settings.
+
+### Verify the public service
+
+```bash
+curl -I http://droma.webioinfo.top/         # 301 to HTTPS
+curl -f https://droma.webioinfo.top/api/health
+sudo systemctl is-active nginx droma-api droma-mcp
+sudo systemctl list-timers certbot.timer
+ss -tln | grep -E ':8000|:8001'           # 127.0.0.1 only
+```
+
+Connect an MCP client using Streamable HTTP at
+`https://droma.webioinfo.top/mcp`, with no authentication. Verify with
+`tools/list` (19 tools) and `tools/call database_coverage`; a raw
+`tools/list` request needs an initialized MCP session first.
