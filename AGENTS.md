@@ -70,7 +70,7 @@ git push origin main
   `droma.sqlite` 的 `sample_anno` / `CTRDB_raw`，不在 ctrdb 里。
 - **尺度口径不能混**（详见 `Input/README.md`）：
   - `*_drug_auc` 是**归一化活力 AUC**（0–1，**高 = 不敏感/耐药**），与 Sanger 官方
-    AUC **同向**，不是 AAC（2026-11-18 复核实测：`AUC <- 1 - aac/100` 载入）。
+    AUC **同向**。
     `*_drug_ic50_log10` 是 **log10(µM)**，同向（都是高 = 耐药）。两者量纲不同，
     不许混用。µM 原值用 `10 ** log10表` 还原。
   - 表达谱：`GDSC_mRNA` / `CCLE_mRNA` / `UMPDO*_mRNA` / `Xeva_mRNA` 是

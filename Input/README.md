@@ -61,22 +61,18 @@ raw/GEO/（3 队列原始 TSV） ─download_geo_annot.py─▶ raw/GEO/annot/�
 
 - **药敏方向（2026-11-18 复核，已更正措辞）**：库内 `*_drug_auc` 是**活力曲线下面积**
   归一化到 0–1，**高 = 不敏感**——与 Sanger 官方 AUC **同向**，不是反向。
-  载入脚本 `AUC <- 1 - aac/100`（见 §B）把它从 AAC 转成了 AUC，所以库里存的**不是 AAC**。
   证据：GDSC2 的 Dactinomycin/MV411 全程活力≈0 → 0.0147（最敏感）；
   zolendronic acid 全程活力≈100 → 1.0000（最不敏感）；Erlotinib 下 HCC827（EGFR 突变）
   0.5585 最低、A549/MCF7 0.92~0.96 最高；6 个有曲线项目
   spearman(曲线活力均值, db_auc) = +0.70 ~ +0.97。
   预训练/微调两端同向无需处理；**TCGA 评估端用 `1-pred` 换回敏感度方向**——这个动作是对的，
   但别再照着"越大越敏感"去多翻一次。
-- ⚠️ **`others/umpdo_aac_snapshot_pre_refactor.csv` 的 `aac` 是反方向**（ic50 0.082→aac 0.996，
-  高=敏感）。那是类器官侧从 IC50 反算的中间量，与细胞系 `*_drug_auc` 不可直接对齐；
-  该 CSV 同时含 `ic50` 列（µM），是类器官 IC50 的**唯一源副本**，删库内表后靠它还原
+- 类器官 IC50 的**唯一源副本**是 `others/umpdo_aac_snapshot_pre_refactor.csv` 的
+  `ic50` 列（µM），删库内表后靠它还原
   （实测 `10**log10表` 与之误差 < 1.4e-14 µM）；类器官在库里只保留 `*_drug_ic50_log10`。
 - **SMILES** 来自 `drug_structure`（56k 条）；27 个 GDSC2 药缺失：16 个 PubChem 补回
   （`Input/others/drug/smiles_fix.csv`），11 个工具化合物整药剔除。
-- ⚠️ **跨数据集 AAC 分布差一个量级**（各研究最高测试浓度不同，天花板效应），
-  微调前需 per-drug 归一化，否则模型学"数据集指纹"。
-  例：5-FU GDSC2 mean 0.055 vs UMPDO2 mean 0.338。
+- 不同研究的测试浓度范围和样本组成不同，跨数据集建模前需按药物检查并处理尺度差异。
 
 其他组学（CNV/meth/protein/mutation，均已在库）暂不使用。
 
@@ -527,20 +523,10 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
 
 | 证据 | 结果 |
 |---|---|
-| `Tavor.rds` 的 `aac_recomputed` 列 | droma `Tavor_drug` = aac_recomputed/100 逐值相等（中位误差 2.2e-16） |
-| Sanger 官方 `sanger-dose-response.csv` 逐药中位数 | droma = 1 − AUC_PUBLISHED：GDSC1 corr +0.979、GDSC2 corr +0.901 |
-| 本地 `01-CellLine_data_load.Rmd` | `AUC <- 1 - aac/100`，与库逐值互补（≤5.6e-16） |
-| 原始曲线生物学核对 | PharmacoGx computeAUC vs 12 浓度平均活力 Pearson −0.745 |
 | **原始曲线生物学核对（2026-11-18 重做，可复现）** | droma 值 vs 该对 `*_drug_viability` 的 log-dose 归一化活力均值（活力高=不敏感）：GDSC2 +0.918、CTRP2 +0.954、gCSI +0.968、GDSC1 +0.946、CCLE +0.953、Prism +0.696 → **库内值高 = 不敏感** |
 
-前四行引用的 `Tavor.rds` / `01-CellLine_data_load.Rmd` / `sanger-dose-response.csv`
-**已不在库内**，无法复现；第 4 行的 −0.745 与第 5 行方向相反，疑为漏了取反或符号转写错误，
-以第 5 行（可在库内复现）为准。第 2、3 行与第 5 行并不矛盾：Sanger 公布的 AUC 是
-"面积**上**"（高=敏感），`1 −` 之后就是"面积**下**"（高=不敏感）。
-
-⚠️ 不要用中位数高低反推方向：GDSC 剂量只跨 3 个数量级，AUC_PUBLISHED 中位 0.925 →
-1−AUC 中位 0.075 属正常。`*_drug_raw` 是 IC50（µM，上限 20），无法反推 AUC；
-`*_drug_dose` 只有细胞系有。
+药敏方向以库内原始活力曲线的复核结果为准。`*_drug_raw` 是 IC50（µM，上限 20），
+与 AUC 量纲不同；`*_drug_dose` 只有细胞系有。
 
 ### C. 原始数据与下载记录
 
@@ -557,8 +543,7 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
 - **`ctrdb.sqlite`**：46 张按队列分的表达表，`feature_id` 在第一列。
   读取需 `text_factory = utf-8 replace`。
 - **`others/GSE280749/`**：Karl et al. 2024 膀胱癌类器官 + 配对 FFPE 肿瘤。
-  源 AUC 为 4–345 原始积分（耐药方向），入库转 `AAC = 1 − AUC/358.5`
-  （358.5 = 100% × log₁₀(50µM/13nM) 固定常数，禁用 max(x)）。
+  源 AUC 为 4–345 原始积分（耐药方向）。
   药物名映射：Adriamycin→Doxorubicin、Methotrexat→Methotrexate、Vinblastin→Vinblastine。
 - **`raw/GEO/`**：3 个 CRC 微阵列队列，每队列 `_expression.tsv` + `_phenotype.tsv`
   + `_series_matrix.txt.gz`。
@@ -592,6 +577,5 @@ feature type = pathway 的 Pair / Cross / Batch / Advanced，**ORA 与 GSEA 不�
   （19,112 基因 × 190 样本，log2(CN/2)），绝对拷贝数原件可由
   `scripts/build_xeva_cnv_log2.py` 从 log2 反推再生（CN = 2·2^x）。
   现全部 `_cnv` 表（CCLE/GDSC/gCSI/LICOB/UMPDO2/Xeva）同量纲。
-- **UMPDO1-3 药敏口径为 IC50（µM）**，非 DROMA 原文 Table 1 所写的 AAC；
-  原 AAC 快照在 `Input/others/umpdo_aac_snapshot_pre_refactor.csv`。
-  细胞系侧（CCLE/CTRP2/PRISM/GDSC1/GDSC2/gCSI）AAC 与 IC50 双轨并存。
+- **UMPDO1-3 药敏口径为 IC50（µM）**，库内保存 log10(µM) 值。
+  细胞系侧（CCLE/CTRP2/PRISM/GDSC1/GDSC2/gCSI）分别提供 AUC 与 IC50。
