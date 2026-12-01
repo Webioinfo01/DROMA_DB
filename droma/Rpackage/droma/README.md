@@ -6,13 +6,15 @@ statistics and figures; the HTTP layers are thin adapters.
 
 ## Install
 
-```r
-# from the repository root
-install.packages(c("DBI", "RSQLite", "effsize", "meta", "metafor",
-                   "ggplot2", "base64enc", "rlang", "plumber", "jsonlite"))
-# install.packages("devtools")
-devtools::install("droma/Rpackage/droma")
+From the repository root:
+
+```bash
+Rscript -e 'install.packages("remotes", repos = "https://cloud.r-project.org"); remotes::install_deps("droma/Rpackage/droma", dependencies = NA, repos = "https://cloud.r-project.org")'
+bash droma/scripts/install-r-package.sh
 ```
+
+See the [project quick start](../../../README.md#run-locally) for web/API
+dependencies and the [data guide](../../../Input/README.md) for the databases.
 
 ## Connect
 
@@ -99,4 +101,4 @@ Tests use `Input/droma.sqlite` (via `DROMA_TEST_DB`) and
 `Input/ctrdb.sqlite`. Cache-isolation tests create temporary databases and do
 not require the archived paper snapshot in
 `Input/snapshots/droma_v1.0.0.sqlite`. Golden anchors are listed in
-`../../README.md`.
+[`../../README.md`](../../README.md#golden-anchors).

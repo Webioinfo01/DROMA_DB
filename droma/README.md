@@ -1,5 +1,7 @@
 # droma module
 
+> Project overview: [English](../README.md) | [Chinese](../README.zh-CN.md)
+
 DROMA (Drug Response Omics association MAp) — single-package drug–omic
 analysis stack: one engine, three interfaces.
 
@@ -41,8 +43,8 @@ diverge. Each interface is tuned for its audience:
 
 ## Three interfaces, one engine
 
-Each interface is tuned for its audience but exposes the same capability set,
-so nothing is web-only or MCP-only:
+The interfaces share the core analyses. The matrix below records coverage,
+including additional plots available directly in R:
 
 | Capability | Web (interactive) | R (programmers) | HTTP | MCP (AI clients) |
 |---|---|---|---|---|
@@ -299,55 +301,17 @@ by `sign(effect) * -log10(p)`.
 droma_database/droma/
 ├── Rpackage/droma/         # the R package (R/, tests/, inst/api, inst/web)
 ├── mcp/                    # fastmcp adapter (server.py, smoke_test.py)
-├── deploy/                 # Dockerfile.api, Dockerfile.mcp, docker-compose.yml
-└── docs/                   # function map, design notes
+├── admin/                  # private service-monitoring console
+├── deploy/                 # Docker and bare-metal deployment
+├── docs/                   # function map, design notes
+└── scripts/                # local stack, tests and utilities
 ```
 
-Databases stay in the repository's `Input/` directory. The frozen paper
-snapshot and its MANIFEST live in `Input/snapshots/`; service code holds no
-database copies. Tests use temporary databases for cache isolation and do not
-require the archived snapshot.
-
-### Local source and service checkpoint
-
-On the development Mac, the full repository is at
-`~/Desktop/Project/phd/droma/droma_database`. Make changes and commits there.
-`~/Desktop/Project/phd/dromas` is a sparse worktree at a fixed commit, keeping
-the R package, MCP adapter, scripts and service documentation. Its
-`Input/{droma,ctrdb,pathway}.sqlite` files link to the main repository; built-in
-GMT files link there too. Its Python environment, custom gene sets and logs
-are local. The pinned commit and dependency versions are recorded in
-`scratch/checkpoint.json` and `scratch/checkpoint-requirements.txt`.
-
-The checkpoint shares live data. Source edits in the main repository do not
-change its code, but database updates require stopping and restarting it and
-must remain compatible with that code. The worktree also uses the system R
-dependencies; their versions are recorded, not isolated.
-
-The checkpoint uses the usual local endpoints: web/API `:8760`, MCP `:8001`
-and panel `:8010`. Start or stop it from its root with
-`bash dromas/scripts/dev-stack.sh start` or `stop`. The checkpoint still uses
-the old package name and `DROMAS_*` settings until it is explicitly updated.
-For a separate development stack, run from the full repository:
-
-```bash
-DROMA_PORT=8761 DROMA_MCP_PORT=8002 DROMA_PANEL_PORT=8011 \
-  bash droma/scripts/dev-stack.sh start
-# Use the same port variables with `stop` or `status`.
-```
-
-Update the checkpoint only after the main repository's changes are committed
-and verified: stop its services, check out the chosen commit explicitly,
-refresh its dependency record and restart it. A normal main-branch commit or
-pull leaves the checkpoint at its existing commit.
-
-### Migrating from DROMAS
-
-Load the package with `library(droma)`, change `dromas_*` function calls to
-`droma_*`, and change `DROMAS_*` environment variables to `DROMA_*`. Update
-source and MCP paths from `dromas/` to `droma/`. The health response now uses
-`droma_version`; HTTP routes and MCP tool names remain the same. Existing
-scripts and deployment configurations using the old names must be updated.
+Databases stay in the repository's `Input/` directory. Download the three
+SQLite files from the [Zenodo record](https://zenodo.org/records/24709485) using
+the instructions in [`Input/README.md`](../Input/README.md). Service code holds
+no database copies. Tests use temporary databases for cache isolation and do
+not require the archived snapshot.
 
 ## Database write/read handshake
 
@@ -388,6 +352,11 @@ user needs only the R package, the databases and one stdio config line.
 
 ## Quick start
 
+The public endpoints are <https://droma.webioinfo.top> (website) and
+<https://droma.webioinfo.top/mcp> (MCP). For a local installation, follow the
+[project quick start](../README.md#run-locally), download the three databases
+into `Input/`, and run the commands below from the repository root.
+
 ```bash
 # 0) R package
 #    Started from this checkout, the API loads the source tree itself
@@ -427,6 +396,24 @@ request. After changing R, restart the API, or the page will show the new
 controls while the old engine answers them.
 
 Docker: see `deploy/README.md` (`docker compose up -d --build`).
+
+### Optional analysis packages
+
+The API needs `plumber`, `pkgload` and `jsonlite` in addition to the package's
+required dependencies. Built-in gene-set discovery uses GMT files generated
+by `Rscript droma/scripts/make-msigdb-gmt.R` after installing `msigdbr`.
+
+For ORA/GSEA enrichment, install `clusterProfiler`. For pathway scores that
+are absent from the precomputed `pathway.sqlite`, install `GSVA` and
+`BiocParallel`:
+
+```r
+install.packages("BiocManager", repos = "https://cloud.r-project.org")
+BiocManager::install(c("clusterProfiler", "GSVA", "BiocParallel"))
+```
+
+Use a Bioconductor release compatible with your R version. These packages are
+optional for analyses that do not use their features.
 
 ### Seeing a web or code change immediately
 
@@ -532,7 +519,7 @@ a second log. `log10_ic50` loads also expose the censoring flag from
 boundary values, so `censor_filter = "measured"` is available when only
 measured / interpolated values should contribute.
 
-Coverage on the current database: `auc` in 17 projects, `log10_ic50` in 9
+Coverage on the current database: `auc` in 17 projects, `log10_ic50` in 10
 (UMPDO1/2/3 are IC50-only).
 
 ## Analysis surface (v1)

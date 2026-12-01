@@ -34,23 +34,22 @@ roughly 15–25 minutes; later builds reuse the layer cache.
 
 | Service | `mem_limit` | Typical RSS |
 |---|---:|---:|
-| `api` | 512 MB | 250–450 MB (18k-gene screen peaks around 450 MB) |
+| `api` | 2 GB | Depends on loaded matrices; the matrix cache is capped at 60% of the container limit |
 | `mcp` | 128 MB | 40–70 MB |
 
-The compose file enforces both limits. If the host is smaller than ~1 GB,
-raise `api.mem_limit` rather than lowering it: the full transcriptome screen
-needs the matrix in memory.
+The compose file enforces both limits. Allow additional memory for the host
+and other services; transcriptome-wide screens need room for their matrices.
 
 ## Pathway scores
 
 `Input/pathway.sqlite` holds the precomputed GSVA scores (one table per
 dataset and gene-set collection). It sits next to `droma.sqlite`, so the
 existing `/data` mount already serves it as `/data/pathway.sqlite`; no extra
-volume is needed. `droma_gsva_scores()` looks for it there, then falls back
-to `DROMA_PATHWAY_DB`. The image does not install GSVA: pathway features read
-the precomputed tables, and a collection that was never built is reported as
-such instead of being computed. Rebuild the file with
-`Rscript Input/scripts/make_pathway_sqlite.R` and restart the API.
+volume is needed. `DROMA_PATHWAY_DB` overrides the default path. The image
+does not install GSVA: pathway features require compatible precomputed
+tables. Download `pathway.sqlite` with the other databases from
+[Zenodo](https://zenodo.org/records/24709485); see the
+[data guide](../../Input/README.md).
 
 ## Database mounting
 
@@ -72,6 +71,8 @@ mount. To use it, override `DROMA_DB`:
 
 ## Gene sets
 
+Generate the built-in GMT collections from the repository root with
+`Rscript droma/scripts/make-msigdb-gmt.R` after installing `msigdbr`.
 Pathway scores and enrichment read GMT collections from
 `$DROMA_MSIGDB_DIR` (default: `Input/others/gene/msigdb`, mounted read-only
 with the rest of `Input`). Collections saved from the web page are written to
@@ -94,7 +95,7 @@ MSigDB is CC BY 4.0 — keep the attribution in any redistribution. The
 `KEGG_LEGACY` / `KEGG_MEDICUS` subsets carry extra conditions.
 
 Pathway scores come from `pathway.sqlite` next to the database (or
-`DROMA_PATHWAY_DB`), built by `Input/scripts/make_pathway_sqlite.R`. They are
+`DROMA_PATHWAY_DB`), distributed in the Zenodo archive. They are
 read like any other matrix, not loaded as a block: a pair analysis reads only
 the pathway rows it names (about 50 ms against 5 s for the largest whole
 table), and a screen keeps its score table in the matrix cache under the same
@@ -132,9 +133,9 @@ individual commands, for a setup outside this checkout:
 DROMA_DB=$PWD/Input/droma.sqlite \
 DROMA_CTRDB=$PWD/Input/ctrdb.sqlite \
 DROMA_MSIGDB_DIR=$PWD/Input/others/gene/msigdb \
-# DROMA_MATRIX_CACHE_MB=800   # matrices the process keeps (0 turns it off)
 DROMA_PORT=8000 \
 Rscript droma/Rpackage/droma/inst/api/plumber.R
+# DROMA_MATRIX_CACHE_MB=800 sets the matrix cache budget (0 disables it).
 
 # MCP
 cd droma/mcp
