@@ -19,13 +19,14 @@ DROMA（Drug Response Omics association MAp）数据资产驱动的药物响应�
 上表路径，图表输出到论文目录。迁移记录见
 `docs/plans/2026-11-30-article-onedrive-migration.md`。
 
-本机只保留上表主仓的 worktree，本地分支保留 `main`、`server`。
-旧的 `~/Desktop/Project/phd/dromas` 和 `~/Desktop/Project/phd/dromas_2`
-worktree 已于 2026-12-01 移除。旧服务检查点提交
-`8aa002c8535a723afb812c08ec62f59e6f0f1bec` 是 `main` 的祖先，代码本体留在
-main 历史里（`git checkout 8aa002c` 可复现旧检查点），原来的
-`backup/dromas-2026-11-29` 分支已于 2026-12-01 删除；环境记录 `checkpoint.json`
-和 `checkpoint-requirements.txt` 已保存到主仓本地
+本机只保留上表主仓的 worktree，本地分支保留 `main`、`server`；
+GitHub 远端同样只剩这两条分支。旧的 `~/Desktop/Project/phd/dromas` 和
+`~/Desktop/Project/phd/dromas_2` worktree 已于 2026-12-01 移除。旧服务检查点提交
+`8aa002c8535a723afb812c08ec62f59e6f0f1bec` 和旧 `dromas_2` 快照
+`8bd58dbbb0e3244ea0ba6973b6fd0eb915006ad8` 都是 `main` 的祖先，代码本体留在
+main 历史里（按 SHA checkout 即可复现），原来的
+`backup/dromas-2026-11-29` 和 `opt/dromas_2` 分支已于 2026-12-01 删除；
+环境记录 `checkpoint.json` 和 `checkpoint-requirements.txt` 已保存到主仓本地
 `scratch/backups/worktrees/dromas-2026-11-29/`（不入 Git）。
 数据库仍放在主仓 `Input/`。
 
