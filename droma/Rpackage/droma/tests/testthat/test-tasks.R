@@ -34,8 +34,8 @@ test_that("a task is a record in an environment, and its progress advances", {
   expect_type(id, "character")
   task <- get(id, envir = droma:::.droma_tasks)
   expect_type(task, "environment")
-  # no slice has run yet
-  expect_identical(droma:::.droma_task_status(id)$status, "queued")
+  # no slice has run yet: the submit took the slot, so it is running
+  expect_identical(droma:::.droma_task_status(id)$status, "running")
   droma:::.droma_task_run_to_end(id)
   status <- droma:::.droma_task_status(id)
   expect_identical(status$status, "done")
@@ -171,26 +171,130 @@ test_that("a cancelled advanced task keeps the combinations it finished", {
   expect_gt(res$n_pending, 0L)
 })
 
-test_that("only advanced and cross run as tasks; one at a time", {
+test_that("a different screen queues behind the running one and runs in order", {
+  clear_tasks()
+  first <- droma:::.droma_task_submit("advanced", advanced(), con)
+  second <- droma:::.droma_task_submit("advanced", advanced("CCLE"), con)
+  third <- droma:::.droma_task_submit("cross", cross(), con)
+  expect_false(identical(second, first))
+  expect_false(identical(third, second))
+  # the first submit takes the slot at once; the others wait behind it
+  expect_identical(droma:::.droma_task_status(first)$status, "running")
+  expect_identical(droma:::.droma_task_status(first)$queue_position, 0L)
+  expect_identical(droma:::.droma_task_status(second)$queue_position, 1L)
+  expect_identical(droma:::.droma_task_status(third)$queue_position, 2L)
+  # a twin of a queued screen attaches to it, not to the one before it
+  expect_identical(droma:::.droma_task_submit("cross", cross(), con), third)
+  # the first runs to its end; the other two are still waiting
+  droma:::.droma_task_run_to_end(first)
+  expect_identical(droma:::.droma_task_status(first)$status, "done")
+  expect_true(droma:::.droma_task_status(second)$status %in% c("queued", "running"))
+  expect_identical(droma:::.droma_task_status(second)$queue_position, 0L)
+  expect_identical(droma:::.droma_task_status(third)$queue_position, 1L)
+  droma:::.droma_task_run_to_end(second)
+  expect_identical(droma:::.droma_task_status(third)$queue_position, 0L)
+  expect_identical(length(droma:::.droma_tasks_active()), 1L)
+  droma:::.droma_task_run_to_end(third)
+  expect_identical(droma:::.droma_tasks_active(), character(0))
+})
+
+test_that("when the running screen ends, the next queued one starts by itself", {
+  clear_tasks()
+  # run every scheduled callback at once, as a very fast event loop would
+  immediate <- function(f) f()
+  first <- droma:::.droma_task_submit("advanced", advanced(), con, schedule = immediate)
+  second <- droma:::.droma_task_submit("advanced", advanced("CCLE"), con)
+  # the first ran to its end on submit; the second, which has no scheduler,
+  # was promoted and waits for the caller to drive its slices
+  expect_identical(droma:::.droma_task_status(first)$status, "done")
+  expect_identical(droma:::.droma_task_status(second)$status, "running")
+  droma:::.droma_task_run_to_end(second)
+  expect_identical(droma:::.droma_task_status(second)$status, "done")
+})
+
+test_that("the next queued screen is scheduled when the running one ends", {
+  clear_tasks()
+  scheduled <- character(0)
+  note <- function(id) function(f) {
+    if (!id %in% scheduled) scheduled <<- c(scheduled, id)
+    f()
+  }
+  first <- droma:::.droma_task_submit("advanced", advanced(), con)
+  second <- droma:::.droma_task_submit("advanced", advanced("CCLE"), con,
+                                       schedule = note("second"))
+  expect_identical(scheduled, character(0))
+  droma:::.droma_task_run_to_end(first)
+  expect_identical(scheduled, "second")
+  expect_identical(droma:::.droma_task_status(second)$status, "done")
+})
+
+test_that("a screen that runs too long is stopped like a user stop", {
+  clear_tasks()
+  skip_if_not(exists("local_mocked_bindings", envir = asNamespace("testthat")),
+              "testthat too old for local_mocked_bindings")
+  testthat::local_mocked_bindings(
+    .droma_task_max_seconds = function() 0, .package = "droma"
+  )
+  id <- droma:::.droma_task_submit("advanced", advanced(), con)
+  droma:::.droma_task_run_to_end(id)
+  s <- droma:::.droma_task_status(id)
+  expect_identical(s$status, "cancelled")
+  expect_match(s$message, "time limit")
+  expect_identical(droma:::.droma_tasks_active(), character(0))
+})
+
+test_that("a full queue refuses a new screen and says how long it is", {
+  clear_tasks()
+  skip_if_not(exists("local_mocked_bindings", envir = asNamespace("testthat")),
+              "testthat too old for local_mocked_bindings")
+  # one waiting screen is the most this queue holds
+  testthat::local_mocked_bindings(
+    .droma_task_queue_capacity = function() 1L, .package = "droma"
+  )
+  first <- droma:::.droma_task_submit("advanced", advanced(), con)
+  second <- droma:::.droma_task_submit("advanced", advanced("CCLE"), con)
+  # a twin still attaches to a queued screen when the queue is full
+  expect_identical(droma:::.droma_task_submit("advanced", advanced("CCLE"), con), second)
+  full <- tryCatch(droma:::.droma_task_submit("cross", cross(), con),
+                   droma_task_queue_full = identity)
+  expect_s3_class(full, "droma_task_queue_full")
+  expect_match(conditionMessage(full), "1 waiting")
+  expect_identical(length(droma:::.droma_tasks_active()), 2L)
+  # a stopped waiter makes room for the next one
+  expect_true(droma:::.droma_task_cancel(second))
+  expect_type(droma:::.droma_task_submit("cross", cross(), con), "character")
+  expect_identical(length(droma:::.droma_tasks_active()), 2L)
+})
+
+test_that("a queued screen that is stopped leaves the queue without running", {
+  clear_tasks()
+  first <- droma:::.droma_task_submit("advanced", advanced(), con)
+  second <- droma:::.droma_task_submit("advanced", advanced("CCLE"), con)
+  third <- droma:::.droma_task_submit("cross", cross(), con)
+  expect_true(droma:::.droma_task_cancel(second))
+  expect_identical(droma:::.droma_task_status(second)$status, "cancelled")
+  expect_identical(droma:::.droma_task_status(third)$queue_position, 1L)
+  droma:::.droma_task_run_to_end(first)
+  expect_true(droma:::.droma_task_status(third)$status %in% c("running", "done"))
+  droma:::.droma_task_run_to_end(third)
+  expect_identical(droma:::.droma_task_status(third)$status, "done")
+})
+
+test_that("only the supported screen kinds run as tasks", {
   clear_tasks()
   expect_error(droma:::.droma_task_submit("pair", list(), con), "advanced.*cross")
-  id <- droma:::.droma_task_submit("advanced", advanced(), con)
-  # the same request again attaches to the task in flight
-  expect_identical(droma:::.droma_task_submit("advanced", advanced(), con), id)
-  # a different request is refused, and told which task holds the process
-  busy <- tryCatch(droma:::.droma_task_submit("advanced", advanced("CCLE"), con),
-                   droma_task_busy = identity)
-  expect_s3_class(busy, "droma_task_busy")
-  expect_identical(attr(busy, "task_id") %||% busy$task_id, id)
-  expect_identical(length(droma:::.droma_tasks_active()), 1L)
+})
+
+test_that("a single-dataset task preserves the synchronous result and its exports", {
+  clear_tasks()
+  params <- list(project = "CCLE", drug = "Paclitaxel", max_features = 7L,
+                 plot_data = FALSE, top_n = 0L)
+  id <- droma:::.droma_task_submit("batch", params, con)
   droma:::.droma_task_run_to_end(id)
-  expect_identical(droma:::.droma_tasks_active(), character(0))
-  # the slot is free again
-  next_id <- droma:::.droma_task_submit("advanced", advanced("CCLE"), con)
-  expect_false(identical(next_id, id))
-  expect_true(droma:::.droma_task_cancel(next_id))
-  droma:::.droma_task_drain(next_id)
-  expect_identical(droma:::.droma_tasks_active(), character(0))
+  expect_identical(droma:::.droma_task_result(id), droma_api_batch(con, params))
+  result <- droma:::.droma_task_result(id, plot_data = TRUE, format = "svg")
+  expect_equal(nrow(result$plot_data$volcano), 7L)
+  expect_match(rawToChar(base64enc::base64decode(result$plots$volcano)), "<svg", fixed = TRUE)
 })
 
 test_that("a failing task reports the error and releases the slot", {

@@ -42,6 +42,22 @@ Use `top_n=0` for the complete tested table. `batch_screen_advanced` also
 reports `n_single_returned` and `single_truncated` for its one-dataset rows.
 When a screen produces no rows, `reason` carries the engine's explanation.
 
+On the public server, `batch_screen`, `batch_screen_advanced` and
+`cross_dataset_pair` submit to the same FIFO queue as the website. One
+screen runs and at most twenty wait. Every source IP has two unfinished
+slots and ten new screens per rolling minute, shared across both interfaces;
+users on the same NAT share the quota. Only the submitting client can
+cancel its task. Identical submissions from that client reuse its active
+task. A full queue or quota returns a clear error; do not retry in a loop.
+
+The server's execution budget is 600 s per screen; Advanced yields between
+slices, while Single Batch and Cross compute one slice. Native code without
+R interrupt checks may overrun until it returns. The adapter also bounds
+queueing plus execution by `DROMA_MCP_QUEUE_WAIT` (default 600 s) and cancels
+its unfinished task on expiry. Use fewer datasets or `max_features` for an
+exploratory run. Direct synchronous screening/enrichment HTTP routes refuse
+work while queued screens are active and have a 120 s R execution budget.
+
 For enrichment, pass the screen parameters in `source` so the R engine uses
 the full ranking. For clinical validation, discover drugs and tumor types
 with `list_clinical_options` and use `clinical_validate`.

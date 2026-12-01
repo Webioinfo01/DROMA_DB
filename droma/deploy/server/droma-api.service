@@ -23,6 +23,13 @@ Environment=DROMA_GENESETS_DIR=/home/ubuntu/droma/Input/others/gene/msigdb/custo
 # One default advanced screen reads about 700 MB of matrices; the cache caps
 # itself at 60% of this value, and the box has 3.6 GB in total.
 Environment=DROMA_MATRIX_CACHE_MB=700
+# Screens queue behind the one running slot. At most this many wait; a submit
+# past it is refused with 429 instead of queueing for a turn it may not reach.
+# A screen running longer than the limit is stopped with what it computed.
+# The defaults are the same; they are written here so the limits are visible
+# next to the memory they protect.
+Environment=DROMA_TASK_QUEUE_MAX=20
+Environment=DROMA_TASK_MAX_SECONDS=600
 # Live GSVA is minutes to an hour per dataset here; this only bounds the
 # workers a collection rebuild may use.
 Environment=DROMA_GSVA_WORKERS=2

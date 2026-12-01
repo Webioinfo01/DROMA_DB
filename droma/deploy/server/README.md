@@ -18,6 +18,7 @@ The private administrator console is at `/admin/`; see
 | checkout | `/home/ubuntu/droma` (branch `server`, read-only deploy key) |
 | environment | `~/miniforge3/envs/droma` (conda-forge, no compilation) |
 | data | `/home/ubuntu/droma/Input/` (not in git) |
+| public site | `/var/www/droma/current` (atomic release symlink; stamped HTML and installed web assets) |
 | units | `droma-api.service`, `droma-mcp.service` |
 | deploy | `bash droma/deploy/server/deploy.sh` |
 
@@ -101,9 +102,34 @@ silently falls back to computing on request, which on two cores is minutes to
 an hour. `72 of 72` means the server was built against the same data as the
 mac.
 
-One screen runs at a time; the task lock makes a second web submit wait and
-makes the MCP adapter queue (up to `DROMA_MCP_QUEUE_WAIT`). Both units share
-one plumber process, so the lock and the matrix cache are not duplicated.
+One screen runs at a time. The task store queues the rest in the order
+they arrived: a submit answers at once with the task's id, the status
+carries the position in the queue, and the next in line starts by itself
+when the slot frees. Both units share one plumber process, so the queue and
+the matrix cache are not duplicated. The queue holds at most
+`DROMA_TASK_QUEUE_MAX` waiters (20); past that a submit is refused with 429
+at once. A screen that runs longer than `DROMA_TASK_MAX_SECONDS` (600)
+since it took the slot is stopped like a user stop, keeping what it
+computed. Deadline checks run between slices and at R interrupt checks;
+non-interruptible native code may overrun until it returns. Single Batch
+and Cross run as one slice and can delay other API requests during it.
+
+Every source IP can hold at most two unfinished jobs and start ten new
+screens per rolling minute, shared across web and MCP. The MCP adapter
+forwards the original address; only loopback proxy requests can set it at
+the R boundary. People behind the same NAT share these quotas. Identical
+parameters from the same client attach to its existing task; separate
+clients get separate cancellation handles. Only the submitting client can
+cancel a task. Completed, cancelled and failed tasks share the same eight
+result slots; restart clears all task state.
+
+`DROMA_MCP_QUEUE_WAIT` (600) bounds total queueing and execution for a screen
+call, below nginx's 660 s idle timeout. Expiry cancels that client's task.
+Synchronous `/api/batch`, `/api/batch_advanced`, `/api/cross` and `/api/enrich`
+refuse new work with 429 while the screen queue is active; when idle they
+have an R execution budget of 120 s. HTTP callers can submit a `batch`,
+`advanced` or `cross` task and poll for progress instead. The proxy timeout
+is a connection limit; the R deadline is what interrupts computation.
 
 ## Exposure
 
@@ -112,13 +138,23 @@ units keep their loopback bindings. The cloud security group allows 80 and
 443 for the proxy, plus SSH for administration; it does not need 8000/8001.
 
 The `droma.webioinfo.top` A record points to `43.128.145.87`. Nginx forwards
-`/mcp` to port 8001 and everything else to port 8000. It preserves MCP session
+`/mcp` to port 8001 and `/api/` to port 8000. It serves the complete public
+site (including stamped `index.html`, CSS, JS, fonts and images) from
+`/var/www/droma/current`. `deploy.sh` stages a release from the installed
+package, stamps the asset hashes and atomically switches that symlink.
+The homepage remains available while R computes or restarts. Assets use
+`no-cache` for revalidation, including unversioned URLs. Nginx preserves MCP session
 headers, disables buffering for streaming, and allows 660 seconds of upstream
 idle time. Analysis submissions, writes, figure-rendering GETs and MCP calls
-share a per-IP limit of 10 requests/second with a burst of 20; excess requests
-return 429. Metadata discovery and task polling are exempt so page startup
-can fetch each dataset's options. This limits request frequency, not compute
-time. Screen jobs still use the engine's shared task queue.
+share a per-IP limit of 10 requests/second with a burst of 20; starting a
+screen (`POST /api/tasks`, `/api/batch*`, `/api/cross`, `/api/enrich`) is
+additionally limited to 10 per minute per IP; the synchronous screen
+endpoints time out at the proxy after 135 s (15 s beyond R's deadline).
+Excess requests return 429.
+Metadata discovery and task polling are exempt from the per-second limit so
+page startup can fetch each dataset's options and a queued page can watch
+its turn. These limits bound request frequency, not compute time; compute
+is bounded by the engine's queue, its capacity and the screen time limit.
 
 ### First HTTPS setup
 
@@ -141,6 +177,7 @@ sudo certbot certonly --webroot -w /var/www/letsencrypt \
   --deploy-hook 'nginx -t && systemctl reload nginx'
 
 sudo install -m 644 droma/deploy/server/nginx.conf /etc/nginx/sites-available/droma
+# Run deploy.sh first to stage /var/www/droma/current from the installed package.
 sudo nginx -t
 sudo systemctl reload nginx
 sudo systemctl enable --now certbot.timer

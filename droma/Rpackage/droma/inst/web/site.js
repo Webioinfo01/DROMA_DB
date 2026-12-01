@@ -151,37 +151,22 @@ function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// Submit a task. One screen runs at a time on the server, so a submit that
-// arrives while another screen runs is refused with 409 and the id of the
-// one holding the process; this waits for that one and asks again, which is
-// what the synchronous endpoints did by blocking. A screen of the same
-// request returns the running task's id instead, so a reload joins the work.
-// A submit keeps asking for ten minutes: a cold screen is 20-50 s on a small
-// server, and a page that gave up at two reported "busy" while it was next
-// in line. This is the same patience DROMA_MCP_QUEUE_WAIT gives the MCP
-// adapter (mcp/server.py).
-async function submitTask(body, onProgress, signal) {
-  const deadline = Date.now() + 600000;
-  let lastMessage = "";
-  for (;;) {
-    // a stop asked for while waiting for a slot: nothing has run, so there is
-    // nothing to hand back
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    const res = await fetch("/api/tasks", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body)
-    });
-    const reply = await res.json().catch(() => ({}));
-    if (res.ok) return reply.task_id;
-    if (res.status !== 409) {
-      throw new Error(reply.message || `The server returned HTTP ${res.status}.`);
-    }
-    lastMessage = reply.message || lastMessage;
-    if (Date.now() > deadline) throw new Error(lastMessage || "The server is busy.");
-    if (onProgress) onProgress({ stage: "waiting", progress: 0, status: "waiting" });
-    await delay(400);
-  }
+// Submit a task. The server runs one screen at a time and queues the rest
+// in the order they arrived, so a submit answers at once with the task's
+// id; whether it is running or waiting is in the status the page polls.
+// A screen of the same request returns the existing task's id instead, so
+// a reload joins the work. A full queue is refused outright (429) rather
+// than made to wait for a turn it may never reach.
+async function submitTask(body, signal) {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  const res = await fetch("/api/tasks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const reply = await res.json().catch(() => ({}));
+  if (res.ok) return reply.task_id;
+  throw new Error(reply.message || `The server returned HTTP ${res.status}.`);
 }
 
 // A screen run as a task: submit, poll, then hand back the response the
@@ -198,12 +183,12 @@ async function runTask(kind, payload, signal, onProgress) {
         .catch(() => {});
     }
   };
-  // The stop can arrive before the task has an id: the submit waits for a
-  // free slot. The cancel goes out as soon as the id is known, so the work
-  // does not run on after the reader asked for it to stop.
+  // The stop can arrive before the task has an id; the cancel goes out as
+  // soon as the id is known, so the work does not run on after the reader
+  // asked for it to stop.
   signal.addEventListener("abort", stopOnServer, { once: true });
   try {
-    taskId = await submitTask({ kind, params: payload }, onProgress, signal);
+    taskId = await submitTask({ kind, params: payload }, signal);
     const path = `/api/tasks/${encodeURIComponent(taskId)}`;
     if (stopped || signal.aborted) {
       await fetch(`${path}/cancel`, { method: "POST", keepalive: true }).catch(() => {});
@@ -222,16 +207,18 @@ async function runTask(kind, payload, signal, onProgress) {
           // "cancelled" is reported once the pooling has run, so a missing
           // result means the screen was stopped before it computed anything
           if (state.status !== "cancelled") throw error;
-          return { task_id: taskId, stopped: true, empty: true };
+          return { task_id: taskId, stopped: true, empty: true, stop_reason: state.message };
         }
         body.task_id = taskId;
         body.stopped = state.status === "cancelled";
+        body.stop_reason = state.message;
         return body;
       }
       if (state.status === "error") throw new Error(state.message || "The screen failed.");
       if (state.status === "missing") throw new Error("The screen is no longer on the server.");
-      // 400 ms while it runs; a stopped screen is pooled in a slice or two
-      await delay(state.status === "cancelling" ? 150 : 400);
+      // 400 ms while it runs; a waiting screen polls gently, as it may wait
+      // minutes; a stopped screen is pooled in a slice or two
+      await delay(state.status === "queued" ? 1000 : state.status === "cancelling" ? 150 : 400);
     }
   } finally {
     signal.removeEventListener("abort", stopOnServer);
@@ -247,8 +234,11 @@ function setTaskStatus(id, state) {
   node.dataset.task = "1";
   const pct = Math.round((state.progress || 0) * 100);
   const stopping = state.status === "cancelling" || state.status === "cancelled";
-  const label = state.stage === "waiting"
-    ? "Waiting for another screen to finish…"
+  const ahead = Number(state.queue_position || 0);
+  const label = state.status === "queued"
+    ? ahead
+      ? `Queued: ${fmt(ahead)} screen${ahead === 1 ? "" : "s"} ahead of this one…`
+      : "Queued: starting as soon as the server hands over…"
     : state.stage === "loading"
       ? `Reading data: ${fmt(state.done)} of ${fmt(state.total)} tables`
       : stopping
@@ -2604,8 +2594,10 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
       ? currentCollection("cross") : undefined
   };
   const data = await runTask("cross", payload, signal,
-    state => report(state.stage === "waiting"
-      ? "Waiting for another screen to finish…"
+    state => report(state.status === "queued"
+      ? (Number(state.queue_position || 0) > 0
+          ? `Queued behind ${Number(state.queue_position)} other screen(s)…`
+          : "Starting the comparison…")
       : "Comparing datasets…"));
   // A cross screen is one slice, so a stopped one has nothing computed to
   // keep; its "Stop comparing" only frees the page for the next request.
@@ -3794,7 +3786,16 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   } else if (maxRaw) {
     payload.max_features = Number(maxRaw);
   }
-  const data = significanceReply(await post("/api/batch", payload, signal), payload);
+  const data = significanceReply(await runTask("batch", payload, signal,
+    state => setTaskStatus("batch-status", state)), payload);
+  if (data.empty || data.stopped) {
+    return { status: data.stop_reason || "Screen stopped before it finished.", content: "" };
+  }
+  const resultParams = (settings, extra = {}) => new URLSearchParams({
+    use_q: settings.use_q, p_threshold: settings.p_threshold,
+    effect_threshold: settings.effect_threshold, label_top: settings.label_top,
+    labels: (settings.labels || []).join(","), ...extra
+  });
   const event = isEventType(data.feature_type);
   // Echo the exact combination that ran: the anchor is the one value a reader
   // cannot recover from the table alone.
@@ -3866,9 +3867,9 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
           { figure: {
             name: "DROMA_batch",
             data: state.plot_data,
-            dataRequest: () => post("/api/batch", { ...view, plot_data: true })
+            dataRequest: () => api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?${resultParams(view, { plot_data: 1 })}`)
               .then(reply => reply.plot_data),
-            file: format => post("/api/batch", { ...view, format })
+            file: format => api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?${resultParams(view, { format })}`)
               .then(reply => reply.plots)
           } });
         if (!enrich) {
@@ -3882,7 +3883,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
       };
       if (data.n_features) result.append(volcanoSettings(payload, async (values, signal) => {
         const settings = { ...payload, ...values };
-        const next = significanceReply(await post("/api/batch", settings, signal), settings);
+        const next = significanceReply(await api(`/api/tasks/${encodeURIComponent(data.task_id)}/result?${resultParams(settings)}`, { signal }), settings);
         signal.throwIfAborted();
         if (!body.isConnected) return;
         view = settings;
@@ -3900,6 +3901,7 @@ const batchAnalysis = wireAnalysis("batch", "Screening…", async (signal, repor
   batchAnchorState.ok !== false &&
   (batchDirectionValue() === "features" ? batchDrug : batchFeature).value.trim()),
   false, {
+    stopLabel: "Stop screening",
     settings: () => {
       const features = batchDirectionValue() === "features";
       const rows = [
@@ -4269,7 +4271,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   const data = significanceReply(await runTask("advanced", payload, signal,
     state => setTaskStatus("batch-adv-status", state)), payload);
   if (data.empty) {
-    return { status: "Stopped before any dataset combination was computed.", content: "" };
+    return { status: data.stop_reason || "Stopped before any dataset combination was computed.", content: "" };
   }
   const event = isEventType(data.feature_type);
   const unit = features ? "features" : "drugs";
@@ -4287,7 +4289,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     return `${fmt(state.n_significant)} of ${fmt(state.n_features)} ${unit} met both thresholds across ${fmt(state.n_combinations)} dataset combinations.` +
       singles +
       (state.stopped
-        ? ` Stopped after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
+         ? ` ${state.stop_reason || "Stopped"} after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
         : "") +
       (state.overlap?.length
         ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`

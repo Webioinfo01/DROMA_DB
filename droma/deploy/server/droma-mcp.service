@@ -15,7 +15,8 @@ WorkingDirectory=/home/ubuntu/droma/droma/mcp
 Environment=DROMA_API_URL=http://127.0.0.1:8000
 Environment=DROMA_MCP_HOST=127.0.0.1
 Environment=DROMA_MCP_PORT=8001
-# How long a caller waits behind another user's screen before giving up.
+# Total screen request budget including waiting and execution. Fits inside
+# nginx's 660 s idle timeout; expiry cancels this client's unfinished task.
 Environment=DROMA_MCP_QUEUE_WAIT=600
 Environment=PYTHONUNBUFFERED=1
 Environment=DROMA_MCP_TELEMETRY=1

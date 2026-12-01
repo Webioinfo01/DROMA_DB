@@ -32,10 +32,17 @@
 # A task's record is an environment on purpose. A list is copied when it is
 # taken out of the store, so an update to the copy is lost, the progress
 # never advances and the loop that waits for it never ends.
+# Several users may want the one slot at once. A submit that finds it taken
+# joins a queue instead of being refused: the caller is told its position at
+# once, and the next in line is started by itself when the slot frees. The
+# order is the order of submission, so nobody has to keep asking again.
 
 .droma_tasks <- new.env(parent = emptyenv())
 .droma_tasks_counter <- new.env(parent = emptyenv())
 .droma_tasks_counter$n <- 0L
+.droma_tasks_counter$completed <- 0L
+.droma_task_submissions <- new.env(parent = emptyenv())
+.droma_task_clock <- function() proc.time()[["elapsed"]]
 
 # finished tasks kept for their results, most recent first
 .droma_tasks_keep <- function() 8L
@@ -43,12 +50,53 @@
 .droma_task_slice_seconds <- 0.1
 # screen rows of statistics per slice: about 0.06 s on the heaviest combination
 .droma_task_block_rows <- function() 4000L
+# screens waiting for the one slot; a submit past this is refused at once
+# rather than made to wait for a turn it may never reach
+.droma_task_queue_capacity <- function() {
+  value <- suppressWarnings(as.integer(Sys.getenv("DROMA_TASK_QUEUE_MAX", "")))
+  if (is.na(value) || value < 0L) 20L else value
+}
+# wall-clock time one screen may take, from taking the slot. A screen that
+# runs past it is stopped the way a user stop works, with what it computed.
+.droma_task_max_seconds <- function() {
+  value <- suppressWarnings(as.numeric(Sys.getenv("DROMA_TASK_MAX_SECONDS", "")))
+  if (!is.finite(value) || value <= 0) 600 else value
+}
+.droma_task_client_max <- function() 2L
+.droma_task_rate_max <- function() 10L
+.droma_task_drain_seconds <- function() 15
+
+.droma_task_refuse <- function(class, message) {
+  stop(structure(list(message = message, call = NULL),
+                 class = c(class, "droma_task_limit", "error", "condition")))
+}
+
+# Shared by HTTP and MCP, after the proxy has supplied the original client.
+# Only admitted work consumes this rolling per-minute budget.
+.droma_task_admit <- function(client) {
+  if (is.null(client)) return(invisible(NULL))
+  now <- .droma_task_clock()
+  for (key in ls(.droma_task_submissions, all.names = TRUE)) {
+    times <- .droma_task_submissions[[key]]
+    times <- times[times > now - 60]
+    if (length(times)) .droma_task_submissions[[key]] <- times else
+      rm(list = key, envir = .droma_task_submissions)
+  }
+  times <- .droma_task_submissions[[client]]
+  if (length(times) >= .droma_task_rate_max()) {
+    .droma_task_refuse("droma_task_rate_limited",
+      "At most 10 new screens per minute per client; please retry later")
+  }
+  .droma_task_submissions[[client]] <- c(times, now)
+  invisible(NULL)
+}
 
 #' Clear every task
 #' @keywords internal
 #' @noRd
 .droma_tasks_clear <- function() {
   rm(list = ls(.droma_tasks, all.names = TRUE), envir = .droma_tasks)
+  rm(list = ls(.droma_task_submissions, all.names = TRUE), envir = .droma_task_submissions)
   invisible(NULL)
 }
 
@@ -67,6 +115,69 @@
   ids
 }
 
+# Use submission order rather than wall time, which can move backwards.
+.droma_tasks_queued <- function() {
+  ids <- character(0)
+  for (id in ls(.droma_tasks, all.names = TRUE)) {
+    if (identical(get(id, envir = .droma_tasks)$status, "queued")) ids <- c(ids, id)
+  }
+  ids[order(vapply(ids, function(id) .droma_tasks[[id]]$sequence, integer(1)))]
+}
+
+# The task holding the slot, or NULL: the one that is running or being
+# stopped. At most one exists at any time.
+.droma_tasks_running <- function() {
+  for (id in ls(.droma_tasks, all.names = TRUE)) {
+    status <- get(id, envir = .droma_tasks)$status
+    if (status %in% c("running", "cancelling")) {
+      return(get(id, envir = .droma_tasks))
+    }
+  }
+  NULL
+}
+
+# Both enqueueing a callback and running it can fail. Keep that failure on
+# the task the caller already knows, and never strand the only running slot.
+.droma_task_schedule <- function(task) {
+  failed <- function(e) {
+    if (task$status %in% c("done", "error", "cancelled")) return(invisible(NULL))
+    task$status <- "error"
+    task$message <- conditionMessage(e)
+    .droma_task_complete(task)
+  }
+  tryCatch(task$schedule(function() tryCatch(.droma_task_run(task), error = failed)),
+           error = failed)
+}
+
+# Start the oldest queued screen now that the slot is free. Its `schedule`
+# puts the first slice on the event loop, so this call returns at once. A
+# queued screen that was stopped while it waited is finished instead of run.
+.droma_task_promote_next <- function() {
+  if (!is.null(.droma_tasks_running())) return(invisible(NULL))
+  queued <- .droma_tasks_queued()
+  if (!length(queued)) return(invisible(NULL))
+  task <- get(queued[[1L]], envir = .droma_tasks)
+  task$started <- Sys.time()
+  task$started_clock <- .droma_task_clock()
+  task$status <- "running"
+  # Without a scheduler the caller drives the slices by hand (the tests);
+  # with one, the first slice goes on the event loop and this returns at once.
+  if (!is.null(task$schedule)) .droma_task_schedule(task)
+  invisible(NULL)
+}
+
+# Every terminal path releases matrices, bounds retained results and advances
+# the same queue. Keeping this in one place also covers cancellation/errors.
+.droma_task_complete <- function(task) {
+  if (!is.null(task$finished)) return(invisible(NULL))
+  task$finished <- Sys.time()
+  .droma_tasks_counter$completed <- .droma_tasks_counter$completed + 1L
+  task$completion_sequence <- .droma_tasks_counter$completed
+  .droma_task_release(task)
+  .droma_tasks_trim()
+  .droma_task_promote_next()
+}
+
 #' The ids of every task still held
 #' @keywords internal
 #' @noRd
@@ -78,7 +189,8 @@
 .droma_task_kinds <- function() {
   list(
     advanced = list(handler = droma_api_batch_advanced, cursor = .droma_advanced_cursor),
-    cross = list(handler = droma_api_cross, cursor = .droma_cross_cursor)
+    cross = list(handler = droma_api_cross, cursor = .droma_cross_cursor),
+    batch = list(handler = droma_api_batch, cursor = .droma_batch_cursor)
   )
 }
 
@@ -91,21 +203,19 @@
 #' @keywords internal
 #' @noRd
 .droma_task_new_cursor <- function(kind, params, con, cancel = NULL) {
-  if (identical(kind, "advanced")) {
-    .droma_advanced_cursor(con, params, cancel)
-  } else {
-    .droma_cross_cursor(con, params, cancel)
-  }
+  .droma_task_kinds()[[kind]]$cursor(con, params, cancel)
 }
 
 #' Submit a long request as a task
 #'
 #' One task runs at a time: the process has one core for this work, and two
 #' tasks would only halve each other. A submit with the same kind and body
-#' as the task in flight returns that task's id, so a page that re-submits
-#' (a reload, a second tab) attaches to the work instead of queueing a twin.
-#' A different request while one runs is refused: the caller is told which
-#' task holds the process.
+#' as a queued or running task returns that task's id, so a page that
+#' re-submits (a reload, a second tab) attaches to the work instead of
+#' queueing a twin. A different request joins the queue behind the others in
+#' the order it arrived, and is started by itself when its turn comes; the
+#' caller is told its position, and may stop it while it waits. A queue that
+#' is already at [.droma_task_queue_capacity()] refuses the submit at once.
 #' @param kind `"advanced"` or `"cross"`: the screen to run.
 #' @param params The body the synchronous endpoint takes.
 #' @param con A read-only connection.
@@ -117,25 +227,39 @@
 #' @keywords internal
 #' @noRd
 .droma_task_submit <- function(kind, params, con, schedule = NULL,
-                                on_progress = NULL) {
+                                on_progress = NULL, client = NULL) {
   kinds <- names(.droma_task_kinds())
   if (!kind %in% kinds) {
     stop("A task can run one of: ", paste(kinds, collapse = ", "), call. = FALSE)
   }
-  active <- .droma_tasks_active()
-  if (length(active)) {
-    running <- .droma_task_get(active[[1]])
-    if (identical(running$kind, kind) && identical(running$params, params)) {
-      return(running$id)
+  for (id in .droma_tasks_active()) {
+    active <- .droma_task_get(id)
+    if (active$status != "cancelling" && identical(active$client, client) &&
+        identical(active$kind, kind) && identical(active$params, params)) {
+      return(active$id)
     }
-    stop(structure(list(message = sprintf("Another %s screen is already running (%s)", running$kind, running$id),
-                        call = NULL, task_id = running$id),
-                   class = c("droma_task_busy", "error", "condition")))
   }
+  waiting <- .droma_tasks_queued()
+  if (!is.null(.droma_tasks_running()) && length(waiting) >= .droma_task_queue_capacity()) {
+    .droma_task_refuse("droma_task_queue_full", sprintf(
+      "The screen queue is full (%d waiting); please retry later", length(waiting)))
+  }
+  if (!is.null(client)) {
+    owned <- vapply(.droma_tasks_active(), function(id) {
+      identical(.droma_tasks[[id]]$client, client)
+    }, logical(1))
+    if (sum(owned) >= .droma_task_client_max()) {
+      .droma_task_refuse("droma_task_client_full",
+        "At most 2 unfinished screens per client; wait for one or cancel it")
+    }
+  }
+  .droma_task_admit(client)
   .droma_tasks_counter$n <- .droma_tasks_counter$n + 1L
   id <- sprintf("%s-%06d", format(Sys.time(), "%Y%m%d%H%M%S"), .droma_tasks_counter$n)
   task <- new.env(parent = emptyenv())
   task$id <- id
+  task$sequence <- .droma_tasks_counter$n
+  task$client <- client
   task$kind <- kind
   task$params <- params
   task$status <- "queued"
@@ -151,9 +275,11 @@
   task$on_progress <- on_progress
   task$created <- Sys.time()
   task$cancelled <- FALSE
-  assign(id, task, envir = .droma_tasks)
   task$schedule <- schedule
-  if (!is.null(schedule)) schedule(function() .droma_task_run(task))
+  assign(id, task, envir = .droma_tasks)
+  # a free slot is taken at once; a taken one is handed over by the task
+  # that holds it when it ends
+  .droma_task_promote_next()
   id
 }
 
@@ -170,56 +296,40 @@
 #' Run a task's slices until it is finished, stopped or failing
 #'
 #' Between two slices the time is checked: once a slice has used about
-#' [.droma_task_slice_seconds], the rest is left for the next call, which
-#' the task's `schedule` puts on the event loop.
+#' [.droma_task_slice_seconds], the rest is left for the next callback.
 #' @keywords internal
 #' @noRd
 .droma_task_run <- function(task) {
-  if (task$status %in% c("cancelled", "done", "error", "cancelling")) {
-    if (task$cancelled && !identical(task$status, "cancelled")) {
-      .droma_task_finish_cancel(task)
+  if (!identical(.droma_task_get(task$id), task) || task$status == "queued") return(invisible(NULL))
+  started <- .droma_task_clock()
+  while (.droma_task_step(task)) {
+    if (!is.null(task$schedule) && .droma_task_clock() - started >= .droma_task_slice_seconds) {
+      .droma_task_schedule(task)
+      break
     }
-    return(invisible(NULL))
   }
-  if (task$cancelled) { .droma_task_finish_cancel(task); return(invisible(NULL)) }
-  task$status <- "running"
-  started <- proc.time()[["elapsed"]]
-  tryCatch({
-    if (is.null(task$cursor)) {
-      task$cursor <- .droma_task_new_cursor(
-        task$kind, task$params, task$con,
-        cancel = function() task$cancelled
-      )
-    }
-    repeat {
-      if (task$cancelled) { .droma_task_finish_cancel(task); return(invisible(NULL)) }
-      more <- task$cursor$slice()
-      .droma_task_record(task)
-      # a stop that arrived while the slice was running: finish with what it
-      # computed instead of treating the empty slice as a completed screen
-      if (task$cancelled) { .droma_task_finish_cancel(task); return(invisible(NULL)) }
-      if (!is.null(task$on_progress)) task$on_progress(.droma_task_status(task))
-      if (!more) break
-      if (proc.time()[["elapsed"]] - started > .droma_task_slice_seconds) {
-        if (!is.null(task$schedule)) {
-          task$schedule(function() .droma_task_run(task))
-          return(invisible(NULL))
-        }
-      }
-    }
-    task$result <- task$cursor$finish()
-    task$volcano <- task$cursor$volcano
-    .droma_task_release(task)
-    if (isTRUE(task$result$cancelled)) task$status <- "cancelled" else task$status <- "done"
-    task$finished <- Sys.time()
-    .droma_tasks_trim()
-  }, error = function(e) {
-    task$status <- "error"
-    task$message <- conditionMessage(e)
-    task$finished <- Sys.time()
-    .droma_task_release(task)
-  })
   invisible(NULL)
+}
+
+# Waiting consumes no runtime. Check at slice boundaries; native code that
+# does not check R interrupts can overrun until that slice returns.
+.droma_task_over_time <- function(task) {
+  .droma_task_clock() - task$started_clock >= .droma_task_max_seconds()
+}
+
+.droma_task_evaluate <- function(task, expr,
+    seconds = .droma_task_max_seconds() - (.droma_task_clock() - task$started_clock)) {
+  setTimeLimit(cpu = Inf, elapsed = max(0.001, seconds), transient = TRUE)
+  on.exit(setTimeLimit(cpu = Inf, elapsed = Inf, transient = FALSE), add = TRUE)
+  force(expr)
+}
+
+# The time limit is a stop like the user's, with a reason the caller can read.
+.droma_task_stop_over_time <- function(task) {
+  task$message <- sprintf("Stopped: the screen exceeded the %g s time limit",
+                           .droma_task_max_seconds())
+  task$cancelled <- TRUE
+  .droma_task_finish_cancel(task)
 }
 
 # A cancelled task is finished with what it had computed: an advanced
@@ -229,13 +339,15 @@
     if (is.null(task$cursor)) {
       task$result <- NULL
     } else {
-      task$result <- task$cursor$finish(cancelled = TRUE)
+      task$result <- .droma_task_evaluate(task, task$cursor$finish(cancelled = TRUE),
+                                          seconds = .droma_task_drain_seconds())
       task$volcano <- task$cursor$volcano
     }
-  }, error = function(e) { task$message <- conditionMessage(e) })
+  }, error = function(e) {
+    task$message <- paste(c(task$message, conditionMessage(e)), collapse = "; ")
+  })
   task$status <- "cancelled"
-  task$finished <- Sys.time()
-  .droma_task_release(task)
+  .droma_task_complete(task)
   invisible(NULL)
 }
 
@@ -246,34 +358,38 @@
 .droma_task_step <- function(task_or_id) {
   task <- .droma_task_get(task_or_id)
   if (is.null(task) || task$status %in% c("done", "error", "cancelled")) return(FALSE)
+  if (task$status == "queued") return(FALSE)
   if (task$cancelled) { .droma_task_finish_cancel(task); return(FALSE) }
+  if (.droma_task_over_time(task)) { .droma_task_stop_over_time(task); return(FALSE) }
   task$status <- "running"
-  tryCatch({
+  more <- tryCatch({
     if (is.null(task$cursor)) {
       task$cursor <- .droma_task_new_cursor(
         task$kind, task$params, task$con,
         cancel = function() task$cancelled
       )
     }
-    more <- task$cursor$slice()
+    more <- .droma_task_evaluate(task, task$cursor$slice())
     .droma_task_record(task)
+    if (.droma_task_over_time(task)) { .droma_task_stop_over_time(task); return(FALSE) }
     if (task$cancelled) { .droma_task_finish_cancel(task); return(FALSE) }
     if (!is.null(task$on_progress)) task$on_progress(.droma_task_status(task))
     if (!more) {
-      task$result <- task$cursor$finish()
+      task$result <- .droma_task_evaluate(task, task$cursor$finish())
       task$volcano <- task$cursor$volcano
       task$status <- if (isTRUE(task$result$cancelled)) "cancelled" else "done"
-      task$finished <- Sys.time()
-      .droma_task_release(task)
-      .droma_tasks_trim()
     }
+    more
   }, error = function(e) {
+    if (.droma_task_over_time(task) || grepl("elapsed time limit", conditionMessage(e), fixed = TRUE)) {
+      .droma_task_stop_over_time(task)
+      return(FALSE)
+    }
     task$status <- "error"
     task$message <- conditionMessage(e)
-    task$finished <- Sys.time()
-    .droma_task_release(task)
-    more <<- FALSE
+    FALSE
   })
+  if (!task$status %in% c("queued", "running", "cancelling")) .droma_task_complete(task)
   more
 }
 
@@ -283,6 +399,7 @@
 .droma_task_run_to_end <- function(task_or_id) {
   task <- .droma_task_get(task_or_id)
   if (is.null(task)) return(invisible(NULL))
+  if (task$status == "queued") stop("This screen is still queued", call. = FALSE)
   while (!task$status %in% c("done", "error", "cancelled")) .droma_task_step(task)
   invisible(NULL)
 }
@@ -298,7 +415,7 @@
 # After a stop, carry out what the cursor will do with the work it has.
 .droma_task_drain <- function(task_or_id) {
   task <- .droma_task_get(task_or_id)
-  if (!is.null(task)) .droma_task_finish_cancel(task)
+  if (!is.null(task) && !task$status %in% c("done", "error", "cancelled")) .droma_task_finish_cancel(task)
   invisible(NULL)
 }
 
@@ -311,39 +428,63 @@
 #'
 #' Marks the task and returns at once: the pooling of what it computed is
 #' done by its next slice, on the event loop, not inside this call. A task
-#' that already finished is left as it is.
+#' that already finished is left as it is. A task still waiting in the
+#' queue has computed nothing, so it is finished on the spot and the next
+#' in line takes its place.
 #' @return `TRUE` when there was a task to stop.
 #' @keywords internal
 #' @noRd
-.droma_task_cancel <- function(task_or_id) {
+.droma_task_cancel <- function(task_or_id, client = NULL, queued_only = FALSE) {
   task <- .droma_task_get(task_or_id)
   if (is.null(task)) return(FALSE)
+  .droma_task_authorize(task, client)
+  if (queued_only && task$status != "queued") return(FALSE)
   if (task$status %in% c("done", "error", "cancelled", "cancelling")) return(FALSE)
   task$cancelled <- TRUE
+  if (identical(task$status, "queued")) {
+    .droma_task_finish_cancel(task)
+    return(TRUE)
+  }
   task$status <- "cancelling"
   TRUE
+}
+
+.droma_task_authorize <- function(task, client) {
+  if (!is.null(task) && !is.null(client) && !identical(client, task$client)) {
+    .droma_task_refuse("droma_task_forbidden", "Only the submitting client can access this screen")
+  }
+  invisible(NULL)
 }
 
 #' Where a task stands
 #'
 #' `cancelling` means the stop was asked for and the work computed so far is
 #' not pooled yet: the result follows at the task's next slice, so a caller
-#' that sees it waits for `cancelled`.
+#' that sees it waits for `cancelled`. `queue_position` is how many screens
+#' are waiting for the slot with this one counted in: 1 for the next in
+#' line, 0 for the one that is running or has ended.
 #' @return A list with `status` (`queued`, `running`, `cancelling`, `done`,
 #'   `cancelled`, `error` or `missing`), `stage`, `done`, `total`, `unit`,
-#'   and `message` for a failed one.
+#'   `queue_position`, and `message` for a failed one.
 #' @keywords internal
 #' @noRd
 .droma_task_status <- function(task_or_id) {
   task <- .droma_task_get(task_or_id)
   if (is.null(task)) {
     return(list(status = "missing", stage = NULL, done = 0, total = 1, unit = "",
-                progress = 0, message = NULL))
+                progress = 0, queue_position = 0L, message = NULL))
+  }
+  # queued: 1 for the next in line, 2 behind that one, ...; 0 once it runs
+  position <- if (identical(task$status, "queued")) {
+    match(task$id, .droma_tasks_queued())[1L]
+  } else {
+    0L
   }
   list(status = task$status,
        stage = task$stage, done = task$done,
        total = task$total, unit = task$unit,
        progress = if (task$total > 0) min(task$done / task$total, 1) else 1,
+       queue_position = as.integer(position),
        message = task$message)
 }
 
@@ -364,10 +505,13 @@
   task <- .droma_task_get(task_or_id)
   if (is.null(task) || !task$status %in% c("done", "cancelled")) return(NULL)
   out <- task$result
+  if (is.null(out)) return(NULL)
+  # Cross figures are rendered in the format requested at submission.
+  if (task$kind == "cross") return(out)
   volcano <- task$volcano
   retune <- !is.null(p_threshold) || !is.null(effect_threshold) ||
     !is.null(label_top) || !is.null(labels) || !is.null(use_q)
-  if (retune && identical(out$mode, "advanced")) {
+  if (retune) {
     out$use_q <- isTRUE(use_q %||% out$use_q)
   }
   if (retune && !is.null(volcano)) {
@@ -411,9 +555,12 @@
   # the PNG is the default the page shows.
   want <- if (retune) format %||% "png" else format
   if (!is.null(want)) {
+    single <- task$kind == "batch"
     out$plots <- if (is.null(volcano)) NULL else
-      list(volcano = droma_to_base64(volcano, format = want,
-                                      width = 8, height = 5.5))
+       list(volcano = droma_to_base64(volcano, format = want,
+                                       width = if (single) 7 else 8,
+                                       height = if (single) 5 else 5.5,
+                                       bg = .droma_surface(task$params$surface %||% "light")$background))
   }
   out
 }
@@ -426,6 +573,7 @@
     if (task$status %in% c("done", "cancelled", "error")) finished <- c(finished, id)
   }
   if (length(finished) > .droma_tasks_keep()) {
+    finished <- finished[order(vapply(finished, function(id) .droma_tasks[[id]]$completion_sequence, integer(1)))]
     old <- finished[seq_len(length(finished) - .droma_tasks_keep())]
     rm(list = old, envir = .droma_tasks)
   }
@@ -667,5 +815,26 @@
                                           call. = FALSE)
     self$finished_with
   }
+  self
+}
+
+# A single-dataset screen keeps the existing cached statistics and plot.
+# It shares the same admission/queue as Advanced and Cross; its computation
+# is one slice, so it yields when that slice returns.
+.droma_batch_cursor <- function(con, params, cancel = NULL) {
+  self <- new.env(parent = emptyenv())
+  self$report <- .droma_cursor_report("computing", 0, 1, "screens")
+  self$result <- NULL
+  self$volcano <- NULL
+  self$slice <- function() {
+    if (!is.null(cancel) && cancel()) return(FALSE)
+    self$result <- droma_api_batch(con, params)
+    kept <- .droma_batch_keep_get(con, .droma_resolve_project_params(params))
+    self$volcano <- kept$volcano
+    self$report <- .droma_cursor_report("done", 1, 1, "screens")
+    FALSE
+  }
+  self$progress <- function() self$report
+  self$finish <- function(cancelled = FALSE) self$result
   self
 }

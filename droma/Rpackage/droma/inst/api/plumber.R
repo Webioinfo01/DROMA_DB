@@ -126,7 +126,10 @@ if (.droma_matrix_cache$limit < .droma_matrix_cache$requested) {
   tryCatch(
     expr,
     error = function(e) {
-      res$status <- 400L
+      res$status <- if (inherits(e, "droma_task_forbidden")) 403L else
+        if (inherits(e, "droma_task_limit")) 429L else
+        if (grepl("elapsed time limit", conditionMessage(e), fixed = TRUE)) 504L else 400L
+      if (res$status == 429L) res$setHeader("Retry-After", "6")
       list(status = "error", message = conditionMessage(e))
     }
   )
@@ -185,7 +188,14 @@ if (nzchar(.api_key)) {
 }
 
 pr <- plumber::pr_get(pr, "/api/health", function(res) {
-  .handle(res, droma_api_health(con, .db_path))
+  .handle(res, {
+    health <- droma_api_health(con, .db_path)
+    health$scheduler <- list(running = as.integer(!is.null(droma:::.droma_tasks_running())),
+      waiting = length(droma:::.droma_tasks_queued()),
+      queue_max = droma:::.droma_task_queue_capacity(),
+      client_max = droma:::.droma_task_client_max(), max_seconds = droma:::.droma_task_max_seconds())
+    health
+  })
 })
 
 pr <- plumber::pr_get(pr, "/api/projects", function(res) {
@@ -343,21 +353,21 @@ pr <- plumber::pr_post(pr, "/api/pair", function(req, res) {
 pr <- plumber::pr_post(pr, "/api/cross", function(req, res) {
   .handle(res, {
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
-    droma_api_cross(con, params)
+    droma:::.droma_sync_screen(droma_api_cross(con, params), droma:::.droma_request_client(req))
   })
 })
 
 pr <- plumber::pr_post(pr, "/api/batch", function(req, res) {
   .handle(res, {
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
-    droma_api_batch(con, params)
+    droma:::.droma_sync_screen(droma_api_batch(con, params), droma:::.droma_request_client(req))
   })
 })
 
 pr <- plumber::pr_post(pr, "/api/batch_advanced", function(req, res) {
   .handle(res, {
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
-    droma_api_batch_advanced(con, params)
+    droma:::.droma_sync_screen(droma_api_batch_advanced(con, params), droma:::.droma_request_client(req))
   })
 })
 
@@ -373,41 +383,42 @@ pr <- plumber::pr_post(pr, "/api/tasks", function(req, res) {
   .handle(res, {
     body <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
     kind <- body$kind
-    if (is.null(kind) || length(kind) != 1L) {
-      stop("'kind' is required (advanced or cross)", call. = FALSE)
+    if (!is.character(kind) || length(kind) != 1L || is.na(kind) || !is.list(body$params)) {
+      stop("'kind' (advanced, cross or batch) and an object 'params' are required", call. = FALSE)
     }
-    busy <- tryCatch(
-      droma:::.droma_task_submit(kind, body$params, con,
-                                   schedule = later::later),
-      droma_task_busy = identity
-    )
-    if (inherits(busy, "droma_task_busy")) {
-      res$status <- 409L
-      list(status = "busy", task_id = busy$task_id,
-           message = conditionMessage(busy))
-    } else {
-      list(status = "queued", task_id = busy)
-    }
+    # The submit answers at once with the task's id. A screen that has to
+    # wait behind others is queued on the server; its status carries the
+    # position, which the page and the MCP adapter read while they poll.
+    id <- droma:::.droma_task_submit(kind, body$params, con,
+      schedule = later::later, client = droma:::.droma_request_client(req))
+    c(list(task_id = id), droma:::.droma_task_status(id))
   })
 })
 
-pr <- plumber::pr_get(pr, "/api/tasks/<id>", function(id, res) {
+pr <- plumber::pr_get(pr, "/api/tasks/<id>", function(id, req, res) {
+  .handle(res, {
+  droma:::.droma_task_authorize(droma:::.droma_task_get(id), droma:::.droma_task_read_client(req))
   status <- droma:::.droma_task_status(id)
   if (identical(status$status, "missing")) res$status <- 404L
   status
+  })
 })
 
-pr <- plumber::pr_post(pr, "/api/tasks/<id>/cancel", function(id, res) {
+pr <- plumber::pr_post(pr, "/api/tasks/<id>/cancel", function(id, req, res) {
+  .handle(res, {
   status <- droma:::.droma_task_status(id)
   if (identical(status$status, "missing")) {
     res$status <- 404L
     return(list(status = "missing"))
   }
-  droma:::.droma_task_cancel(id)
-  list(status = droma:::.droma_task_status(id)$status)
+  body <- if (nzchar(req$postBody %||% "")) jsonlite::fromJSON(req$postBody) else list()
+  changed <- droma:::.droma_task_cancel(id, client = droma:::.droma_request_client(req),
+                            queued_only = isTRUE(body$queued_only))
+  list(status = droma:::.droma_task_status(id)$status, cancel_requested = changed)
+  })
 })
 
-pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
+pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, req, res,
                                                              plot_data = NULL,
                                                              format = NULL,
                                                              p_threshold = NULL,
@@ -415,6 +426,8 @@ pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
                                                              label_top = NULL,
                                                              labels = NULL,
                                                              use_q = NULL) {
+  .handle(res, {
+  droma:::.droma_task_authorize(droma:::.droma_task_get(id), droma:::.droma_task_read_client(req))
   status <- droma:::.droma_task_status(id)
   if (identical(status$status, "missing")) {
     res$status <- 404L
@@ -451,7 +464,7 @@ pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
     message <- if (identical(status$status, "cancelling")) {
       "The screen is being stopped; what it computed is pooled next"
     } else if (identical(status$status, "cancelled")) {
-      "The screen was stopped before anything was computed"
+      status$message %||% "The screen was stopped before a result was available"
     } else if (identical(status$status, "error")) {
       "The screen failed"
     } else {
@@ -460,6 +473,7 @@ pr <- plumber::pr_get(pr, "/api/tasks/<id>/result", function(id, res,
     return(list(status = status$status, message = message))
   }
   result
+  })
 })
 
 pr <- plumber::pr_post(pr, "/api/clinical", function(req, res) {
@@ -496,7 +510,7 @@ pr <- plumber::pr_delete(pr, "/api/genesets", function(res, collection) {
 pr <- plumber::pr_post(pr, "/api/enrich", function(req, res) {
   .handle(res, {
     params <- jsonlite::fromJSON(req$postBody, simplifyVector = FALSE)
-    droma_api_enrich(con, params)
+    droma:::.droma_sync_screen(droma_api_enrich(con, params), droma:::.droma_request_client(req))
   })
 })
 

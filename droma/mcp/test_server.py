@@ -7,6 +7,7 @@ import json
 import httpx
 import pytest
 from fastmcp import Client
+from starlette.requests import Request
 
 import server
 
@@ -17,9 +18,9 @@ PLOT_CALLS = [
      "/api/drug_feature_plot", ["datasets"]),
     ("drug_omic_pair", {"project": "CCLE", "drug": "Paclitaxel", "feature": "TP53"},
      "/api/pair", ["scatter", "forest"]),
-    ("cross_dataset_pair", {}, "/api/cross", ["grid", "forest"]),
+    ("cross_dataset_pair", {}, "/api/tasks/screen-1/result", ["grid", "forest"]),
     ("batch_screen", {"project": "CCLE", "drug": "Paclitaxel"},
-     "/api/batch", ["volcano"]),
+     "/api/tasks/screen-1/result", ["volcano"]),
     ("batch_screen_advanced", {"drug_projects": ["CCLE"], "omic_projects": ["CCLE"],
                                "drug": "Paclitaxel"},
      "/api/tasks/screen-1/result", ["volcano"]),
@@ -41,6 +42,7 @@ def json_block(result):
 def api(monkeypatch):
     requests = []
     plot_names = {path: names for _, _, path, names in PLOT_CALLS}
+    task_kind = ["advanced"]
 
     def respond(request):
         params = (json.loads(request.content) if request.method == "POST"
@@ -48,11 +50,14 @@ def api(monkeypatch):
         requests.append((request.url.path, params))
         path = request.url.path
         if path == "/api/tasks":
+            task_kind[0] = params["kind"]
             return httpx.Response(200, json={"task_id": "screen-1"})
         if path == "/api/tasks/screen-1":
             return httpx.Response(200, json={"status": "done"})
         fmt = params.get("format", "png")
         names = plot_names.get(path, [])
+        if path == "/api/tasks/screen-1/result":
+            names = ["grid", "forest"] if task_kind[0] == "cross" else ["volcano"]
         encoded = base64.b64encode(FILE_BYTES[fmt]).decode()
         rows = [{"feature_id": "TP53", "effect_size": 0.2, "p_value": 0.01}]
         body = {
@@ -80,6 +85,144 @@ def api(monkeypatch):
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         monkeypatch.setattr(server, "_client", client)
         yield requests
+
+
+def test_screen_waits_for_its_turn_in_the_server_queue(monkeypatch):
+    """The server queues screens itself: one submit, then poll until the
+    task has run. A queued status with a position is not an error."""
+    submits = []
+    statuses = iter([
+        {"status": "queued", "queue_position": 2},
+        {"status": "queued", "queue_position": 1},
+        {"status": "running", "queue_position": 0, "stage": "computing", "progress": 0.5},
+        {"status": "done", "queue_position": 0},
+    ])
+
+    def respond(request):
+        path = request.url.path
+        if path == "/api/tasks":
+            submits.append(json.loads(request.content))
+            return httpx.Response(200, json={"status": "queued", "task_id": "screen-1"})
+        if path == "/api/tasks/screen-1":
+            return httpx.Response(200, json=next(statuses))
+        if path == "/api/tasks/screen-1/result":
+            return httpx.Response(200, json={"status": "ok", "plots": {}, "data": []})
+        raise AssertionError(path)
+
+    monkeypatch.setattr(server, "POLL_SECONDS", 0)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(server, "_client", client)
+        result = server._run_task("advanced", {"drug": "Paclitaxel"})
+    assert len(submits) == 1
+    assert result["status"] == "ok"
+
+
+def test_full_queue_is_reported_at_once(monkeypatch):
+    """A 429 from the API means the queue is full; the adapter says so instead
+    of retrying a submit the server has already refused."""
+    submits = []
+
+    def respond(request):
+        submits.append(request.url.path)
+        return httpx.Response(429, json={"status": "queue_full",
+                                         "message": "The screen queue is full (20 waiting)"})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(server, "_client", client)
+        monkeypatch.setattr(server, "POLL_SECONDS", 0)
+        with pytest.raises(server.ToolError, match="queue is full"):
+            server._run_task("advanced", {"drug": "Paclitaxel"})
+    assert submits == ["/api/tasks"]
+
+
+def test_a_poll_failure_releases_its_unfinished_task(monkeypatch):
+    posts = []
+    def post(path, payload):
+        posts.append(path)
+        return {"task_id": "screen-1"} if path == "/api/tasks" else {"status": "cancelling"}
+    def get(path, params=None):
+        raise server.ToolError("connection lost")
+    monkeypatch.setattr(server, "_post", post)
+    monkeypatch.setattr(server, "_get", get)
+    with pytest.raises(server.ToolError, match="connection lost"):
+        server._run_task("batch", {"project": "CCLE", "drug": "Paclitaxel"})
+    assert posts == ["/api/tasks", "/api/tasks/screen-1/cancel"]
+
+
+@pytest.mark.parametrize("peer,forwarded,expected", [
+    ("127.0.0.1", "203.0.113.1", "203.0.113.1"),
+    ("203.0.113.2", "203.0.113.1", "203.0.113.2"),
+    ("127.0.0.1", "invalid,header", None),
+])
+def test_mcp_forwards_the_client_without_allowing_a_remote_header_override(monkeypatch, peer, forwarded, expected):
+    request = Request({"type": "http", "client": (peer, 1234),
+                       "headers": [(b"x-real-ip", forwarded.encode())]})
+    monkeypatch.setattr(server, "get_http_request", lambda: request)
+    assert server._headers().get("X-Real-IP") == expected
+
+
+def test_a_screen_that_never_gets_its_turn_gives_up_after_queue_wait(monkeypatch):
+    """QUEUE_WAIT bounds the wait for a turn: a screen that is still queued
+    when it runs out is cancelled and reported, not waited on forever."""
+    ticks = iter([0.0, 1.0, 2.0, 3.0, 4.0, 100.0])
+    calls = []
+
+    def monotonic():
+        value = next(ticks)
+        calls.append(value)
+        return value
+
+    monkeypatch.setattr(server.time, "monotonic", monotonic)
+    monkeypatch.setattr(server, "QUEUE_WAIT", 5.0)
+    monkeypatch.setattr(server, "POLL_SECONDS", 0)
+    paths = []
+
+    def respond(request):
+        path = request.url.path
+        paths.append(path)
+        if path == "/api/tasks":
+            return httpx.Response(200, json={"status": "queued", "task_id": "screen-1"})
+        if path == "/api/tasks/screen-1/cancel":
+            return httpx.Response(200, json={"status": "cancelled"})
+        if path == "/api/tasks/screen-1":
+            return httpx.Response(200, json={"status": "queued", "queue_position": 3})
+        raise AssertionError(path)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(server, "_client", client)
+        with pytest.raises(server.ToolError, match="request budget"):
+            server._run_task("advanced", {"drug": "Paclitaxel"})
+    # the waiter is taken back out of the queue, not left behind to run later
+    assert "/api/tasks/screen-1/cancel" in paths
+
+
+def test_the_request_budget_also_stops_a_screen_that_is_running(monkeypatch):
+    """A long running screen must not leave the MCP request alive indefinitely."""
+    ticks = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0])
+    monkeypatch.setattr(server.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(server, "QUEUE_WAIT", 1.0)
+    monkeypatch.setattr(server, "POLL_SECONDS", 0)
+    statuses = iter([{"status": "queued", "queue_position": 1},
+                     {"status": "running", "progress": 0.1},
+                     {"status": "running", "progress": 0.9},
+                     {"status": "done"}])
+
+    def respond(request):
+        path = request.url.path
+        if path == "/api/tasks":
+            return httpx.Response(200, json={"status": "queued", "task_id": "screen-1"})
+        if path == "/api/tasks/screen-1":
+            return httpx.Response(200, json=next(statuses))
+        if path == "/api/tasks/screen-1/result":
+            return httpx.Response(200, json={"status": "ok"})
+        if path == "/api/tasks/screen-1/cancel":
+            return httpx.Response(200, json={"status": "cancelling"})
+        raise AssertionError(path)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        monkeypatch.setattr(server, "_client", client)
+        with pytest.raises(server.ToolError, match="request budget"):
+            server._run_task("advanced", {"drug": "Paclitaxel"})
 
 
 @pytest.mark.parametrize("name,args,path,names", PLOT_CALLS)

@@ -70,7 +70,7 @@ so nothing is web-only or MCP-only:
 | F: read the whole screen, not a preview: the search, the sort and the CSV cover every tested row | Batch result table; `Show` picks All tested / Hits / Up hits / Down hits | — (the screen table is already complete; `top_n = 0` returns it whole) | `POST /api/batch`, `/api/batch_advanced`, `GET /api/tasks/<id>/result` (`top_n=0`) | `batch_screen(top_n=0)`, `batch_screen_advanced(top_n=0)` |
 | F: see which genes each enrichment test took in | The table's `Show` views hold them: GSEA reads All tested, ORA reads Hits (Up hits or Down hits for one side), and each card names the rows it reads | `droma_enrich()` ranking and hit rule | `POST /api/enrich` (`source`) | `enrich` (`source`) |
 | Check a pasted feature list against the datasets | Choose… dialog marks unknown names | `droma_api_feature_match()` | `POST /api/feature_match` | — (the batch tools return `feature_match` with unmatched names) |
-| Long screens as tasks: stage + percentage while it runs, a Stop button, and the result kept so downloads do not rerun the screen | Advanced tab (progress bar, `Stop screening`) and Cross tab (`Stop comparing`) | — (the function is a task's work, not a task) | `POST /api/tasks`, `GET /api/tasks/<id>`, `POST /api/tasks/<id>/cancel`, `GET /api/tasks/<id>/result` (`?plot_data=1`, `?format=`, `?p_threshold=&effect_threshold=&label_top=&labels=` retunes a finished screen) | — (a one-shot caller; `batch_screen_advanced` stays synchronous) |
+| Shared screen queue: FIFO, queue position, cancellation, per-source quotas and execution deadlines | Both Batch tabs (`Stop screening`) and Cross (`Stop comparing`); queue position and progress | Analysis functions remain synchronous; scheduling belongs to the API | `POST /api/tasks` (`batch`, `advanced`, `cross`; 429 for full queue/quota), `GET /api/tasks/<id>` (`queue_position`), owner-only cancel; result endpoint retunes/exports saved Batch tables | `batch_screen`, `batch_screen_advanced`, `cross_dataset_pair` use the same queue; request budget includes queueing and execution |
 | G: CTRDB clinical validation with an AUROC forest, manuscript-style response distributions and within-cohort ROC curves (95% CIs match the forest; score directions are selected within each cohort) | Clinical validation: Effect sizes / Cohorts / ROC switch, with PNG/SVG/PDF and source-data downloads | `analyzeClinicalDrugResponse()` + `plotClinicalAucForest()` / `plotClinicalCohorts()` / `plotClinicalDrugResponseRoc()` | `POST /api/clinical` (`plots` and `plot_data`: `forest`, `cohorts`, `roc`) | `clinical_validate` (the same three figures) |
 | Two-group panel of one merged clinical comparison (all cohorts pooled by response; Fig. 3d drawing, the merged groups' own Cliff's delta on the bracket) | — (the page shows the per-cohort panels, where the two cohorts' different platforms are not pooled; the merged panel is an R-only view) | `plotGroupComparison()` | — | — |
 | Drug response distribution per dataset, by tumour type (median-ordered, one tumour type highlighted), by gender (violin + box + swarm, effect size on a bracket), by age (scatter with a fitted line and its band); the figure and the sample table filter independently | Drug Feature tab: the view switch plus a Highlight select beside the Dataset select | `droma_api_drug_feature()` + `plotDrugFeatureDatasets()` / `plotDrugFeatureGroups(highlight=)` | `GET /api/drug_feature`, `GET /api/drug_feature_plot?view=&highlight=` | `drug_response_profile` |
@@ -537,17 +537,35 @@ Coverage on the current database: `auc` in 17 projects, `log10_ic50` in 9
 
 A task is one long screen run by the API process in slices: it answers the
 submit at once, yields to the event loop between slices, and is served on
-`/api/tasks`. The synchronous endpoints are unchanged and remain the
-contract for R, MCP and scripts. Another request waits for the longest
+`/api/tasks`. R analysis functions remain synchronous. HTTP scripts can use
+the task API; the legacy synchronous screen endpoints refuse work while
+the queue is active and have a 120 s R execution budget. Another request waits for the longest
 slice, not for the screen: a block of statistics is about 0.3 s even on a
 loaded machine. The exceptions are the pieces that cannot be cut — a cold
 read of the widest table, and the final pooling with its figure — which are
 a few seconds each, and which the progress line names while they run. Stop
 keeps the dataset combinations that were computed and says how many were
 not, so a partial screen cannot be mistaken for a whole one; the response's
-`cancelled` and `n_pending` carry it. Web only, on purpose: an MCP client
-makes one call and wants one answer, and a task would only add polling to
-it.
+`cancelled` and `n_pending` carry it.
+
+One screen runs at a time; the others **queue in the order they arrived**.
+A submit always answers at once with the task's id, whether the screen
+started or has others ahead of it; the status carries `queue_position` (1 =
+next in line, 0 = running or over), and the next in line starts by itself
+when the slot frees, so nobody has to keep asking again. A submit that
+matches that client's queued or running screen joins it. The queue holds
+`DROMA_TASK_QUEUE_MAX` waiters (20); past that the submit is refused with
+429 at once rather than made to wait for a turn it may not reach. A screen
+running longer than `DROMA_TASK_MAX_SECONDS` (600) since it took the slot is
+stopped like a user stop, keeping what it computed. The web page and the
+MCP adapter both use the queue. A source IP may have two unfinished screens
+and start ten per rolling minute across both interfaces. Users sharing an
+IP share these quotas. Cancellation is restricted to the submitting client.
+The adapter bounds total queueing plus execution by `DROMA_MCP_QUEUE_WAIT`
+(600 s) and cancels unfinished work on expiry. Advanced yields between
+slices; Single Batch and Cross run as one slice. Deadlines use R interrupts
+and slice boundaries, so non-interruptible native code may overrun until it
+returns. Restart clears the in-memory queue and retained results.
 
 Every analysis endpoint returns data plus base64 PNG figures:
 
@@ -608,7 +626,7 @@ source and a response dataset with `log10_ic50`.
 ## v1 scope
 
 Included: data browsing, metric selection, E/F/G analyses, figures, web UI,
-MCP, Docker deployment, regression tests.
+MCP, shared FIFO screen queue, Docker deployment, regression tests.
 
 Deferred to v2: integrated priority funnel, raw dose–viability curves,
-authentication, job queue, interactive (client-side) charts.
+authentication, interactive (client-side) charts.

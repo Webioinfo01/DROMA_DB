@@ -14,6 +14,7 @@ Environment:
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import sys
@@ -33,6 +34,7 @@ import httpx
 from mcp.types import BlobResourceContents, EmbeddedResource, ImageContent, TextContent
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from fastmcp.server.dependencies import get_http_request
 from pydantic import Field
 
 API_URL = os.environ.get("DROMA_API_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -110,7 +112,18 @@ _client = httpx.Client(timeout=TIMEOUT, trust_env=False)
 
 
 def _headers() -> dict[str, str]:
-    return {"Authorization": f"Bearer {API_KEY}"} if API_KEY else {}
+    headers = {"Authorization": f"Bearer {API_KEY}"} if API_KEY else {}
+    try:
+        request = get_http_request()
+    except RuntimeError:
+        return headers  # stdio/in-memory clients have no remote IP
+    peer = request.client.host if request.client else ""
+    source = request.headers.get("x-real-ip", peer) if peer in ("127.0.0.1", "::1") else peer
+    try:
+        headers["X-Real-IP"] = str(ipaddress.ip_address(source))
+    except ValueError:
+        pass
+    return headers
 
 
 def _get(path: str, params: dict[str, Any] | None = None) -> dict:
@@ -143,9 +156,11 @@ def _decode(response: httpx.Response) -> dict:
     return body
 
 
-# How long to wait for a slot behind another user's screen, and how often to
-# ask. The API runs one screen at a time; a submit that arrives while another
-# runs is refused with 409 and the id of the one holding the process.
+# Total budget for one screen call, queueing and running together, and how
+# often to ask. The API queues screens itself: a submit answers at once with
+# the task's id and the task runs when its turn comes. The budget fits
+# inside the proxy's idle timeout; the server also applies its own
+# per-screen execution deadline.
 QUEUE_WAIT = float(os.environ.get("DROMA_MCP_QUEUE_WAIT", "600"))
 POLL_SECONDS = 0.5
 
@@ -156,43 +171,41 @@ def _run_task(kind: str, params: dict[str, Any], format: str | None = None,
 
     The synchronous endpoint holds the R process for the whole screen, so a
     second caller only sees a call that does not answer. A task is submitted
-    and polled instead, which lets this caller tell a queue from a run, and
-    lets a request for a screen that is already running attach to it instead
-    of computing it again. `params` is sent as given: the API recognises a
-    running twin by comparing it field for field with the task's own.
+    once and polled: the server queues it behind the screens already waiting
+    and starts it in turn, and a request for a screen that is already queued
+    or running attaches to it instead of computing it again. `params` is sent
+    as given: the API recognises a twin by comparing it field for field with
+    the task's own.
 
-    Raises ToolError when the task fails, is cancelled, or the queue does not
-    move within QUEUE_WAIT seconds.
+    Raises ToolError when the task fails, is cancelled, the queue is full,
+    or queueing and execution exceed QUEUE_WAIT seconds in total.
     """
+    task_id = _post("/api/tasks", {"kind": kind, "params": params})["task_id"]
     deadline = time.monotonic() + QUEUE_WAIT
-    waited = False
-    while True:
-        try:
-            task_id = _post("/api/tasks", {"kind": kind, "params": params})["task_id"]
-            break
-        except ToolError as exc:
-            # _decode() has already turned the 409 body into its message,
-            # which names the screen holding the process.
-            if "already running" not in str(exc):
-                raise
+    try:
+        while True:
+            state = _get(f"/api/tasks/{task_id}")
+            status = state.get("status")
+            if status == "cancelled":
+                raise ToolError(state.get("message") or "The screen was stopped before it finished.")
+            if status == "done":
+                break
+            if status in ("error", "missing"):
+                raise ToolError(state.get("message") or f"The screen {status}.")
             if time.monotonic() > deadline:
                 raise ToolError(
-                    f"Waited {int(QUEUE_WAIT)} s for the running screen to finish "
-                    f"and gave up: {exc}"
-                ) from exc
-            if not waited:
-                print(f"droma MCP: {exc}; waiting for it", file=sys.stderr)
-                waited = True
+                    f"The screen exceeded the {int(QUEUE_WAIT)} s request budget "
+                    "including queueing; its work was stopped. Please try a smaller screen."
+                )
             time.sleep(POLL_SECONDS)
-
-    while True:
-        state = _get(f"/api/tasks/{task_id}")
-        status = state.get("status")
-        if status in ("done", "cancelled"):
-            break
-        if status in ("error", "missing"):
-            raise ToolError(state.get("message") or f"The screen {status}.")
-        time.sleep(POLL_SECONDS)
+    except ToolError:
+        # a caller that gave up, lost its connection or hit the budget must not
+        # leave its screen holding the slot or a queue place for everybody else
+        try:
+            _post(f"/api/tasks/{task_id}/cancel", {})
+        except ToolError:
+            pass
+        raise
 
     query = {"format": format} if format else {}
     if include_plot_data:
@@ -1051,6 +1064,10 @@ def cross_dataset_pair(
     that shared response samples, and `skipped` gives the reasons for
     combinations that could not be tested.
 
+    Hosted screens share the web FIFO queue. Each source IP may have two
+    unfinished screens and start ten per minute. Full queues and exceeded
+    limits return errors; the request budget includes waiting for other users.
+
     Args:
         drug_projects: drug-response datasets; None = every dataset with the
             requested metric.
@@ -1081,7 +1098,7 @@ def cross_dataset_pair(
     }
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
-    data = _post("/api/cross", payload)
+    data = _run_task("cross", payload, format=format, include_plot_data=include_plot_data)
     summary = {
         "feature": data["feature"],
         "drug": data["drug"],
@@ -1146,6 +1163,10 @@ def batch_screen(
     use Spearman correlation. Event features use Wilcoxon rank sum and Cliff's
     delta in both directions. Results include BH-adjusted p-values and a volcano
     plot. `omics_project` reports the source of the features.
+
+    Uses the same bounded FIFO queue as Advanced screens and the website.
+    At most two unfinished screens and ten new screens per minute are allowed
+    per source IP on the hosted service. Reduce max_features on a timeout.
 
     Args:
         project: drug-response project name.
@@ -1213,7 +1234,7 @@ def batch_screen(
         payload["features"] = list(features)
     if gene_set_collection is not None:
         payload["geneset_collection"] = gene_set_collection
-    data = _post("/api/batch", payload)
+    data = _run_task("batch", payload, format=format, include_plot_data=include_plot_data)
     summary = {
         "project": data["project"],
         "omics_project": data.get("omics_project", project),
@@ -1272,6 +1293,10 @@ def batch_screen_advanced(
     group sizes, and both views share one BH correction. `skipped` gives the
     reasons for unusable combinations. `overlap` lists combinations that
     shared response samples.
+
+    Shares the FIFO queue with the website, batch_screen and cross_dataset_pair.
+    Hosted limits: one running screen, twenty waiting, two unfinished per IP,
+    ten new screens/minute/IP, and a 600 s request budget including queueing.
 
     Args:
         drug_projects: drug-response project names.
