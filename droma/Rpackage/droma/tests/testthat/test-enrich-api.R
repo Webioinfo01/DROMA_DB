@@ -158,6 +158,25 @@ test_that("POST /api/enrich enriches a pooled advanced screen", {
                     c("positive", "negative")))
 })
 
+test_that("advanced enrichment preserves the pooling rule and caches each mode separately", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+  source <- list(
+    kind = "advanced", direction = "features", drug = "Paclitaxel",
+    drug_projects = c("CCLE", "GDSC2"), omic_projects = c("CCLE", "GDSC"),
+    feature_type = "mRNA", metric = "auc", features = c("TP53", "BRCA1")
+  )
+  kept <- droma:::.droma_screen_ranking(con, source)$ranking
+  free_source <- c(source, list(dedup = FALSE))
+  full <- droma:::.droma_screen_ranking(con, free_source)$ranking
+  expected <- batchScreenAdvanced(con, free_source)$data
+  expect_true(all(kept$n_datasets == 2L))
+  expect_true(all(full$n_datasets == 4L))
+  expect_equal(full, expected)
+  expect_identical(droma:::.droma_screen_ranking(con, source)$ranking, kept)
+})
+
 test_that("POST /api/enrich with a screen source matches the screen", {
   skip_if_no_db()
   skip_if_no_genesets()

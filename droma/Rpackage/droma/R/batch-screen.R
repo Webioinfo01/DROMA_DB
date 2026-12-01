@@ -216,17 +216,23 @@ batchScreen <- function(con, direction = c("features", "drugs"),
 #' @param params A list with `direction`, `drug_projects`, `omic_projects`,
 #'   the anchor (`drug` or `feature`), the screening settings, and either
 #'   `features` (explicit ids to pool, matched case-insensitively per dataset;
-#'   mutually exclusive with `max_features`) or `max_features`.
+#'   mutually exclusive with `max_features`) or `max_features`. `dedup`
+#'   (default `TRUE`) excludes combinations sharing samples with a retained
+#'   combination of the same response dataset, preferring the most matched
+#'   samples. Disjoint combinations can both be retained. `FALSE` pools every
+#'   eligible combination; when response values are reused, the pooled CI and
+#'   p-value are nominal.
 #' @return A list with one row per screened feature in `data` (pooled
 #'   `effect_size`, `p_value`, `q_value`, `n_datasets`, `i2`, ...),
 #'   one row per item that only one dataset could test in `single` (that
 #'   study's own effect and test, with `study`, `n_samples` and, for events,
 #'   `n_event` / `n_no_event` / `n_excluded`), per-combination statistics in
 #'   `studies` (with `used` marking the rows that entered the pool), one row
-#'   per analysed dataset pair in `summary`, `skipped`, and `overlap` (pairs of
-#'   combinations that shared response samples and were therefore not pooled as
-#'   independent studies). `q_value` in `data` and `single` comes from one BH
-#'   correction over both, so an item's q does not move between the two views.
+#'   per analysed dataset pair in `summary`, `skipped`, `overlap` (pairs of
+#'   combinations that shared response samples; with `dedup = TRUE` at most one
+#'   of each pair entered the pool) and `dedup`. `q_value` in `data` and
+#'   `single` comes from one BH correction over both, so an item's q does not
+#'   move between the two views.
 #' @export
 batchScreenAdvanced <- function(con, params) {
   plan <- .droma_advanced_plan(con, params)
@@ -237,7 +243,7 @@ batchScreenAdvanced <- function(con, params) {
     ),
     adjust_method = plan$adjust_method, feature_type = plan$feature_type,
     metric = plan$metric, feature_match = plan$feature_match,
-    feature_skipped = plan$feature_skipped
+    feature_skipped = plan$feature_skipped, dedup = plan$dedup
   )
 }
 
@@ -247,8 +253,8 @@ batchScreenAdvanced <- function(con, params) {
 #' makes the cross plan (which combinations, which columns each table is
 #' read with). Reading the values is left to [.droma_cross_load()], so that
 #' a task can do it in batches (R/tasks.R).
-#' @return A list with `cross` (the plan), `adjust_method`, `feature_type`
-#'   and `metric`.
+#' @return A list with `cross` (the plan), `adjust_method`, `feature_type`,
+#'   `metric` and `dedup`.
 #' @noRd
 .droma_advanced_plan <- function(con, params) {
   direction <- .droma_param_chr(params, "direction",
@@ -260,6 +266,7 @@ batchScreenAdvanced <- function(con, params) {
          call. = FALSE)
   }
   adjust_method <- .droma_param_chr(params, "adjust_method", "BH")
+  dedup <- .droma_param_lgl(params, "dedup", TRUE)
   max_features <- .droma_param_int(params, "max_features", NULL)
   min_samples <- .droma_param_num(params, "min_samples", 3L)
   feature_type <- .droma_param_chr(params, "feature_type", "mRNA")
@@ -367,7 +374,8 @@ batchScreenAdvanced <- function(con, params) {
       features = feature_ids, geneset_collection = geneset_collection
     ),
     adjust_method = adjust_method, feature_type = feature_type, metric = metric,
-    feature_match = feature_match, feature_skipped = feature_skipped
+    feature_match = feature_match, feature_skipped = feature_skipped,
+    dedup = dedup
   )
 }
 
@@ -485,7 +493,8 @@ batchScreenAdvanced <- function(con, params) {
 .droma_advanced_assemble <- function(setup, stats, adjust_method = "BH",
                                       feature_type = "mRNA", metric = "auc",
                                       feature_match = NULL,
-                                      feature_skipped = NULL) {
+                                      feature_skipped = NULL,
+                                      dedup = TRUE) {
   direction <- setup$direction
   event <- feature_type %in% .droma_event_types
   skipped <- .droma_skipped_frame()
@@ -537,6 +546,10 @@ batchScreenAdvanced <- function(con, params) {
 
   summary <- .droma_advanced_summary(stats)
   independent <- .droma_advanced_independent(setup$combos, stats, by_response = event)
+  # With dedup off every analysed study enters the pool. `overlap` is still
+  # reported so a caller can say that response samples were counted in more
+  # than one study.
+  if (!dedup) independent$used <- rep(TRUE, length(independent$used))
   single <- .droma_advanced_empty()
   single$study <- character(0)
   single$n_samples <- integer(0)
@@ -586,7 +599,7 @@ batchScreenAdvanced <- function(con, params) {
   out <- list(direction = direction, data = data, single = single,
               studies = cbind(stats, used = independent$used),
               summary = summary, skipped = skipped,
-              overlap = independent$overlap,
+              overlap = independent$overlap, dedup = dedup,
               feature_type = feature_type, metric = metric,
               metric_info = droma_metric_info(metric),
               feature_match = feature_match)

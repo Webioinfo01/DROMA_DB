@@ -739,7 +739,7 @@
         setup, stats, adjust_method = self$plan$adjust_method,
         feature_type = self$plan$feature_type, metric = self$plan$metric,
         feature_match = self$plan$feature_match,
-        feature_skipped = self$plan$feature_skipped
+        feature_skipped = self$plan$feature_skipped, dedup = self$plan$dedup
       )
       self$finished_with <- .droma_api_batch_advanced_format(res, params)
       self$volcano <- attr(self$finished_with, "volcano")
@@ -773,7 +773,7 @@
       self$setup, stats, adjust_method = self$plan$adjust_method,
       feature_type = self$plan$feature_type, metric = self$plan$metric,
       feature_match = self$plan$feature_match,
-      feature_skipped = self$plan$feature_skipped
+      feature_skipped = self$plan$feature_skipped, dedup = self$plan$dedup
     )
     self$finished_with <- .droma_api_batch_advanced_format(res, params)
     # the figure is kept so that a download (CSV, SVG, PDF) is served from

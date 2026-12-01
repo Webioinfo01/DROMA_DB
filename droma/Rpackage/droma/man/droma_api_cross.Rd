@@ -12,13 +12,16 @@ droma_api_cross(con, params)
 \item{params}{Decoded JSON body with \code{drug_projects} and \code{omic_projects}
 (string vectors, or \code{"auto"} for every matching dataset), \code{drug},
 \code{feature}, \code{feature_type}, \code{metric}, \code{zscore}, \code{min_samples},
-\code{censor_filter}, \code{tumor_type}, \code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}).}
+\code{censor_filter}, \code{tumor_type}, \code{dedup} (default \code{TRUE}; \code{FALSE} pools
+every analysed combination, see \code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}),
+\code{format} (\code{"png"}, \code{"svg"} or \code{"pdf"}).}
 }
 \value{
 A list with \code{data} (one row per pooled combination, with \code{p} and
 BH-adjusted \code{q}), \code{meta},
 \code{skipped}, \code{overlap} (pairs of combinations that shared response
-samples; only independent studies enter \code{data} and \code{meta}), \code{pairs}
+samples; with \code{dedup = TRUE} only independent studies enter \code{data} and
+\code{meta}), \code{dedup}, \code{pairs}
 (per-combination scatter points or event groups),
 \code{plots} (base64 images) and \code{plot_data} (the table behind the forest
 figure; the grid's CSV is rebuilt from \code{pairs}).

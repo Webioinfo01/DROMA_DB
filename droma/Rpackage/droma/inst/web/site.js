@@ -862,6 +862,7 @@ function enrichSource(payload) {
     use_q: payload.use_q,
     effect_threshold: payload.effect_threshold,
     min_samples: payload.min_samples,
+    dedup: payload.dedup,
     max_features: payload.max_features,
     features: payload.features
   };
@@ -2040,6 +2041,17 @@ function pairChoices(rows, key) {
   return Array.from(new Set(rows.map(row => row[key])));
 }
 
+function dedupEnabled(id) {
+  return el(id).checked;
+}
+
+function dedupNote(id) {
+  const on = dedupEnabled(id);
+  el(`${id}-note`).textContent = on
+    ? "For overlapping combinations of the same response dataset, keep those with the most matched samples for pooling."
+    : "Pool all combinations that meet Minimum samples and can be analysed. Shared response values count more than once; pooled CI and p-values are nominal.";
+}
+
 function datasetTypeOf(name) {
   return projects.find(project => project.project_name === name)?.dataset_type;
 }
@@ -2590,6 +2602,7 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
     metric: crossMetric.value,
     tumor_type: crossTumor.value,
     min_samples: minSamples(el("cross-min-samples")),
+    dedup: dedupEnabled("cross-dedup"),
     geneset_collection: crossType.value === "pathway"
       ? currentCollection("cross") : undefined
   };
@@ -2615,12 +2628,15 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
     dataset_type: datasetLabel(row.dataset_type) }));
   const skipped = data.skipped || [];
   const overlap = data.overlap || [];
+  const pooledAll = data.dedup === false;
   return {
     status: "",
     content: `<p class="result-query">${esc(drug)} × ${esc(feature)} <span>${esc(metricLabel(data.metric))}</span></p>
       <p class="result-counts"><span>${fmt(data.n_combinations)} analyzed · ${fmt(rows.length)} pooled · ${fmt(skipped.length)} skipped</span>${pooled}</p>` +
       (overlap.length
-        ? `<p class="note">${fmt(overlap.length)} dataset pair(s) shared response samples; only one study per shared sample set entered the pooled estimate. The grid still shows every combination.</p>`
+        ? `<p class="note">${fmt(overlap.length)} dataset pair(s) shared response samples; ${pooledAll
+            ? "every combination was pooled, so the pooled CI and p-value are nominal."
+            : "only one study per shared sample set entered the pooled estimate."} The grid still shows every combination.</p>`
         : "") +
       (data.n_combinations ? "" : `<p class="note">No selected combination had enough usable data. See skip reasons below.</p>`) +
       (event && data.n_combinations && !rows.length
@@ -2686,7 +2702,8 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
         ["Feature type", featureLabel(crossType.value)],
         ["Drug sensitivity metric", metricLabel(crossMetric.value)],
         ["Tumor type", tumorLabel(crossTumor.value)],
-        ["Minimum samples", minSamples(el("cross-min-samples"))]
+        ["Minimum samples", minSamples(el("cross-min-samples"))],
+        ["Pool each response dataset once", dedupEnabled("cross-dedup") ? "Yes" : "No"]
       ];
       if (crossType.value === "pathway") {
         rows.push(["Pathway collection", collectionLabel(currentCollection("cross"))]);
@@ -2699,6 +2716,10 @@ const crossAnalysis = wireAnalysis("cross", "Comparing datasets…", async (sign
 // the "x of y combinations" note counts against it; the Analysis layer marks
 // the old grid out of date on the same event.
 watchMinSamples(el("cross-min-samples"), refreshCrossSelection);
+el("cross-dedup").addEventListener("change", () => {
+  dedupNote("cross-dedup");
+  refreshCrossSelection();
+});
 
 const clinDrug = el("clin-drug");
 const clinFeature = el("clin-feature");
@@ -4254,6 +4275,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
     ...SCREEN_PLOT_DEFAULTS,
     label_top: batchAdvView.labelTop,
     min_samples: minSamples(el("batch-adv-min-samples")),
+    dedup: dedupEnabled("batch-adv-dedup"),
     // Every pooled row travels with the answer: the table's search and its
     // CSV then cover the whole screen, not a preview of it.
     top_n: 0,
@@ -4292,7 +4314,9 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
          ? ` ${state.stop_reason || "Stopped"} after ${fmt(state.n_combinations)} of ${fmt(state.n_combinations + state.n_pending)} dataset combinations; these pooled numbers are not a whole screen.`
         : "") +
       (state.overlap?.length
-        ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; one study per shared sample set was pooled.`
+        ? ` ${fmt(state.overlap.length)} dataset pair(s) shared response samples; ${state.dedup === false
+            ? "every combination was pooled, so the pooled CI and p-value are nominal."
+            : "one study per shared sample set was pooled."}`
         : "");
   };
 
@@ -4462,6 +4486,7 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
         [features ? "Fixed drug" : "Fixed feature",
           (features ? batchAdv.drug : batchAdv.feature).value.trim()],
         ["Minimum samples", minSamples(el("batch-adv-min-samples"))],
+        ["Pool each response dataset once", dedupEnabled("batch-adv-dedup") ? "Yes" : "No"],
         screenLimitSetting("batch-adv")
       ];
       if (batchAdv.ftype.value === "pathway") {
@@ -4472,6 +4497,10 @@ const batchAdvAnalysis = wireAnalysis("batch-adv", "Starting the screen…", asy
   });
 
 watchMinSamples(el("batch-adv-min-samples"), () => batchAdvAnalysis.invalidate());
+el("batch-adv-dedup").addEventListener("change", () => {
+  dedupNote("batch-adv-dedup");
+  batchAdvAnalysis.invalidate();
+});
 
 // ---- Feature lists for the batch screens ---------------------------------
 //
@@ -5048,6 +5077,8 @@ async function openAdvancedHitInCross(payload, hit, features) {
   }
   // the threshold has to be in place before the combination note is counted
   el("cross-min-samples").value = String(payload.min_samples ?? 3);
+  el("cross-dedup").checked = payload.dedup !== false;
+  dedupNote("cross-dedup");
   refreshCrossDatasets();
   crossDrug.value = features ? payload.drug : hit.feature_id;
   crossFeature.value = features ? hit.feature_id : payload.feature;

@@ -16,7 +16,8 @@ analyzeDrugOmicCross(
   min_samples = 3L,
   censor_filter = c("all", "measured"),
   tumor_type = "all",
-  geneset_collection = NULL
+  geneset_collection = NULL,
+  dedup = TRUE
 )
 }
 \arguments{
@@ -44,14 +45,22 @@ minimum samples per group for event features (at least three).}
 
 \item{tumor_type}{\code{"all"} or a character vector of tumor types; filtering is
 done through \code{sample_anno}.}
+
+\item{dedup}{Logical, default \code{TRUE}. Within each response dataset,
+prefer combinations with the most matched samples and exclude those
+overlapping a retained combination. Disjoint combinations can both be
+retained. \code{FALSE} pools all eligible combinations; shared response values
+then count more than once, so the pooled CI and p-value are nominal.
+\code{overlap} is reported either way.}
 }
 \value{
 A list with \code{feature}, \code{drug}, \code{feature_type}, \code{metric},
 \code{n_combinations} (every analysed combination), \code{data} (one row per study
 that entered the pooled estimate), \code{meta} (pooled effect across those
-studies), \code{overlap} (pairs of combinations that shared response samples
-and were therefore not pooled twice), \code{skipped} (combinations with too
-few matched samples and the reason) and \code{plots} (filled by the API
+studies), \code{overlap} (pairs of combinations that shared response samples;
+with \code{dedup = TRUE} at most one of each pair was pooled), \code{dedup},
+\code{skipped} (combinations with too few matched samples and the reason)
+and \code{plots} (filled by the API
 layer). \code{pairs} carries every analysed combination for the figure grid.
 In \code{data}, \code{q} is the BH adjustment of \code{p} across the studies used for
 pooling. Event rows include \code{n_event}, \code{n_no_event} and \code{n_excluded}.

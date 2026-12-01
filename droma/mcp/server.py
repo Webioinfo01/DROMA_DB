@@ -664,7 +664,8 @@ def enrich(
         "min_samples": 3}
        The engine regenerates the full ranking, so nothing is read from a
        truncated top-N table. Add {"kind": "advanced", "drug_projects": [...],
-       "omic_projects": [...], ...} to enrich a pooled advanced screen.
+        "omic_projects": [...], ...} to enrich a pooled advanced screen.
+        Include "dedup": False if that screen pooled all combinations.
     2. List source — pass `ranking` (list of {feature_id, effect_size,
        p_value}) and/or `genes` + `universe` for a pasted list.
 
@@ -1049,6 +1050,7 @@ def cross_dataset_pair(
     format: PlotFormat = "png",
     include_plots: IncludePlots = True,
     include_plot_data: IncludePlotData = False,
+    dedup: bool = True,
 ) -> list[PlotContent]:
     """Pair every drug dataset with every omics dataset (E+ advanced analysis).
 
@@ -1062,7 +1064,11 @@ def cross_dataset_pair(
     `combinations` holds the studies used for the pooled estimate, with raw
     `p` and BH-adjusted `q` within those studies. `overlap` lists combinations
     that shared response samples, and `skipped` gives the reasons for
-    combinations that could not be tested.
+    combinations that could not be tested. With dedup=True (default),
+    overlapping combinations of the same response dataset are filtered,
+    preferring those with the most matched samples. With dedup=False all
+    eligible combinations are pooled; when response values are reused, the
+    pooled CI and p-value are nominal.
 
     Hosted screens share the web FIFO queue. Each source IP may have two
     unfinished screens and start ten per minute. Full queues and exceeded
@@ -1083,6 +1089,11 @@ def cross_dataset_pair(
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
         censor_filter: "all" (default) or "measured" (log10_ic50 only).
+        dedup: True (default) excludes combinations sharing samples with a
+            retained combination of the same response dataset, preferring
+            those with the most matched samples. Disjoint combinations can
+            both be retained. False pools all eligible combinations; pooled
+            CI and p-values are nominal when response values are reused.
     """
     payload: dict[str, Any] = {
         "drug_projects": drug_projects or ["auto"],
@@ -1094,6 +1105,7 @@ def cross_dataset_pair(
         "tumor_type": tumor_type,
         "min_samples": min_samples,
         "censor_filter": censor_filter,
+        "dedup": dedup,
         "format": format,
     }
     if gene_set_collection is not None:
@@ -1109,6 +1121,7 @@ def cross_dataset_pair(
         "combinations": data["data"],
         "meta": data["meta"],
         "overlap": data.get("overlap", []),
+        "dedup": data.get("dedup", True),
         "skipped": data["skipped"],
     }
     if include_plot_data:
@@ -1281,6 +1294,7 @@ def batch_screen_advanced(
     format: PlotFormat = "png",
     include_plots: IncludePlots = True,
     include_plot_data: IncludePlotData = False,
+    dedup: bool = True,
 ) -> list[PlotContent]:
     """Screen one anchor across every combination of the selected datasets.
 
@@ -1292,7 +1306,10 @@ def batch_screen_advanced(
     returned in `single_hits` with that dataset's own effect, p-value and
     group sizes, and both views share one BH correction. `skipped` gives the
     reasons for unusable combinations. `overlap` lists combinations that
-    shared response samples.
+    shared response samples. With dedup=True (default), overlapping
+    combinations of the same response dataset are filtered, preferring those
+    with the most matched samples. With dedup=False all eligible combinations
+    are pooled; CI and p-values are nominal when response values are reused.
 
     Shares the FIFO queue with the website, batch_screen and cross_dataset_pair.
     Hosted limits: one running screen, twenty waiting, two unfinished per IP,
@@ -1331,6 +1348,11 @@ def batch_screen_advanced(
         gene_set_collection: collection id used when feature_type="pathway";
             omit for the default Hallmark collection (see list_gene_sets).
         censor_filter: "all" (default) or "measured" (log10_ic50 only for event screens).
+        dedup: True (default) excludes combinations sharing samples with a
+            retained combination of the same response dataset, preferring
+            those with the most matched samples. Disjoint combinations can
+            both be retained. False pools all eligible combinations; pooled
+            CI and p-values are nominal when response values are reused.
     """
     payload: dict[str, Any] = {
         "drug_projects": list(drug_projects),
@@ -1345,6 +1367,7 @@ def batch_screen_advanced(
         "min_samples": min_samples,
         "top_n": top_n,
         "censor_filter": censor_filter,
+        "dedup": dedup,
     }
     if direction == "features":
         payload["drug"] = drug
@@ -1380,6 +1403,7 @@ def batch_screen_advanced(
         "single_hits": data.get("single", []),
         "datasets": data.get("summary", []),
         "overlap": data.get("overlap", []),
+        "dedup": data.get("dedup", True),
         "skipped": data.get("skipped", []),
     }
     _screen_preview(summary)

@@ -659,12 +659,19 @@
 #' @param min_samples Minimum complete pairs for continuous features, or
 #'   minimum samples per group for event features (at least three).
 #' @param zscore Z-score continuous omics values within each combination.
+#' @param dedup Logical, default `TRUE`. Within each response dataset,
+#'   prefer combinations with the most matched samples and exclude those
+#'   overlapping a retained combination. Disjoint combinations can both be
+#'   retained. `FALSE` pools all eligible combinations; shared response values
+#'   then count more than once, so the pooled CI and p-value are nominal.
+#'   `overlap` is reported either way.
 #' @return A list with `feature`, `drug`, `feature_type`, `metric`,
 #'   `n_combinations` (every analysed combination), `data` (one row per study
 #'   that entered the pooled estimate), `meta` (pooled effect across those
-#'   studies), `overlap` (pairs of combinations that shared response samples
-#'   and were therefore not pooled twice), `skipped` (combinations with too
-#'   few matched samples and the reason) and `plots` (filled by the API
+#'   studies), `overlap` (pairs of combinations that shared response samples;
+#'   with `dedup = TRUE` at most one of each pair was pooled), `dedup`,
+#'   `skipped` (combinations with too few matched samples and the reason)
+#'   and `plots` (filled by the API
 #'   layer). `pairs` carries every analysed combination for the figure grid.
 #'   In `data`, `q` is the BH adjustment of `p` across the studies used for
 #'   pooling. Event rows include `n_event`, `n_no_event` and `n_excluded`.
@@ -675,7 +682,8 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
                                  zscore = TRUE, min_samples = 3L,
                                  censor_filter = c("all", "measured"),
                                  tumor_type = "all",
-                                 geneset_collection = NULL) {
+                                 geneset_collection = NULL,
+                                 dedup = TRUE) {
   censor_filter <- match.arg(censor_filter)
   if (length(drug) != 1L || length(feature) != 1L) {
     stop("analyzeDrugOmicCross() analyses one drug and one feature at a time",
@@ -791,9 +799,12 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
   # response samples. Keep one study per shared sample set before pooling,
   # and report the pairs that overlapped. The pairs table still carries every
   # combination for the grid; the forest and `data` carry the pooled ones.
+  # With `dedup = FALSE` every study enters the pool and `overlap` only says
+  # which pairs shared response samples.
   probe <- data
   probe$feature_id <- rep(feature, nrow(probe))
   independent <- .droma_advanced_independent(setup$combos, probe, by_response = event)
+  if (!dedup) independent$used <- rep(TRUE, length(independent$used))
   used <- which(independent$used)
   if (event) used <- used[.droma_condis_pool_rows(probe[used, , drop = FALSE])]
   data <- data[used, , drop = FALSE]
@@ -811,6 +822,7 @@ analyzeDrugOmicCross <- function(con, drug_projects = "auto",
     pairs = pairs,
     meta = if (event) droma_meta_condis(data) else droma_meta_concon(data),
     overlap = independent$overlap,
+    dedup = dedup,
     skipped = skipped,
     plots = NULL
   )

@@ -43,6 +43,7 @@ def api(monkeypatch):
     requests = []
     plot_names = {path: names for _, _, path, names in PLOT_CALLS}
     task_kind = ["advanced"]
+    task_params = [{}]
 
     def respond(request):
         params = (json.loads(request.content) if request.method == "POST"
@@ -51,6 +52,7 @@ def api(monkeypatch):
         path = request.url.path
         if path == "/api/tasks":
             task_kind[0] = params["kind"]
+            task_params[0] = params["params"]
             return httpx.Response(200, json={"task_id": "screen-1"})
         if path == "/api/tasks/screen-1":
             return httpx.Response(200, json={"status": "done"})
@@ -69,6 +71,7 @@ def api(monkeypatch):
                 "n_measured": 3}],
             "n_combinations": 1, "n_features": 100, "n_significant": 1,
             "reason": "", "skipped": [], "roc_auc": 0.6,
+            "dedup": task_params[0].get("dedup", True),
             "pairs": {"CCLE": {"samples": ["A"], "expression": [1.5], "drug": [0.2]}},
             "plots": {name: encoded for name in names}, "plot": encoded,
             "plot_data": {name: rows for name in names},
@@ -279,6 +282,27 @@ def test_schema_guides_clients_and_marks_the_one_writer(api):
         assert properties["metric"]["enum"] == ["auc", "log10_ic50"]
         assert {a["type"] for a in properties["project"]["anyOf"]} == {"string", "array"}
         assert properties["format"]["enum"] == ["png", "svg", "pdf"]
+        for name in ("cross_dataset_pair", "batch_screen_advanced"):
+            flag = tools[name].model_dump(by_alias=True)["inputSchema"]["properties"]["dedup"]
+            assert flag["type"] == "boolean"
+            assert flag["default"] is True
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("name,args", [
+    ("cross_dataset_pair", {}),
+    ("batch_screen_advanced", {"drug_projects": ["CCLE"], "omic_projects": ["CCLE", "GDSC"],
+                               "drug": "Paclitaxel"}),
+])
+@pytest.mark.parametrize("dedup", [True, False])
+def test_pooling_mode_is_forwarded_and_reported(api, name, args, dedup):
+    async def run():
+        async with Client(server.mcp) as client:
+            result = await client.call_tool(name, {**args, "dedup": dedup, "include_plots": False})
+        submitted = next(params for path, params in api if path == "/api/tasks")
+        assert submitted["params"]["dedup"] is dedup
+        assert json_block(result)["dedup"] is dedup
 
     asyncio.run(run())
 

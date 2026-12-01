@@ -160,3 +160,32 @@ test_that("an advanced screen pools only the requested features", {
   expect_identical(counts$project, c("CCLE", "GDSC"))
   expect_true(all(counts$n_matched == 3L))
 })
+
+test_that("an advanced screen can pool every study with dedup = FALSE", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  params <- list(
+    direction = "features", drug_projects = list("CCLE"),
+    omic_projects = list("CCLE", "GDSC"), drug = "Paclitaxel",
+    feature_type = "mRNA", metric = "auc",
+    features = c("TP53", "BRCA1")
+  )
+  kept <- batchScreenAdvanced(con, params)
+  all <- batchScreenAdvanced(con, c(params, list(dedup = FALSE)))
+
+  # same screen, same overlap table, same studies computed
+  expect_identical(kept$dedup, TRUE)
+  expect_identical(all$dedup, FALSE)
+  expect_identical(kept$overlap, all$overlap)
+  expect_identical(nrow(kept$studies), nrow(all$studies))
+  expect_setequal(kept$studies$study, all$studies$study)
+  # every row is used when dedup is off, so each item is a two-study pool
+  expect_true(all(all$studies$used))
+  expect_true(all(all$data$n_datasets == 2L))
+  expect_identical(nrow(all$single), 0L)
+  expect_true(all(kept$single$n_datasets == 1L))
+  expect_identical(nrow(kept$data), 0L)
+  expect_setequal(all$data$feature_id, c("TP53", "BRCA1"))
+})

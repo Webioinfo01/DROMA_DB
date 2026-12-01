@@ -714,7 +714,9 @@ createForestPlot <- function(x, meta = NULL,
                              surface = c("light", "dark", "card")) {
   surface <- match.arg(surface)
   pal <- .droma_surface(surface)
+  shared_response <- FALSE
   if (is.list(x) && !is.data.frame(x)) {
+    shared_response <- identical(x$dedup, FALSE) && NROW(x$overlap) > 0L
     if (is.null(meta)) meta <- x$meta
     x <- x$data
   }
@@ -908,6 +910,9 @@ createForestPlot <- function(x, meta = NULL,
     subtitle <- paste0(subtitle,
                        sprintf("\nprediction interval [%.3f, %.3f]",
                                meta$pi_lower, meta$pi_upper))
+  }
+  if (shared_response) {
+    subtitle <- paste0(subtitle, "\nAll combinations pooled; CI and p are nominal")
   }
 
   # The pooled estimate belongs at the figure's foot, where every reader

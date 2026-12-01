@@ -54,6 +54,30 @@ test_that("a finished task returns what the synchronous endpoint returns", {
   expect_identical(got, want)
 })
 
+test_that("tasks preserve dedup off through computation and exports", {
+  clear_tasks()
+  params <- c(advanced(max_features = 7L), list(dedup = FALSE))
+  id <- droma:::.droma_task_submit("advanced", params, con)
+  droma:::.droma_task_run_to_end(id)
+  got <- droma:::.droma_task_result(id)
+  expect_false(got$dedup)
+  expect_true(all(got$data$n_datasets == 4L))
+  expect_true(all(got$studies$used))
+  expect_identical(got, droma_api_batch_advanced(con, params))
+  exported <- droma:::.droma_task_result(id, format = "svg", plot_data = TRUE)
+  expect_false(exported$dedup)
+  expect_identical(exported$data, got$data)
+  expect_match(rawToChar(base64enc::base64decode(exported$plots$volcano)), "<svg", fixed = TRUE)
+
+  params <- c(cross(), list(dedup = FALSE))
+  id <- droma:::.droma_task_submit("cross", params, con)
+  droma:::.droma_task_run_to_end(id)
+  got <- droma:::.droma_task_result(id)
+  expect_false(got$dedup)
+  expect_identical(nrow(got$data), 4L)
+  expect_identical(got, droma_api_cross(con, params))
+})
+
 test_that("a task yields between blocks and computes the short final block", {
   clear_tasks()
   skip_if_not(exists("local_mocked_bindings", envir = asNamespace("testthat")),

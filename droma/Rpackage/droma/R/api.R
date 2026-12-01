@@ -1323,11 +1323,14 @@ droma_api_pair <- function(con, params) {
 #' @param params Decoded JSON body with `drug_projects` and `omic_projects`
 #'   (string vectors, or `"auto"` for every matching dataset), `drug`,
 #'   `feature`, `feature_type`, `metric`, `zscore`, `min_samples`,
-#'   `censor_filter`, `tumor_type`, `format` (`"png"`, `"svg"` or `"pdf"`).
+#'   `censor_filter`, `tumor_type`, `dedup` (default `TRUE`; `FALSE` pools
+#'   every analysed combination, see [analyzeDrugOmicCross()]),
+#'   `format` (`"png"`, `"svg"` or `"pdf"`).
 #' @return A list with `data` (one row per pooled combination, with `p` and
 #'   BH-adjusted `q`), `meta`,
 #'   `skipped`, `overlap` (pairs of combinations that shared response
-#'   samples; only independent studies enter `data` and `meta`), `pairs`
+#'   samples; with `dedup = TRUE` only independent studies enter `data` and
+#'   `meta`), `dedup`, `pairs`
 #'   (per-combination scatter points or event groups),
 #'   `plots` (base64 images) and `plot_data` (the table behind the forest
 #'   figure; the grid's CSV is rebuilt from `pairs`).
@@ -1342,6 +1345,7 @@ droma_api_cross <- function(con, params) {
 
   drug_projects <- .droma_param(params, "drug_projects", "auto")
   omic_projects <- .droma_param(params, "omic_projects", "auto")
+  dedup <- .droma_param_lgl(params, "dedup", TRUE)
 
   res <- analyzeDrugOmicCross(
     con,
@@ -1355,7 +1359,8 @@ droma_api_cross <- function(con, params) {
     min_samples = .droma_param_num(params, "min_samples", 3L),
     censor_filter = .droma_param_chr(params, "censor_filter", "all"),
     tumor_type = .droma_param(params, "tumor_type", "all"),
-    geneset_collection = .droma_param_chr(params, "geneset_collection", NULL)
+    geneset_collection = .droma_param_chr(params, "geneset_collection", NULL),
+    dedup = dedup
   )
 
   if (is.data.frame(res$meta) && nrow(res$meta) == 1L) {
@@ -1388,7 +1393,8 @@ droma_api_cross <- function(con, params) {
       width = max(7, min(16, 2.8 * ceiling(sqrt(n_panels)))),
       height = max(5, min(14, 2.5 * ceiling(sqrt(n_panels))))
     ),
-    forest = droma_to_base64(forest_plot, format = format)
+    forest = droma_to_base64(forest_plot, format = format,
+                              height = max(5, 1.4 + 0.27 * nrow(res$data)))
   )
   res$plot_data <- list(forest = droma_plot_data(forest_plot))
   res$status <- "ok"
@@ -1644,10 +1650,11 @@ droma_api_batch <- function(con, params) {
 #'   `top_n`), `single` (one row per item that only one dataset could test,
 #'   capped the same way), `studies` (the per-dataset statistics behind the
 #'   first hundred pooled features), `summary`, `skipped`, `overlap`
-#'   (dataset pairs that shared response samples; only one study per shared
-#'   sample set is pooled, and `studies$used` marks the rows that entered the
-#'   pool), a volcano image of all retained hits and `plot_data` (the table
-#'   behind it). `n_features` counts `data`, `n_single` counts `single`.
+#'   (dataset pairs that shared response samples; with `dedup = TRUE` only one
+#'   study per shared sample set is pooled, and `studies$used` marks the rows
+#'   that entered the pool), `dedup`, a volcano image of all retained hits
+#'   and `plot_data` (the table behind it). `n_features` counts `data`,
+#'   `n_single` counts `single`.
 #' @export
 droma_api_batch_advanced <- function(con, params) {
   params <- .droma_resolve_project_params(params)
@@ -1740,6 +1747,7 @@ droma_api_batch_advanced <- function(con, params) {
     summary = res$summary,
     skipped = res$skipped,
     overlap = res$overlap,
+    dedup = res$dedup,
     feature_match = .droma_feature_match_json(res$feature_match),
     data = shown,
     single = single,

@@ -158,6 +158,31 @@ test_that("event screens report sparse groups and recognize both event column na
   expect_equal(match$names[[1]]$n_datasets, 2L)
 })
 
+test_that("event screens allow every matched combination without lowering sample thresholds", {
+  con <- event_screen_db()
+  params <- list(drug_projects = c("DrugA", "DrugB"),
+                 omic_projects = c("EventA", "EventB"),
+                 drug = "Drug One", feature = "TP53", feature_type = "mutation_gene",
+                 dedup = FALSE)
+  cross <- analyzeDrugOmicCross(con, params$drug_projects, params$omic_projects,
+                                feature = params$feature, drug = params$drug,
+                                feature_type = params$feature_type, dedup = FALSE)
+  expect_identical(nrow(cross$data), 4L)
+  expect_identical(cross$meta$n_datasets, 4L)
+  expect_false(cross$dedup)
+  for (direction in c("features", "drugs")) {
+    request <- c(params, list(direction = direction,
+                             features = if (direction == "features") "TP53" else "Drug One"))
+    screen <- batchScreenAdvanced(con, request)
+    expect_true(all(screen$studies$used))
+    expect_identical(screen$data$n_datasets, 4L)
+    expect_equal(screen$data$effect_size, cross$meta$effect_size)
+    expect_equal(screen$data$p_value, cross$meta$p_value)
+    limited <- batchScreenAdvanced(con, c(request, list(min_samples = 10L)))
+    expect_identical(nrow(limited$data), 0L)
+  }
+})
+
 test_that("event pooling uses the tie-corrected null variance and stays finite", {
   variance <- function(n1, n2, ties = 0) {
     total <- n1 + n2

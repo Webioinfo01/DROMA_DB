@@ -12,7 +12,12 @@ batchScreenAdvanced(con, params)
 \item{params}{A list with \code{direction}, \code{drug_projects}, \code{omic_projects},
 the anchor (\code{drug} or \code{feature}), the screening settings, and either
 \code{features} (explicit ids to pool, matched case-insensitively per dataset;
-mutually exclusive with \code{max_features}) or \code{max_features}.}
+mutually exclusive with \code{max_features}) or \code{max_features}. \code{dedup}
+(default \code{TRUE}) excludes combinations sharing samples with a retained
+combination of the same response dataset, preferring the most matched
+samples. Disjoint combinations can both be retained. \code{FALSE} pools every
+eligible combination; when response values are reused, the pooled CI and
+p-value are nominal.}
 }
 \value{
 A list with one row per screened feature in \code{data} (pooled
@@ -21,10 +26,11 @@ one row per item that only one dataset could test in \code{single} (that
 study's own effect and test, with \code{study}, \code{n_samples} and, for events,
 \code{n_event} / \code{n_no_event} / \code{n_excluded}), per-combination statistics in
 \code{studies} (with \code{used} marking the rows that entered the pool), one row
-per analysed dataset pair in \code{summary}, \code{skipped}, and \code{overlap} (pairs of
-combinations that shared response samples and were therefore not pooled as
-independent studies). \code{q_value} in \code{data} and \code{single} comes from one BH
-correction over both, so an item's q does not move between the two views.
+per analysed dataset pair in \code{summary}, \code{skipped}, \code{overlap} (pairs of
+combinations that shared response samples; with \code{dedup = TRUE} at most one
+of each pair entered the pool) and \code{dedup}. \code{q_value} in \code{data} and
+\code{single} comes from one BH correction over both, so an item's q does not
+move between the two views.
 }
 \description{
 The combinations use the same engine as \code{\link[=analyzeDrugOmicCross]{analyzeDrugOmicCross()}}.

@@ -64,6 +64,7 @@ so nothing is web-only or MCP-only:
 | F: genome-wide screen + volcano figure in the manuscript's screen-panel style (Fig. 4a/b: cobalt sensitivity / coral resistance / warm neutral, black-rimmed labelled hits, hit counts and the p cut inside the panel) | Batch screen tab | `batchFindSignificantFeatures()` + `plotMetaVolcano()` | `POST /api/batch` | `batch_screen` |
 | F: screen one drug across all features, or one feature across all drugs | Batch screen direction switch | `batchScreen()` | `POST /api/batch` (`direction=`) | `batch_screen` (`direction=`) |
 | F: screen the anchor across many dataset pairs, pooled per item | Batch screen Advanced tab shows one pooled table; items only one dataset could test are counted in the status line and kept in the response (own test, group sizes) | `batchScreenAdvanced()` + `droma_meta_concon_many()` / `droma_meta_condis()` | `POST /api/batch_advanced` (`data` pooled, `single` one-study rows) | `batch_screen_advanced` (`top_hits`, `single_hits`) |
+| Pool overlapping combinations once, or pool every analysed combination | Cross-dataset and Advanced: "Pool each response dataset once" checkbox under Dataset selection, default on | `analyzeDrugOmicCross(dedup=)`, `batchScreenAdvanced(con, list(..., dedup=FALSE))`; `overlap` is reported either way and `dedup` is echoed in the result | `dedup=true\|false` on `POST /api/cross`, `/api/batch_advanced` and task submissions; results and exports preserve it | `cross_dataset_pair(dedup=)`, `batch_screen_advanced(dedup=)`; both summaries carry `dedup` |
 | F: screen an explicit feature list (search, paste, checked names) | Feature limit → Choose… dialog | `batchScreen(features=)` / `batchFindSignificantFeatures(features=)` | `POST /api/batch`, `/api/batch_advanced` (`features=`) | `batch_screen(features=)` |
 | F: choose which hits the volcano labels (≤20) and follow them into the CSV | Batch result → plot settings beside the figure | `plotMetaVolcano(labels=, label_top=)` | `POST /api/batch`, `POST /api/batch_advanced`, `GET /api/tasks/<id>/result` (`label_top=`, `labels=`) | `batch_screen(labels=)`, `batch_screen_advanced(labels=)` |
 | Filter study and screen results by raw p-value or adjusted q-value | Cross and both Batch result tables have a p/q cutoff. Both Batch forms and volcano settings use the selected value for hits, the plot and ORA. | `analyzeDrugOmicCross()` returns study-level `p` and `q`. `batchScreen()`, `getSignificantFeatures()`, `plotMetaVolcano()` and `droma_enrich()` accept `use_q`. | `POST /api/cross` returns both values. Batch endpoints and task results accept `use_q`. ORA reads `source.use_q`. | `cross_dataset_pair` returns both values. `batch_screen` and `batch_screen_advanced` accept `use_q`. `enrich` reads `source.use_q`. |
@@ -230,14 +231,22 @@ including matrices borrowed from another project, and offers the omics dataset
 with the most matched samples first. Datasets with no screenable omics are not
 offered.
 
-Advanced pools one study per shared response-sample set. When two omics
-datasets are paired with the same response dataset, the shared cell lines
-carry the same response values; counting both as independent studies would
-inflate the pooled evidence. For each item the engine keeps the study with the
-most matched samples among the overlapping ones, marks the per-dataset rows
-that entered the pool with `studies$used`, and lists the pairs in `overlap`.
-The Cross-dataset tab applies the same rule to its pooled `meta`; its scatter
-grid still shows every combination.
+Advanced pools one study per shared response-sample set by default. When
+two omics datasets are paired with the same response dataset, the shared
+cell lines carry the same response values; counting both as independent
+studies would inflate the pooled evidence. For each item the engine keeps
+the study with the most matched samples among the overlapping ones, marks the
+per-dataset rows that entered the pool with `studies$used`, and lists the
+pairs in `overlap`. The Cross-dataset tab applies the same rule to its pooled
+`meta`; its scatter grid still shows every combination. The **Pool each
+response dataset once** checkbox under Dataset selection (both tabs) turns
+the rule off: every analysed combination then enters the pool, `overlap` is
+still reported so the reader sees which pairs shared samples, and the result
+says that the pooled CI and p-value are nominal. The same switch is the
+`dedup` argument of `analyzeDrugOmicCross()`, the `dedup` field of the
+`batchScreenAdvanced()` params, the `dedup` parameter of `POST /api/cross` and
+`/api/batch_advanced`, and of the `cross_dataset_pair` and
+`batch_screen_advanced` MCP tools; every result echoes the value it used.
 
 Pair results open at the plots. Advanced shows the forest plot first when
 available, with a control to switch to scatterplots. Combination results and

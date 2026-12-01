@@ -386,6 +386,13 @@
                 <div class="chips" id="cross-omic-chips"></div>
               </div>
             </div>
+            <div class="pool-options">
+              <label class="pool-toggle" for="cross-dedup">
+                <input id="cross-dedup" type="checkbox" aria-describedby="cross-dedup-note" checked>
+                <span>Pool each response dataset once</span>
+              </label>
+              <p class="group-note pool-note" id="cross-dedup-note">For overlapping combinations of the same response dataset, keep those with the most matched samples for pooling.</p>
+            </div>
           </details>
           <div class="form-actions">
             <button class="button primary" id="cross-run" type="submit" disabled>Run comparisons <span aria-hidden="true">&rarr;</span></button>
@@ -532,6 +539,13 @@
                       </div>
                       <div class="chips" id="batch-adv-omic-chips"></div>
                     </div>
+                  </div>
+                  <div class="pool-options">
+                    <label class="pool-toggle" for="batch-adv-dedup">
+                      <input id="batch-adv-dedup" type="checkbox" aria-describedby="batch-adv-dedup-note" checked>
+                      <span>Pool each response dataset once</span>
+                    </label>
+                    <p class="group-note pool-note" id="batch-adv-dedup-note">For overlapping combinations of the same response dataset, keep those with the most matched samples for pooling.</p>
                   </div>
                 </details>
               </div>

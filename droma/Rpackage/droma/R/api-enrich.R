@@ -74,7 +74,7 @@
   if (identical(kind, "advanced")) {
     params <- source[c("direction", "drug_projects", "omic_projects", "drug",
                        "feature", "feature_type", "metric", "min_samples",
-                       "max_features", "features", "censor_filter",
+                       "max_features", "features", "censor_filter", "dedup",
                        "geneset_collection")]
     params <- params[!vapply(params, is.null, logical(1))]
     res <- batchScreenAdvanced(con, params)

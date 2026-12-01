@@ -27,6 +27,38 @@ test_that("analyzeDrugOmicCross() pairs every drug x omic combination", {
   expect_identical(nrow(res$skipped), 0L)
 })
 
+test_that("analyzeDrugOmicCross(dedup = FALSE) pools every combination", {
+  skip_if_no_db()
+  con <- droma_connect(droma_test_db())
+  on.exit(droma_disconnect(con), add = TRUE)
+
+  args <- list(
+    con,
+    drug_projects = c("CCLE", "GDSC2"), omic_projects = c("CCLE", "GDSC"),
+    feature = "CACNA1H", drug = "Paclitaxel", metric = "auc"
+  )
+  kept <- do.call(analyzeDrugOmicCross, args)
+  full <- do.call(analyzeDrugOmicCross, c(args, list(dedup = FALSE)))
+
+  # the same four combinations were analysed and the same two pairs overlap;
+  # only the pooling rule differs
+  expect_identical(kept$dedup, TRUE)
+  expect_identical(full$dedup, FALSE)
+  expect_identical(kept$n_combinations, full$n_combinations)
+  expect_identical(kept$overlap, full$overlap)
+  expect_identical(nrow(kept$data), 2L)
+  expect_identical(nrow(full$data), 4L)
+  expect_identical(kept$pairs, full$pairs)
+  expect_identical(full$meta$n_datasets, 4L)
+  expect_equal(full$meta, droma_meta_concon(full$data))
+  expect_match(as.character(createForestPlot(full)$labels$subtitle), "nominal")
+  expect_identical(full$data$q, p.adjust(full$data$p, method = "BH"))
+  limited <- do.call(analyzeDrugOmicCross, c(args, list(dedup = FALSE, min_samples = 100000L)))
+  expect_identical(limited$n_combinations, 0L)
+  expect_identical(nrow(limited$skipped), 4L)
+  expect_false(limited$dedup)
+})
+
 test_that("analyzeDrugOmicCross() resolves drug names case-insensitively", {
   skip_if_no_db()
   con <- droma_connect(droma_test_db())
