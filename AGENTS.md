@@ -22,9 +22,10 @@ DROMA（Drug Response Omics association MAp）数据资产驱动的药物响应�
 本机只保留上表主仓的 worktree，本地分支保留 `main`、`server`。
 旧的 `~/Desktop/Project/phd/dromas` 和 `~/Desktop/Project/phd/dromas_2`
 worktree 已于 2026-12-01 移除。旧服务检查点提交
-`8aa002c8535a723afb812c08ec62f59e6f0f1bec` 保存在 GitHub 分支
-`backup/dromas-2026-11-29`；环境记录 `checkpoint.json` 和
-`checkpoint-requirements.txt` 已保存到主仓本地
+`8aa002c8535a723afb812c08ec62f59e6f0f1bec` 是 `main` 的祖先，代码本体留在
+main 历史里（`git checkout 8aa002c` 可复现旧检查点），原来的
+`backup/dromas-2026-11-29` 分支已于 2026-12-01 删除；环境记录 `checkpoint.json`
+和 `checkpoint-requirements.txt` 已保存到主仓本地
 `scratch/backups/worktrees/dromas-2026-11-29/`（不入 Git）。
 数据库仍放在主仓 `Input/`。
 
