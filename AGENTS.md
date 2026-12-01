@@ -1,8 +1,10 @@
 # AGENTS.md
 
 DROMA（Drug Response Omics association MAp）数据资产驱动的药物响应与组学关联
-研究：GitHub 仓名 `droma_database`
-（2026-11-18 从 `droma` 改名，2026-11-29 再次改为 `droma_database` 并重构目录）。
+研究：GitHub 仓名 `Webioinfo01/DROMA_DB`
+（2026-11-18 从 `droma` 改名，2026-11-29 再次改为 `droma_database` 并重构目录；
+2026-12-01 迁到组织 `Webioinfo01` 下并改名 `DROMA_DB`）。
+本地目录名仍是 `droma_database`，与 GitHub 仓名无关。
 
 ## 机器与路径
 
@@ -39,7 +41,7 @@ mac 上配 remote：`origin`（GitHub，私有）。
 git status                      # 确认要入库的只有代码与文档
 git add -A
 git commit -m "..."             # 提交信息写清楚改了什么、为什么
-git push origin main            # 推到 GitHub（origin = mugpeng/droma_database，私有）
+git push origin main            # 推到 GitHub（origin = Webioinfo01/DROMA_DB，私有）
 ```
 
 - **不许留未提交的改动过夜**，不许把「下次一起提交」当常态。GitHub 是本仓

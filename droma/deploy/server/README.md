@@ -47,7 +47,7 @@ bash /tmp/miniforge.sh -b -p /home/ubuntu/miniforge3
 /home/ubuntu/miniforge3/bin/conda env create -f /home/ubuntu/droma/droma/deploy/server/environment.yml
 
 # 2. the checkout (read-only key, added on GitHub as a deploy key)
-git clone --branch server git@github.com:mugpeng/droma_database.git /home/ubuntu/droma
+git clone --branch server git@github.com:Webioinfo01/DROMA_DB.git /home/ubuntu/droma
 
 # 3. swap: the box has none, and one screen plus the cache is ~2 GB
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
