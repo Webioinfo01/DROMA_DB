@@ -17,10 +17,14 @@ DROMA（Drug Response Omics association MAp）数据资产驱动的药物响应�
 上表路径，图表输出到论文目录。迁移记录见
 `docs/plans/2026-11-30-article-onedrive-migration.md`。
 
-`~/Desktop/Project/phd/dromas` 保留为 web/MCP 服务检查点：固定提交的精简
-worktree，只运行服务，不在这里开发或提交。数据库链接到主仓 `Input/`，数据变化
-后需重启服务；自定义基因集、Python 环境和日志在检查点单独保存。实际固定的提交号
-与依赖版本见检查点 `scratch/checkpoint.json` 和 `scratch/checkpoint-requirements.txt`。
+本机只保留上表主仓的 worktree，本地分支保留 `main`、`server`。
+旧的 `~/Desktop/Project/phd/dromas` 和 `~/Desktop/Project/phd/dromas_2`
+worktree 已于 2026-12-01 移除。旧服务检查点提交
+`8aa002c8535a723afb812c08ec62f59e6f0f1bec` 保存在 GitHub 分支
+`backup/dromas-2026-11-29`；环境记录 `checkpoint.json` 和
+`checkpoint-requirements.txt` 已保存到主仓本地
+`scratch/backups/worktrees/dromas-2026-11-29/`（不入 Git）。
+数据库仍放在主仓 `Input/`。
 
 mac 上配 remote：`origin`（GitHub，私有）。
 
