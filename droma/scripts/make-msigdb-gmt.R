@@ -10,7 +10,7 @@
 # then one gene symbol per column.
 #
 # Usage:
-#   Rscript Input/scripts/make_msigdb_gmt.R [output_dir]
+#   Rscript droma/scripts/make-msigdb-gmt.R [output_dir]
 #
 # The msigdbr cache is downloaded once into
 # ~/Library/Caches/org.R-project.R/R/msigdbr (or the platform equivalent).

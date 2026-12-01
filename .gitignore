@@ -1,7 +1,21 @@
-# droma — 只入库代码与「记录性数据」（说明文档、脚本、手工策展的小表）。
-# 原始下载、数据库、可再生中间产物一律不入库；它们在服务器上是准，mac 上可再生。
+# Local-only repository instructions and internal planning notes.
+/AGENTS.md
+/docs/
 
-# ── 系统垃圾 ──────────────────────────────────────────────
+# Local data workspace. Only the download guide is tracked.
+/Input/*
+!/Input/README.md
+
+# External reference checkouts.
+/ref/
+
+# Scratch experiments and temporary outputs.
+/scratch/
+
+# The paper workspace is synced separately and never tracked.
+/article
+
+# System files.
 .DS_Store
 ~$*
 __pycache__/
@@ -10,81 +24,30 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
-# 每台机器的口头名（写进 run provenance 的 host_alias）
 .host_alias
 
-# ── ref/：外部仓库 clone（DROMA_R / DROMA_Set），只作参考 ──
-# 嵌套 .git 会被当成 gitlink，两边会各自漂移；源码用 GitHub 上的原仓代替。
-/ref/
-
-# ── scratch/：脏实验区，三边同名，永不入库 ───────────────
-# 放一次性尝试、调试产物、临时输出；rm -rf 一条命令清空。
-/scratch/
-
-# ── Input/：数据层 ───────────────────────────────────────
-# 数据库：droma.sqlite 2.4G / ctrdb.sqlite 350M。
-# mac、mlab、biotrainee 三边内容不完全相同，以服务器为准（见 AGENTS.md「数据」）。
-Input/*.sqlite
-Input/*.sqlite-shm
-Input/*.sqlite-wal
-# 冻结论文快照：数据库不入 git，校验清单随版本保存
-/Input/snapshots/*.sqlite
-/Input/snapshots/*.sqlite-shm
-/Input/snapshots/*.sqlite-wal
-# 原始下载（20G）与可再生中间产物（1.2G）
-/Input/raw/
-/Input/processed/
-
-# others/：默认全部忽略，逐个放行要入库的部分。
-/Input/others/*
-!/Input/others/drug/
-!/Input/others/CMP/
-!/Input/others/CMP_PDO_panel/
-!/Input/others/Gao2015_PDXE/
-!/Input/others/PDTXBreast_pharmaco/
-!/Input/others/logs/
-# 重构前的 UMPDO AAC 快照：溯源用，体积小
-!/Input/others/umpdo_aac_snapshot_pre_refactor.csv
-# 指向 IF/ 的软链，仓外路径，别人 clone 下来就是死链
-/Input/others/bulkformer
-# 第三方大件，只留说明，不入库
-/Input/others/CellHit/            # 280M CellModel passaging 数据
-/Input/others/GSE280749/          # GEO 原始下载
-/Input/others/gene/               # 69M 注释库（gencode / OGEE / msigdb）
-/Input/others/optimuskg/          # 74M KG 抽取
-/Input/others/primekg_plus/       # 5.8G PrimeKG
-
-# CMP：模型对齐表入库，1.5G 表达矩阵与公共基因表不入库
-/Input/others/CMP/rnaseq_merged_20260323.zip
-/Input/others/CMP/rnaseq_merged_rsem_tpm_20260323.csv
-/Input/others/CMP/gene_identifiers_20241212.csv
-/Input/others/CMP/rnaseq_dl.log
-
-# Gao2015 PDXE：官方补充材料（xlsx/pdf）与逐点原始曲线不入库，只留说明与两张汇总表
-/Input/others/Gao2015_PDXE/MOESM10_ESM.xlsx
-/Input/others/Gao2015_PDXE/MOESM9_ESM.pdf
-
-# ── article/：论文素材 ───────────────────────────────────
-# 2026-11-30 起由 OneDrive 同步；本机 article 是指向论文目录的软链接。
-# 迁移前的脚本、文稿和表格仍可从 git 历史找回。
-/article
-
-# ── 通用产物 ─────────────────────────────────────────────
-# R 包的编译产物：装包/`pkgload::load_all()` 时生成。入库后 `R CMD INSTALL`
-# 会复用旧 .o（load_all 留下的是 -O0）只重新链接，装出来的是未优化代码。
+# R build artifacts.
+*.Rcheck/
+.Rhistory
+.RData
+.Rproj.user/
 *.o
 *.so
 *.o.tmp
-# 图与表都可由脚本重算
+
+# Generated figures and tables.
 *.png
 *.pdf
 *.svg
-# 网页的品牌资源不是产物：logo 与 favicon 要跟着页面走
 !droma/Rpackage/droma/inst/web/droma-mark.png
 !droma/Rpackage/droma/inst/web/favicon.png
-# 逐样本预测明细（体积大头，可由 run 目录回溯）
+!droma/docs/assets/droma-logo.png
+
+# Generated predictions.
 preds/
 *_predictions.parquet
 train_fold*.jsonl
+
+# Local agent metadata.
 /.codex
 /.opencode

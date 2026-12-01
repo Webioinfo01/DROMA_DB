@@ -2,7 +2,7 @@
 #
 # A collection is one .gmt file. Built-in collections live under
 # $DROMA_MSIGDB_DIR (default: Input/others/gene/msigdb, regenerated with
-# Input/scripts/make_msigdb_gmt.R); user collections live under
+# droma/scripts/make-msigdb-gmt.R); user collections live under
 # $DROMA_GENESETS_DIR (default: <msigdb>/custom). Parsed files are cached in
 # process memory keyed by path + mtime + size.
 
