@@ -96,15 +96,34 @@ function paintUsage(data, overview = false) {
 function logParams() {
   return new URLSearchParams({ service: $('log-service').value, level: $('log-level').value, since: $('log-since').value, q: $('log-query').value });
 }
+// A filter change refreshes at once, but two reads can overlap: the answer of
+// the older request must not replace the newer one's.
+let logRead = 0;
 async function loadLogs() {
   if (paused) return;
-  const params = logParams(), data = await api(`logs?${params}`), target = $('log-content');
+  const seq = ++logRead;
+  const params = logParams(), data = await api(`logs?${params}`);
+  if (seq !== logRead) return;
+  const target = $('log-content');
   const atBottom = target.scrollTop + target.clientHeight >= target.scrollHeight - 30;
   target.textContent = data.lines.length ? data.lines.join('\n') : '所选条件下没有日志。';
   if (atBottom) target.scrollTop = target.scrollHeight;
   $('download-logs').href = `/admin/api/logs?${params}&download=1`;
   $('log-note').textContent = `最近更新 ${new Date().toLocaleTimeString('zh-CN')} · 最多 150 条 · 可暂停后阅读`;
 }
+// An explicit filter change is a request to see the new selection: leave the
+// paused reading state, then read. The search box waits for a pause in typing.
+function reloadLogs() {
+  paused = false;
+  $('pause-logs').textContent = '暂停刷新';
+  loadLogs().catch(e => notice(e.message, true));
+}
+for (const id of ['log-service', 'log-level', 'log-since']) $(id).addEventListener('change', reloadLogs);
+let logQueryTimer;
+$('log-query').addEventListener('input', () => {
+  clearTimeout(logQueryTimer);
+  logQueryTimer = setTimeout(reloadLogs, 300);
+});
 async function loadPage() {
   if (activePage === 'usage') paintUsage(await api(`usage?hours=${$('usage-hours').value}`));
   if (activePage === 'logs') {
@@ -146,7 +165,7 @@ $('revoke-sessions').addEventListener('click', async () => { if (!confirm('退�
 $('check-now').addEventListener('click', async event => { event.currentTarget.disabled = true; try { const r = await api('check', { method: 'POST' }); notice(r.message); } catch (e) { notice(e.message, true); } finally { event.currentTarget.disabled = false; } });
 $('usage-hours').addEventListener('change', () => loadPage().catch(e => notice(e.message, true)));
 $('pause-logs').addEventListener('click', event => { paused = !paused; event.currentTarget.textContent = paused ? '继续刷新' : '暂停刷新'; if (!paused) loadLogs().catch(e => notice(e.message, true)); });
-$('log-filters').addEventListener('submit', event => { event.preventDefault(); paused = false; $('pause-logs').textContent = '暂停刷新'; loadLogs().catch(e => notice(e.message, true)); });
+$('log-filters').addEventListener('submit', event => { event.preventDefault(); reloadLogs(); });
 window.addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus']) document.addEventListener(event, () => {
