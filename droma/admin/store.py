@@ -75,7 +75,7 @@ class Store:
             db.execute("INSERT INTO administrator VALUES(?,?)", (username, hashed))
             db.execute("DELETE FROM sessions")
             db.execute("DELETE FROM failures")
-        self.event("account", "管理员密码已设置；旧会话已撤销")
+        self.event("account", "Administrator password set; previous sessions revoked")
 
     def login(self, username, password, ip, agent, remember=False):
         now = self.clock()
@@ -94,7 +94,7 @@ class Store:
         if not valid:
             with self.connect() as db:
                 db.execute("INSERT INTO failures VALUES(?,?)", (ip, now))
-            self.event("auth", "管理员登录失败")
+            self.event("auth", "Administrator sign-in failed")
             return None
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         idle, absolute = self.lifetime(remember)
@@ -106,7 +106,7 @@ class Store:
             db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)", (
                 self.token_hash(token), admin["username"], csrf, now, now, ip[:100], agent[:250],
                 1 if remember else 0))
-        self.event("auth", "管理员登录成功" + ("（记住此设备）" if remember else ""))
+        self.event("auth", "Administrator signed in" + (" (remember this device)" if remember else ""))
         return token, csrf
 
     @staticmethod
@@ -139,7 +139,7 @@ class Store:
                 db.execute("DELETE FROM sessions WHERE token_hash=?", (self.token_hash(token),))
             else:
                 db.execute("DELETE FROM sessions")
-        self.event("auth", "管理员会话已撤销")
+        self.event("auth", "Administrator session revoked")
 
     def sessions(self, token):
         now = self.clock()

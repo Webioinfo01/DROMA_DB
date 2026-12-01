@@ -1,107 +1,107 @@
-# 三方同等体验：能力对齐 + MCP 双模式 + 单服务器部署
+# Three-way parity: capability alignment + MCP dual mode + single-server deployment
 
-日期：2026-11-23
-状态：已批准（设计定稿，待实施）
-范围：壳层（MCP 适配器、API 布局、部署、文档），不动 droma 计算引擎
+Date: 2026-11-23
+Status: approved (design finalized, pending implementation)
+Scope: shell layer (MCP adapter, API layout, deployment, documentation); the droma compute engine is untouched
 
-## 第一性原理
+## First principles
 
-系统的本质是回答「药 × 组学」关联问题。用户工作流五步：
-定向（库里有什么）→ 发现（药/特征/数据集）→ 探索（这药在库里长什么样）→
-分析（E/E+/F/F+/G）→ 查验（注释、库级图）。
+The essence of the system is answering "drug × omics" association questions. The user workflow has five steps:
+orient (what is in the database) → discover (drugs/features/datasets) → explore (what this drug looks like in the database) →
+analyze (E/E+/F/F+/G) → inspect (annotations, library-level plots).
 
-三条铁律：
+Three iron rules:
 
-1. **单引擎**：所有数字只在 droma R 包算一次。web、MCP、R 会话是同
-   一引擎的三个壳，数字不可能分叉。
-2. **能力对齐的判据是"用户会问的问题"，不是端点镜像**。web 的下拉级联
-   端点（pair_sides/pair_selection/feature_catalog/clinical_features）在
-   MCP 侧的等价体验 = 工具 docstring 列合法值 + list\_\* 发现工具 + 服务
-   端校验报错，不镜像。每个 MCP 工具是 AI 会话的永久 context 成本。
-3. **R 是完整功能面**：R 用户直接拿到分析函数 + plot 函数（`plot*(x)`
-   吃分析返回值），本来就是最全的一侧。对齐工作的主体永远是往 web/MCP
-   补，不是往 R 补。
+1. **Single engine**: every number is computed exactly once, in the droma R package. web, MCP, and the R session are three
+   shells over the same engine, so the numbers cannot diverge.
+2. **The criterion for capability alignment is "the questions users will ask", not endpoint mirroring**. The web dropdown
+   cascade endpoints (pair_sides/pair_selection/feature_catalog/clinical_features) have their MCP-side equivalent in
+   legal values listed in tool docstrings + list\_\* discovery tools + server-side validation errors, not in mirrored
+   endpoints. Every MCP tool is a permanent context cost for the AI session.
+3. **R is the complete feature surface**: R users directly get the analysis functions + plot functions (`plot*(x)`
+   consuming the analysis return value), which is already the most complete side. The bulk of alignment work is always
+   adding to web/MCP, never adding to R.
 
-## 三层结构（既有事实，本设计延续）
+## Three-layer structure (existing fact, continued by this design)
 
 ```
-上层 R 函数（≈ droma_R 的角色）
+Upper-layer R functions (≈ the role of droma_R)
 ├─ analyzeDrugOmicPair()      → web Pair tab      / MCP drug_omic_pair
 ├─ analyzeDrugOmicCross()     → web Cross tab     / MCP cross_dataset_pair
 ├─ batchScreen()/Advanced()   → web Batch         / MCP batch_screen(_advanced)
 ├─ analyzeClinicalDrugResponse() → web Clinical   / MCP clinical_validate
-├─ plotCorrelation(x)/forest/volcano/roc …  ← 直接吃分析返回值
-└─ 探索层：droma_api_drug_catalog / drug_feature(+_plot) /
-   inventory_plot / annotations          ← web 有、MCP 缺（本设计补齐）
+├─ plotCorrelation(x)/forest/volcano/roc …  ← consumes the analysis return value directly
+└─ Exploration layer: droma_api_drug_catalog / drug_feature(+_plot) /
+   inventory_plot / annotations          ← present in web, missing in MCP (filled in by this design)
 ```
 
-## A. MCP 能力对齐（补 4 个探索层工具）
+## A. MCP capability alignment (add 4 exploration-layer tools)
 
-全部转发现有 GET 端点，适配器不新增统计：
+All are thin wrappers over existing GET endpoints; the adapter adds no statistics:
 
-| 新工具 | 端点 | 返回 |
+| New tool | Endpoint | Returns |
 |---|---|---|
-| `drug_catalog(query, project, metric, limit, offset, sort)` | `/api/drugs` | 药名搜索 + 每库计数（AI 侧目前无任何药物发现途径，最致命缺口） |
-| `drug_response_profile(drug, metric, project, tumor_type, data_type)` | `/api/drug_feature` | 每数据集 n_samples/n_measured + 分布图（datasets 视图）。不回传逐样本表（token 成本） |
-| `library_overview(view, top)` | `/api/inventory_plot` | matrix/counts/sample_overlap/drug_overlap/moa 五视图 |
-| `search_annotations(kind, query, project, tumor_type, limit, offset)` | `/api/annotations` | 样本/药物注释查询 |
+| `drug_catalog(query, project, metric, limit, offset, sort)` | `/api/drugs` | Drug name search + per-library counts (the AI side currently has no drug discovery path at all — the most fatal gap) |
+| `drug_response_profile(drug, metric, project, tumor_type, data_type)` | `/api/drug_feature` | Per-dataset n_samples/n_measured + distribution plot (datasets view). Does not return the per-sample table (token cost) |
+| `library_overview(view, top)` | `/api/inventory_plot` | Five views: matrix/counts/sample_overlap/drug_overlap/moa |
+| `search_annotations(kind, query, project, tumor_type, limit, offset)` | `/api/annotations` | Sample/drug annotation queries |
 
-- `drug_response_profile` 附带 `_plot` 的 datasets 视图图（R 渲染，图和计数同源）。
-- 分析工具的 docstring 加 "see drug_catalog" 交叉引用。
-- `table_preview` 明确为测试/调试端点，文档注明，不进 MCP。
+- `drug_response_profile` carries the datasets-view plot of `_plot` (rendered in R; plot and counts come from the same source).
+- Analysis tool docstrings get a "see drug_catalog" cross-reference.
+- `table_preview` is explicitly a test/debug endpoint, noted in the documentation, and not exposed to MCP.
 
-## B. MCP 双模式
+## B. MCP dual mode
 
-同一 `server.py`，按环境变量自选模式，共享全部工具实现：
+One `server.py`, selecting the mode from environment variables, sharing all tool implementations:
 
-- **本地模式（默认，stdio）**：MCP 进程自动拉起 plumber 子进程（R 包已
-  安装、`Rscript system.file("api/plumber.R", package="droma")`、随机
-  端口、DB 路径来自 `DROMA_DB`/`DROMA_CTRDB`），用完随 MCP 退出。
-  用户只需：装 R 包 + 有 sqlite + MCP 客户端配一条 stdio 命令。
-  依赖健康检查（`/api/health` 轮询）确认子进程就绪。
-- **远程模式（http，服务器）**：`DROMA_API_URL` 已设时直接连远端 API，
-  行为与现在一致。
+- **Local mode (default, stdio)**: the MCP process automatically spawns a plumber child process (R package already
+  installed, `Rscript system.file("api/plumber.R", package="droma")`, random
+  port, DB paths from `DROMA_DB`/`DROMA_CTRDB`), which exits with the MCP process.
+  The user only needs: the R package installed + a sqlite database + one stdio command configured in the MCP client.
+  A dependency health check (`/api/health` polling) confirms the child process is ready.
+- **Remote mode (http, server)**: when `DROMA_API_URL` is set, connect directly to the remote API,
+  with behavior identical to today.
 
-模式判定：`DROMA_API_URL` 设了 → 远程；否则 → 本地拉起。fastmcp 4.x
-一行切换 `mcp.run(transport=...)`。
+Mode decision: `DROMA_API_URL` set → remote; otherwise → spawn locally. fastmcp 4.x
+switches with one line, `mcp.run(transport=...)`.
 
-## C. 单服务器部署（web + API + MCP）
+## C. Single-server deployment (web + API + MCP)
 
-plumber 一个进程已同时出 web 和 API（`pr_static`），docker-compose 已是
-api+mcp。优化收敛为三点：
+A single plumber process already serves both web and API (`pr_static`), and docker-compose is already
+api+mcp. The optimization converges on three points:
 
-1. **入口统一**：对外只暴露 8000（web+API 同源）；MCP 走 8001 或反代子
-   路径 `/mcp`（部署文档写清两种等价方式）。
-2. **安全**：环境变量 `DROMA_API_KEY`（API 和 MCP 同值）。API 侧
-   plumber filter 校验 `Authorization: Bearer`（本地环回豁免）；MCP 侧
-   fastmcp Middleware 校验后转发。公网部署必配。
-3. **部署文档**：`deploy/README.md` 补公网拓扑（caddy/nginx TLS 终止 →
-   8000 web+API、8001 MCP）、鉴权配置、健康检查。
+1. **Unified entry**: expose only 8000 externally (web+API from the same origin); MCP goes on 8001 or a reverse-proxy
+   subpath `/mcp` (the deployment docs spell out both equivalent options).
+2. **Security**: environment variable `DROMA_API_KEY` (same value for API and MCP). On the API side a
+   plumber filter validates `Authorization: Bearer` (local loopback exempt); on the MCP side a
+   fastmcp Middleware validates and forwards. Mandatory for public deployments.
+3. **Deployment docs**: `deploy/README.md` gains the public topology (caddy/nginx TLS termination →
+   8000 web+API, 8001 MCP), auth configuration, and health checks.
 
-## D. 文档同步机制（防再漂移）
+## D. Documentation sync mechanism (to prevent renewed drift)
 
-防漂移的锚是 README 能力矩阵：**加功能必须同时补三列**。落地：
+The anchor against drift is the README capability matrix: **adding a feature must fill in all three columns at once**. Concretely:
 
-- `droma/README.md` 能力矩阵为唯一权威表，补 4 行、填 MCP 列、删"—"。
-- `droma/mcp/README.md` 工具表补全（现有表已过期：列 6 个实际 11 个）。
-- 规则写入 AGENTS.md（见下）：**新增能力 = R 函数 + API 端点 + web 或
-  MCP 暴露 + README 矩阵行，同一提交**；web/MCP 任一侧新增功能，另一侧
-  必须同步评估。
+- `droma/README.md` capability matrix is the single authoritative table; add 4 rows, fill the MCP column, delete "—".
+- `droma/mcp/README.md` tool table brought up to date (the current table is stale: it lists 6 of the actual 11).
+- The rule goes into AGENTS.md (see below): **a new capability = R function + API endpoint + web or
+  MCP exposure + README matrix row, in the same commit**; when a feature is added on either the web or the MCP side, the other side
+  must be evaluated for sync.
 
-## 实施顺序
+## Implementation order
 
-1. server.py：4 个新工具 + docstring 交叉引用
-2. server.py：本地 stdio 模式（拉起 plumber 子进程 + 健康检查）
-3. plumber filter + MCP Middleware：API key
-4. deploy/README.md：公网拓扑 + 鉴权；docker-compose 补 DROMA_API_KEY
-5. 两份 README 同步；AGENTS.md 加「三方对齐」节
-6. smoke_test.py 补 4 个新工具断言（含本地模式端到端）
-7. 全量验证：compileall + R testthat + 本地模式 smoke + 远程模式 smoke
-8. 提交推送（一次提交一个主题分批）
+1. server.py: the 4 new tools + docstring cross-references
+2. server.py: local stdio mode (spawn plumber child process + health check)
+3. plumber filter + MCP Middleware: API key
+4. deploy/README.md: public topology + auth; add DROMA_API_KEY to docker-compose
+5. Sync both READMEs; add a "three-way parity" section to AGENTS.md
+6. smoke_test.py: add assertions for the 4 new tools (including local-mode end to end)
+7. Full verification: compileall + R testthat + local-mode smoke + remote-mode smoke
+8. Commit and push (batched, one topic per commit)
 
-## 明确不做
+## Explicitly out of scope
 
-- 不镜像 web 下拉级联端点到 MCP（pair_sides/pair_selection/feature_catalog/clinical_features）
-- 不暴露 table_preview 到 MCP
-- GSVA/富集/priority（v2 欠账，与对齐无关）
-- web UI 改版（本设计只保证能力等价，不改交互）
+- Do not mirror web dropdown cascade endpoints into MCP (pair_sides/pair_selection/feature_catalog/clinical_features)
+- Do not expose table_preview to MCP
+- GSVA/enrichment/priority (v2 debt, unrelated to alignment)
+- web UI redesign (this design only guarantees capability equivalence, not interaction changes)

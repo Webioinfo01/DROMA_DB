@@ -132,7 +132,7 @@ def status() -> dict:
 
 
 PAGE = """<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -181,19 +181,19 @@ pre .warn { color: var(--warn); }
   <h1>droma services</h1>
   <span id="stamp">loading…</span>
 </header>
-<div id="banner">面板连不上自己（/status 失败）</div>
+<div id="banner">Panel cannot reach itself (/status failed)</div>
 <div class="grid">
   <section class="card">
     <div class="head"><span class="dot" id="api-dot"></span>
       <span class="name">Web / R API</span><span class="state" id="api-state"></span></div>
     <dl class="meta">
-      <dt>端口</dt><dd id="api-port"></dd>
-      <dt>进程</dt><dd id="api-pid"></dd>
-      <dt>已运行</dt><dd id="api-etime"></dd>
-      <dt>响应</dt><dd id="api-ms"></dd>
-      <dt>数据库</dt><dd id="api-db"></dd>
-      <dt>规模</dt><dd id="api-scale"></dd>
-      <dt>版本</dt><dd id="api-version"></dd>
+      <dt>Port</dt><dd id="api-port"></dd>
+      <dt>Process</dt><dd id="api-pid"></dd>
+      <dt>Uptime</dt><dd id="api-etime"></dd>
+      <dt>Response</dt><dd id="api-ms"></dd>
+      <dt>Database</dt><dd id="api-db"></dd>
+      <dt>Size</dt><dd id="api-scale"></dd>
+      <dt>Version</dt><dd id="api-version"></dd>
     </dl>
     <div class="logs"><p class="label" id="api-log"></p><pre id="api-lines"></pre></div>
   </section>
@@ -201,10 +201,10 @@ pre .warn { color: var(--warn); }
     <div class="head"><span class="dot" id="mcp-dot"></span>
       <span class="name">MCP adapter</span><span class="state" id="mcp-state"></span></div>
     <dl class="meta">
-      <dt>端口</dt><dd id="mcp-port"></dd>
-      <dt>进程</dt><dd id="mcp-pid"></dd>
-      <dt>已运行</dt><dd id="mcp-etime"></dd>
-      <dt>转发到</dt><dd id="mcp-target"></dd>
+      <dt>Port</dt><dd id="mcp-port"></dd>
+      <dt>Process</dt><dd id="mcp-pid"></dd>
+      <dt>Uptime</dt><dd id="mcp-etime"></dd>
+      <dt>Forwards to</dt><dd id="mcp-target"></dd>
     </dl>
     <div class="logs"><p class="label" id="mcp-log"></p><pre id="mcp-lines"></pre></div>
   </section>
@@ -218,13 +218,13 @@ const warn = line => /Warning|WARNING|warn/.test(line);
 function setLines(el, lines) {
   el.innerHTML = lines.length
     ? lines.map(l => `<span class="${bad(l) ? 'err' : warn(l) ? 'warn' : ''}">${esc(l)}</span>`).join('\\n')
-    : '<span>（暂无日志）</span>';
+    : '<span>(no logs yet)</span>';
   el.scrollTop = el.scrollHeight;
 }
 
 function paint(side, s) {
   $(side + '-dot').className = 'dot ' + (s.up ? 'up' : 'down');
-  $(side + '-state').textContent = s.up ? '运行中' : '未运行';
+  $(side + '-state').textContent = s.up ? 'Running' : 'Stopped';
   $(side + '-port').textContent = ':' + s.port;
   $(side + '-pid').textContent = s.pid ? s.pid : '—';
   $(side + '-etime').textContent = s.etime || '—';
@@ -235,7 +235,7 @@ function paint(side, s) {
     $(side + '-ms').textContent = s.up ? s.ms + ' ms' : (s.error || '—');
     $(side + '-db').textContent = h.database || '—';
     $(side + '-scale').textContent = h.n_tables
-      ? `${h.n_tables} 张表 · ${h.n_projects} 个项目` : '—';
+      ? `${h.n_tables} tables · ${h.n_projects} projects` : '—';
     $(side + '-version').textContent = h.droma_version
       ? `droma ${h.droma_version} · R ${h.r_version}` : '—';
   } else {
@@ -249,12 +249,12 @@ async function load() {
     if (!r.ok) throw new Error(r.status);
     const s = await r.json();
     paint('api', s.api); paint('mcp', s.mcp);
-    $('stamp').textContent = '更新于 ' + s.now + ' · 每 2 秒刷新';
+    $('stamp').textContent = 'Updated ' + s.now + ' · refreshes every 2 s';
     $('banner').style.display = 'none';
     document.title = (s.api.up ? '' : '⚠ web ') + (s.mcp.up ? '' : '⚠ mcp ') + 'droma services';
   } catch (e) {
     $('banner').style.display = 'block';
-    $('stamp').textContent = '面板自身异常：' + e;
+    $('stamp').textContent = 'Panel error: ' + e;
   }
 }
 load();

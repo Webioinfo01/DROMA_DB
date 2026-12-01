@@ -3,7 +3,7 @@ const password = document.querySelector('#password');
 const button = document.querySelector('#login-submit');
 document.querySelector('#show-password').addEventListener('click', event => {
   password.type = password.type === 'password' ? 'text' : 'password';
-  event.currentTarget.textContent = password.type === 'password' ? '显示' : '隐藏';
+  event.currentTarget.textContent = password.type === 'password' ? 'Show' : 'Hide';
 });
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -14,10 +14,10 @@ form.addEventListener('submit', async event => {
       body: JSON.stringify({ username: form.username.value.trim(), password: password.value,
         remember: document.querySelector('#remember').checked }) });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || '登录失败');
+    if (!response.ok) throw new Error(data.error || 'Sign-in failed');
     password.value = '';
     location.replace('/admin/');
   } catch (error) {
-    document.querySelector('#login-error').textContent = error.message || '暂时无法连接，请稍后重试';
+    document.querySelector('#login-error').textContent = error.message || 'Cannot connect right now; try again later';
   } finally { button.disabled = false; }
 });

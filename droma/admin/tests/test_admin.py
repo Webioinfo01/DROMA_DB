@@ -73,7 +73,7 @@ def test_csrf_logout_and_session_revocation(setup):
     client, _ = setup
     csrf = login(client)
     assert client.post("/admin/api/logout", headers={"Origin": ORIGIN}).status_code == 403
-    assert client.post("/admin/api/logout", headers={"Origin": ORIGIN, "X-CSRF-Token": "无效".encode()}).status_code == 403
+    assert client.post("/admin/api/logout", headers={"Origin": ORIGIN, "X-CSRF-Token": "invalid-\N{SNOWMAN}".encode()}).status_code == 403
     headers = {"Origin": ORIGIN, "X-CSRF-Token": csrf}
     assert client.post("/admin/api/logout", headers=headers).status_code == 200
     assert client.get("/admin/api/status").status_code == 401

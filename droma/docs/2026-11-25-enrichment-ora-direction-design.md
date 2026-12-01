@@ -1,116 +1,136 @@
-# 富集增强：ORA 方向筛选与图导出
+# Enrichment Enhancement: ORA Direction Filtering and Plot Export
 
-日期：2026-11-25
-状态：已实现（2026-11-25）
-范围：在 `2026-11-22-enrichment-pathway-design.md` 的富集层上增加 ORA
-方向维度，并让富集图与全站图卡统一（主题、色标、下载）。引擎、API、web、
-MCP 四个面按 AGENTS 四步链路同步；统计口径只在 R 包实现一次。
+Date: 2026-11-25
+Status: Implemented (2026-11-25)
+Scope: Add an ORA direction dimension on top of the enrichment layer from
+`2026-11-22-enrichment-pathway-design.md`, and make enrichment plots consistent
+with the site-wide figure cards (theme, colour scale, downloads). The four
+surfaces — engine, API, web, MCP — are kept in sync via the AGENTS four-step
+chain; the statistical definition is implemented exactly once, in the R package.
 
-## 1. 目标
+## 1. Goals
 
-1. ORA 可以按效应方向筛选：只富集上调（positive）或下调（negative）
-   的命中基因，或两个方向一起出。
-2. 富集图与 Pair / Cross / Batch / Drug Feature 的图卡一致：同一主题、
-   同一配色逻辑、同一组下载按钮（PNG / SVG / PDF / Data CSV）。
-3. 富集图的 CSV 与图一致（图上画的行），结果表的 CSV 仍是全量。
-4. 三个壳同一数字：web、MCP、R 都走 `POST /api/enrich` 与
-   `droma_enrich()`。
+1. ORA can be filtered by effect direction: enrich only the up-regulated
+   (positive) or only the down-regulated (negative) hit genes, or emit both
+   directions together.
+2. Enrichment plots match the figure cards of Pair / Cross / Batch / Drug
+   Feature: same theme, same colour logic, same set of download buttons
+   (PNG / SVG / PDF / Data CSV).
+3. The enrichment plot's CSV matches the plot (the rows drawn in the figure),
+   while the results table's CSV remains the full table.
+4. The three shells report the same numbers: web, MCP, and R all go through
+   `POST /api/enrich` and `droma_enrich()`.
 
-## 2. 现状（代码事实）
+## 2. Current state (code facts)
 
-| 层 | 现状 | 问题 |
+| Layer | Current state | Problem |
 |---|---|---|
-| 引擎 | `droma_enrich()` 的 ORA 用 `getSignificantFeatures()` 取双方向命中 | 无法只富集上调或下调 |
-| 命中口径 | screen 来源用 p 值；list 来源无 `genes` 时回落到 q 值（`R/enrich.R` 的 `is_significant` 分支） | 两条路径口径不一致；`is_significant` 列从未被生成 |
-| 图 | `plotEnrichGsea()` / `plotEnrichOra()` 用 `theme_minimal()`，红蓝 diverging 色标 | 与全站 `.droma_theme()` 和站点 palette 不一致 |
-| API | `/api/enrich` 只出 PNG，无 `format`、无 `plot_data` | 无法 SVG/PDF；图的 CSV 只能拿全量表代替 |
-| Web | enrich 结果直接插入 `<img>` | 没有图下载按钮，与其它图卡体验割裂 |
-| MCP | `enrich` 没有方向参数 | 三方少一个维度 |
+| Engine | ORA in `droma_enrich()` uses `getSignificantFeatures()` to take hits from both directions | Cannot enrich only up- or only down-regulated hits |
+| Hit definition | screen sources use p-values; list sources without `genes` fall back to q-values (the `is_significant` branch in `R/enrich.R`) | The two paths use inconsistent definitions; the `is_significant` column is never produced |
+| Plots | `plotEnrichGsea()` / `plotEnrichOra()` use `theme_minimal()` with a red-blue diverging colour scale | Inconsistent with the site-wide `.droma_theme()` and site palette |
+| API | `/api/enrich` emits PNG only, with no `format` and no `plot_data` | No SVG/PDF; the plot's CSV can only be substituted by the full table |
+| Web | enrich results are inserted directly as `<img>` | No figure download buttons; inconsistent with other figure cards |
+| MCP | `enrich` has no direction parameter | The three surfaces are missing one dimension |
 
-方向语义必须钉死：这里的「上调/下调」是**效应符号**，不是差异表达。
-`batchFindSignificantFeatures()` 已写入
-`direction = ifelse(rho < 0, "negative", "positive")`：
+The direction semantics must be pinned down: "up/down" here means the **effect
+sign**, not differential expression.
+`batchFindSignificantFeatures()` already writes
+`direction = ifelse(rho < 0, "negative", "positive")`:
 
-- **positive / Up**：特征值越高，响应值越高。AUC 与 log10 IC50 都是
-  「高 = 耐药」，所以 Up = 耐药相关。
-- **negative / Down**：特征值越高，响应越低 = 敏感相关。
-- 单库 Spearman ρ 与 Advanced 池化 ρ 同义；GSEA 不需要方向筛选，
-  NES 的符号本身就是结果。
+- **positive / Up**: the higher the feature value, the higher the response
+  value. Both AUC and log10 IC50 mean "high = resistant", so Up = associated
+  with resistance.
+- **negative / Down**: the higher the feature value, the lower the response =
+  associated with sensitivity.
+- Single-library Spearman ρ and Advanced pooled ρ are synonymous; GSEA needs no
+  direction filtering, since the sign of NES is itself the result.
 
-## 3. 统计口径
+## 3. Statistical definition
 
-1. 方向 = `sign(effect_size)`。`effect == 0` 两边都不进；
-   `effect_threshold` 仍按绝对值先行过滤。
-2. **背景 universe 不随方向收缩**：始终是该次筛选实际检验的全部特征
-   （或粘贴来源给出的 universe）。只缩小命中集，不缩小背景，否则
-   Up / Down 的 FDR 不可比。
-3. **FDR 在方向内各自 BH**。两个方向是两组独立假设，用户分开读；
-   `meta.ora.p_adjust_scope = "within_direction"` 写清楚，页面加脚注。
-4. `both` 时某方向命中 < 3：跳过该方向（`directions_skipped`），不整单
-   报错；单方向请求命中 < 3 正常返回 400（UI 会禁用该选项）。
-5. 富集只出现在 `direction = features` 的 screen；药物方向与 pathway
-   方向继续不出现，维持现有判断。
+1. Direction = `sign(effect_size)`. `effect == 0` enters neither side;
+   `effect_threshold` still filters first by absolute value.
+2. **The background universe does not shrink with direction**: it is always
+   every feature actually tested in that screening run (or the universe
+   supplied by the paste source). Only the hit set shrinks, not the background;
+   otherwise the Up / Down FDRs would not be comparable.
+3. **FDR is BH-adjusted within each direction separately**. The two directions
+   are two independent hypothesis families and users read them separately;
+   `meta.ora.p_adjust_scope = "within_direction"` states this explicitly, and
+   the page adds a footnote.
+4. With `both`, if a direction has < 3 hits: skip that direction
+   (`directions_skipped`) rather than failing the whole request; a
+   single-direction request with < 3 hits returns 400 as usual (the UI disables
+   that option).
+5. Enrichment appears only for screens with `direction = features`; drug
+   direction and pathway direction still do not appear, maintaining the
+   existing behaviour.
 
-## 4. 引擎改动（`R/enrich.R`）
+## 4. Engine changes (`R/enrich.R`)
 
-### 4.1 `droma_enrich()` 新增 `ora_direction`
+### 4.1 `droma_enrich()` gains `ora_direction`
 
 ```r
 droma_enrich(
   ranking = NULL, genes = NULL, universe = NULL,
   collection,
   method = c("both", "ora", "gsea"),
-  ora_direction = c("both", "positive", "negative"),   # 新增
+  ora_direction = c("both", "positive", "negative"),   # new
   p_threshold = 0.05, effect_threshold = 0,
-  use_q = FALSE                                          # 新增，仅 list 来源
+  use_q = FALSE                                          # new, list sources only
 )
 ```
 
-规则：
+Rules:
 
-- `ranking` 非空：命中集一律由
+- `ranking` non-empty: the hit set is always derived by
   `getSignificantFeatures(ranking, p_threshold, effect_threshold, use_q,
-  n_samples_min = NULL)` 推导。
-  - 这是口径修复：ranking 已经过 screen 的 `min_samples` 质控，不再二次
-    过滤；p/q 显式可选，默认 p，与 batch 的 `n_significant` 完全一致。
-  - 删除不存在的 `ranking$is_significant` 分支。
-- `genes` 显式给出：以 `genes` 为准；此时 `ora_direction` 必须是
-  `"both"`，否则报错
-  `"ora_direction applies only when a ranking is available"`。
-- screen 来源改为只传 `ranking`，不再传 `genes`，避免两个真相源。
-- `both`：分别跑 positive / negative，`rbind`，加 `direction` 列；各自 BH。
-- `positive` / `negative`：只跑一支。
-- 返回 `meta$ora` 增加 `direction`、`n_genes_positive`、
-  `n_genes_negative`、`p_adjust_scope`、`directions_skipped`。
+  n_samples_min = NULL)`.
+  - This is a definition fix: the ranking has already passed the screen's
+    `min_samples` QC, so it is not filtered a second time; p/q is explicitly
+    selectable, defaults to p, and matches batch's `n_significant` exactly.
+  - Remove the non-existent `ranking$is_significant` branch.
+- `genes` given explicitly: `genes` takes precedence; in this case
+  `ora_direction` must be `"both"`, otherwise error with
+  `"ora_direction applies only when a ranking is available"`.
+- The screen source now passes only `ranking`, no longer `genes`, avoiding two
+  sources of truth.
+- `both`: run positive / negative separately, `rbind`, add a `direction`
+  column; BH per direction.
+- `positive` / `negative`: run only that branch.
+- The returned `meta$ora` gains `direction`, `n_genes_positive`,
+  `n_genes_negative`, `p_adjust_scope`, `directions_skipped`.
 
-`droma_enrich_ora()` 保持单列表原语，加可选 `direction = NULL` 仅用于
-打标签（写 `data$direction` 与 `meta$direction`），统计不变。
+`droma_enrich_ora()` remains a single-list primitive; an optional
+`direction = NULL` is added only for labelling (writes `data$direction` and
+`meta$direction`), with statistics unchanged.
 
-### 4.2 图
+### 4.2 Plots
 
 ```r
 plotEnrichOra(x, max_sets = 20L)
 plotEnrichGsea(x, max_sets = 20L)
 ```
 
-- 统一 `.droma_theme()`，不再 `theme_minimal()`。
-- 颜色从「红蓝 diverging 映射 FDR」改为 **`-log10(FDR)` 的 sequential
-  色标**：低 = `grey78`，高 = `.droma_surface()$accent`（#B23A48，
-  站内强调色）。FDR 不是有符号量，原 diverging 色标是误用。
-- ORA 双方向：
-  `facet_wrap(~direction, nrow = 1, scales = "free_y", drop = TRUE)`，
-  facet 标题为 `Up (positive effect)` / `Down (negative effect)`；
-  单方向不画 facet。
-- GSEA：x = NES，0 处虚线；caption 写
-  「positive NES = 富集于耐药端」。
-- `max_sets` 改为**每个方向取前 20**；y 轴标签清洗：`_` 换空格、超过
-  42 字符截断加 `…`（表格保留原始 set id）。
-- subtitle：`HALLMARK · 50 sets · 18,879 ranked features`。
-- 空结果仍返回 `theme_void()` 占位图。
+- Use `.droma_theme()` uniformly instead of `theme_minimal()`.
+- Colour changes from "red-blue diverging mapping of FDR" to a
+  **sequential colour scale of `-log10(FDR)`**: low = `grey78`, high =
+  `.droma_surface()$accent` (#B23A48, the site accent colour). FDR is not a
+  signed quantity, so the original diverging scale was a misuse.
+- ORA two directions:
+  `facet_wrap(~direction, nrow = 1, scales = "free_y", drop = TRUE)`,
+  with facet titles `Up (positive effect)` / `Down (negative effect)`;
+  a single direction draws no facet.
+- GSEA: x = NES, dashed line at 0; the caption reads
+  "positive NES = enriched at the resistant end".
+- `max_sets` becomes **top 20 per direction**; y-axis labels are cleaned: `_`
+  to spaces, truncated with `…` beyond 42 characters (the table keeps the
+  original set id).
+- subtitle: `HALLMARK · 50 sets · 18,879 ranked features`.
+- Empty results still return a `theme_void()` placeholder plot.
 
-## 5. API（`R/api-enrich.R`）
+## 5. API (`R/api-enrich.R`)
 
-### 5.1 请求
+### 5.1 Request
 
 ```json
 {
@@ -122,11 +142,12 @@ plotEnrichGsea(x, max_sets = 20L)
 }
 ```
 
-- `ora_direction`：`both`（默认）/ `positive` / `negative`，非法值 400。
-- `format`：复用 `.droma_param_format()`，`png/svg/pdf`。
-- screen 来源处理：`ranking = screen$ranking; genes = NULL`。
+- `ora_direction`: `both` (default) / `positive` / `negative`; illegal values
+  return 400.
+- `format`: reuses `.droma_param_format()`, `png/svg/pdf`.
+- screen source handling: `ranking = screen$ranking; genes = NULL`.
 
-### 5.2 响应
+### 5.2 Response
 
 ```json
 {
@@ -146,30 +167,34 @@ plotEnrichGsea(x, max_sets = 20L)
     }
   },
   "plots": {"ora": "<base64 svg>"},
-  "plot_data": {"ora": [/* 图上画的行，≤20 行/方向 */]}
+  "plot_data": {"ora": [/* rows drawn in the plot, ≤20 rows/direction */]}
 }
 ```
 
-- `plot_data` 用现成的 `droma_plot_data(plot)`：图卡的 Data (CSV) = 图上
-  那批行；下方结果表的 CSV = 全量。
-- 图尺寸：GSEA `7×5`；ORA 单方向 `7×5`，双方向 `9.5×5.5`。
-- 格式校验与 base64 编码复用现有函数，不新增格式。
+- `plot_data` uses the existing `droma_plot_data(plot)`: the figure card's Data
+  (CSV) = the rows drawn in the plot; the CSV of the results table below = the
+  full table.
+- Plot dimensions: GSEA `7×5`; ORA single direction `7×5`, both directions
+  `9.5×5.5`.
+- Format validation and base64 encoding reuse existing functions; no new
+  formats.
 
-### 5.3 Batch 响应补两个计数
+### 5.3 Batch response gains two counts
 
-`/api/batch` 与 `/api/batch_advanced` 增加：
+`/api/batch` and `/api/batch_advanced` add:
 
 ```r
 n_significant_positive = sum(sig$effect_size > 0, na.rm = TRUE),
 n_significant_negative = sum(sig$effect_size < 0, na.rm = TRUE)
 ```
 
-供 ORA 卡显示「862 up / 632 down」并禁用无意义选项；与 ORA 命中数同一
-口径（都用 `getSignificantFeatures()`）。
+so the ORA card can display "862 up / 632 down" and disable meaningless
+options; same definition as the ORA hit counts (both use
+`getSignificantFeatures()`).
 
-## 6. Web UX（`site.js` / `site.css` / `index.html`）
+## 6. Web UX (`site.js` / `site.css` / `index.html`)
 
-### 6.1 ORA 卡
+### 6.1 ORA card
 
 ```
 ┌ ORA ──────────────────────────────────────────────────────┐
@@ -181,15 +206,19 @@ n_significant_negative = sum(sig$effect_size < 0, na.rm = TRUE)
 └───────────────────────────────────────────────────────────┘
 ```
 
-- 三选一 radio（`data-ora-direction`），默认 Both；计数来自 batch 响应。
-- `< 3` 的方向禁用并置灰；当前选择被禁用时自动落回 Both。
-- 说明文字只出现一次；radio 的 `title` 带同样解释。
-- 兼容旧 API：计数缺失时隐藏计数、保留 Both 单选，不报错。
+- Three-way radio (`data-ora-direction`), defaulting to Both; counts come from
+  the batch response.
+- Directions with `< 3` hits are disabled and greyed out; if the current
+  selection becomes disabled, it falls back to Both automatically.
+- The explanatory text appears only once; the radio `title` carries the same
+  explanation.
+- Backward compatible with the old API: when counts are missing, hide the
+  counts and keep the Both radio, without erroring.
 
-### 6.2 结果区
+### 6.2 Result area
 
-- 用 `figures({ [method]: b64 }, captions, options)` 渲染，而不是裸
-  `<img>`：
+- Render via `figures({ [method]: b64 }, captions, options)` instead of a bare
+  `<img>`:
 
 ```js
 const body = {
@@ -208,138 +237,159 @@ result.insertAdjacentHTML("beforeend", figures(
 ));
 ```
 
-自动获得 **PNG / SVG / PDF / Data (CSV)** 四个按钮，样式、禁用态、错误
-提示全部复用 `figureActions` / `downloadFigure`，与全站一致。
+This automatically provides the four buttons **PNG / SVG / PDF / Data (CSV)**,
+with styling, disabled states, and error messages all reusing
+`figureActions` / `downloadFigure`, consistent with the rest of the site.
 
-- 表格加 `Direction` 列（`positive → Up`，`negative → Down`），排序按
-  direction + FDR；`pagedDetails` 的 CSV 仍是全量。
-- ORA 行也接上 `Inspect →`（现在只有 GSEA 有）：跳到 pathway Pair，
-  复用 `openPathwayInPair`。
-- 状态文案：`38 gene sets tested (21 up · 17 down).`
+- The table gains a `Direction` column (`positive → Up`, `negative → Down`),
+  sorted by direction + FDR; `pagedDetails`' CSV remains the full table.
+- ORA rows also get `Inspect →` (previously only GSEA had it): jumps to pathway
+  Pair, reusing `openPathwayInPair`.
+- Status text: `38 gene sets tested (21 up · 17 down).`
 
-### 6.3 样式
+### 6.3 Styles
 
-`site.css` 增加 `.enrich-direction`（segmented radio，沿用 `.button` 的
-边框与 focus ring），390 px 下换行不裁切；图卡本身不加新样式，完全走
-`.figures` 现有规则。
+`site.css` gains `.enrich-direction` (a segmented radio, reusing `.button`'s
+border and focus ring), wrapping without clipping at 390 px; the figure card
+itself gets no new styles and relies entirely on the existing `.figures` rules.
 
-## 7. MCP（`mcp/server.py`）
+## 7. MCP (`mcp/server.py`)
 
-`enrich` 增加参数：
+`enrich` gains a parameter:
 
 ```python
 ora_direction: str = "both"   # "both" | "positive" | "negative"
 ```
 
-- docstring 写清楚：只对 screen / ranking 来源生效；`positive` = Up =
-  耐药端；粘贴 `genes` 时只接受 `both`。
-- 响应 summary 原样带 `meta` 与 `data.ora`（含 `direction` 列），
-  不需要新工具。
-- 不新增图片格式参数：MCP 继续返回 PNG，格式导出是 web 的下载动作。
+- The docstring states clearly: applies only to screen / ranking sources;
+  `positive` = Up = resistant end; when pasting `genes`, only `both` is
+  accepted.
+- The response summary carries `meta` and `data.ora` (including the `direction`
+  column) as-is; no new tool needed.
+- No new image format parameter: MCP keeps returning PNG; format export is a
+  web download action.
 
-## 8. 顺带修掉的逻辑问题
+## 8. Logic issues fixed along the way
 
-1. **命中口径统一**：ranking 有数据时不再走 q 值兜底，改用
-   `getSignificantFeatures()`；`use_q` 显式暴露给 list 来源。这是唯一会
-   改变既有数字的地方（仅影响「list 且没传 genes」的调用），测试锁住。
-2. **screen 来源不再同时传 `genes` 和 `ranking`**：消除阈值改动后两个
-   来源可能不一致的隐患。
-3. **词汇统一**：R 里 `positive/negative`，UI 映射 Up/Down，不做第三套。
-4. **零效应值**：明确两边都不进，测试覆盖。
-5. **FDR 作用域**：`both` 与单方向的 FDR 数值不同是设计使然，写进 meta
-   和页面脚注，避免用户以为算错。
+1. **Unified hit definition**: when a ranking is available, no longer fall back
+   to q-values, but use `getSignificantFeatures()`; `use_q` is exposed
+   explicitly for list sources. This is the only place that changes existing
+   numbers (only affecting calls that "come from a list and pass no genes"),
+   locked by tests.
+2. **The screen source no longer passes both `genes` and `ranking`**:
+   eliminating the hazard of the two sources diverging after threshold changes.
+3. **Unified vocabulary**: `positive/negative` in R, mapped to Up/Down in the
+   UI; no third set of terms.
+4. **Zero effect values**: explicitly enter neither side, covered by tests.
+5. **FDR scope**: different FDR values for `both` versus a single direction are
+   by design; written into meta and the page footnote so users do not think
+   it's a calculation error.
 
-## 9. 边界与错误
+## 9. Boundaries and errors
 
-| 场景 | 行为 |
+| Scenario | Behaviour |
 |---|---|
-| `ora_direction` 非法 | 400，列出合法值 |
-| 粘贴 `genes` + 方向非 both | 400，说明只对 ranking 生效 |
-| `both` 下某方向 < 3 命中 | 跳过该方向，`directions_skipped` 记录 |
-| 单方向 < 3 命中 | 400（UI 已禁用） |
-| `effect_size == 0` | 两边都不进 |
-| `method = "gsea"` + `ora_direction` | 忽略，不影响 GSEA |
-| `format` 非 png/svg/pdf | 400，复用 `.droma_param_format()` |
-| 某方向无集合通过 size filter | 该 facet 不画，subtitle 记录原因 |
+| Illegal `ora_direction` | 400, listing the legal values |
+| Pasted `genes` + direction other than both | 400, explaining it applies only to ranking |
+| A direction with < 3 hits under `both` | Skip that direction, recorded in `directions_skipped` |
+| Single direction with < 3 hits | 400 (already disabled in the UI) |
+| `effect_size == 0` | Enters neither side |
+| `method = "gsea"` + `ora_direction` | Ignored, does not affect GSEA |
+| `format` not png/svg/pdf | 400, reusing `.droma_param_format()` |
+| No set passes the size filter in a direction | That facet is not drawn; the subtitle records the reason |
 
-## 10. 测试与验收
+## 10. Tests and acceptance
 
-| 层 | 用例 |
+| Layer | Cases |
 |---|---|
-| `test-enrich.R` | 正/负拆分；universe 不变；方向内 BH（both 的单方向列 == 单独跑）；<3 命中跳过；显式 genes + 方向报错；`effect = 0` 不进任何一边；p 值口径修复（p=0.04/q=0.2 在 p_threshold=0.05 下应入选） |
-| `test-enrich-api.R` | `format=svg` 返回 SVG；非法 `ora_direction` 400；`data.ora$direction` 存在；screen 来源计数与 `/api/batch` 的 `n_significant_positive/negative` 一致；`plot_data` 行数 = 图上限 |
-| `mcp/smoke_test.py` | list ranking + `ora_direction="positive"` 只回 positive；非法值报错 |
-| Web 手工清单 | 三态切换、禁用态、双方向 facet、四个下载按钮、表格 Direction 列、Inspect 跳转 |
-| 文档 | `README.md` 富集那一行三列补「ORA direction / 图导出」；`2026-11-22-enrichment-pathway-design.md` 加日期补记 |
+| `test-enrich.R` | positive/negative split; universe unchanged; within-direction BH (the single-direction column of both == running it alone); <3 hits skipped; explicit genes + direction errors; `effect = 0` enters neither side; p-value definition fix (p=0.04/q=0.2 should be selected under p_threshold=0.05) |
+| `test-enrich-api.R` | `format=svg` returns SVG; illegal `ora_direction` 400; `data.ora$direction` present; screen source counts match `/api/batch`'s `n_significant_positive/negative`; `plot_data` row count = plot cap |
+| `mcp/smoke_test.py` | list ranking + `ora_direction="positive"` returns only positive; illegal value errors |
+| Web manual checklist | three-state toggle, disabled state, two-direction facets, four download buttons, table Direction column, Inspect jump |
+| Docs | `README.md` enrichment row gets all three columns for "ORA direction / plot export"; `2026-11-22-enrichment-pathway-design.md` gets a dated addendum |
 
-验收：
+Acceptance:
 
-1. Batch 结果 → 选 Down → Run ORA ≤ 2 次点击。
-2. 图可下 PNG / SVG / PDF / CSV，CSV = 图上行。
-3. MCP 同参数同数字。
-4. `R CMD check` + testthat + MCP smoke 全绿。
+1. Batch results → select Down → Run ORA in ≤ 2 clicks.
+2. The plot can be downloaded as PNG / SVG / PDF / CSV, with the CSV = the rows
+   in the plot.
+3. MCP gives the same numbers for the same parameters.
+4. `R CMD check` + testthat + MCP smoke all green.
 
-## 11. 实施拆分
+## 11. Implementation split
 
-1. **提交一（引擎 + API）**：`R/enrich.R` 方向拆分与口径修复、
-   `R/api-enrich.R` 的 `ora_direction` / `format` / `plot_data`、
-   batch 两个计数、对应测试。
-2. **提交二（壳层）**：`site.js` 方向控件与图卡导出、`site.css`、
-   MCP `enrich` 参数、README 矩阵、设计文档补记、smoke。
+1. **Commit one (engine + API)**: direction split and definition fix in
+   `R/enrich.R`; `ora_direction` / `format` / `plot_data` in
+   `R/api-enrich.R`; the two batch counts; corresponding tests.
+2. **Commit two (shells)**: direction control and figure export in `site.js`;
+   `site.css`; the MCP `enrich` parameter; README matrix; design-doc addendum;
+   smoke.
 
-两步在同一会话推 origin；第二步不落地不推第一步，避免半截能力。
+Both steps are pushed to origin in the same session; do not push step one
+without landing step two, to avoid a half-finished capability.
 
-## 12. 风险与取舍
+## 12. Risks and trade-offs
 
-| 风险 | 处理 |
+| Risk | Handling |
 |---|---|
-| 方向内 BH 与合并 BH 结果不同 | meta 与页面脚注写明作用域；不提供合并口径 |
-| Up/Down 被误读成差异表达 | 卡片固定解释句 + 图 caption + MCP docstring |
-| 方向筛选缩小命中集导致检验力下降 | UI 显示每方向计数，< 3 禁用；universe 不缩 |
-| 现有 list 来源 q 值口径被改变 | 仅影响「有 ranking、无 genes」的调用；测试锁死并写进补记 |
-| 导出重算富集 | 排名 LRU 缓存命中；富集本身毫秒级 |
-| 长集合名截断丢信息 | 仅图轴截断；表格与 CSV 保留原始 id |
+| Within-direction BH differs from pooled BH | Meta and page footnote state the scope; no pooled definition offered |
+| Up/Down misread as differential expression | Fixed explanatory sentence on the card + plot caption + MCP docstring |
+| Direction filtering shrinks the hit set and lowers power | UI shows per-direction counts, disables < 3; universe does not shrink |
+| Existing q-value definition for list sources is changed | Only affects calls that "have a ranking and no genes"; locked by tests and written into the addendum |
+| Export recomputes enrichment | Ranking LRU cache hit; enrichment itself is millisecond-scale |
+| Truncated long set names lose information | Only the plot axis is truncated; the table and CSV keep the original id |
 
-## 13. 改动文件清单
+## 13. Changed files
 
-| 文件 | 改动 |
+| File | Change |
 |---|---|
-| `R/enrich.R` | `ora_direction`、`use_q`、命中口径统一、图主题与单面板有符号图 |
-| `R/api-enrich.R` | `ora_direction`、`format`、`plot_data`、screen 来源去重 |
-| `R/api.R` | batch / batch_advanced 两个方向计数 |
-| `inst/web/site.js` | ORA 方向控件、计数、图卡与下载、Direction 列 |
+| `R/enrich.R` | `ora_direction`, `use_q`, unified hit definition, plot theme and signed single-panel plot |
+| `R/api-enrich.R` | `ora_direction`, `format`, `plot_data`, screen source de-duplication |
+| `R/api.R` | the two direction counts for batch / batch_advanced |
+| `inst/web/site.js` | ORA direction control, counts, figure card and downloads, Direction column |
 | `inst/web/site.css` | `.enrich-direction` |
-| `mcp/server.py` | `enrich(ora_direction=)` 与 docstring |
-| `README.md` | 富集能力矩阵行 |
-| `docs/2026-11-22-enrichment-pathway-design.md` | 日期补记 |
-| `tests/testthat/test-enrich.R`、`test-enrich-api.R` | 新增用例 |
-| `mcp/smoke_test.py` | 方向参数 smoke |
+| `mcp/server.py` | `enrich(ora_direction=)` and docstring |
+| `README.md` | enrichment capability matrix row |
+| `docs/2026-11-22-enrichment-pathway-design.md` | dated addendum |
+| `tests/testthat/test-enrich.R`, `test-enrich-api.R` | new cases |
+| `mcp/smoke_test.py` | direction parameter smoke |
 
-## 14. 实现补记（2026-11-25）
+## 14. Implementation addendum (2026-11-25)
 
-- ORA 双方向的方向解释放进图 caption；长集合名在轴上截断，表格与 CSV
-  保留原始 id。
-- `meta.ora$n_genes` = 本次请求实际参与 ORA 的命中数：`both` 为
-  up + down，单方向为该方向命中数；另给 `n_genes_positive` /
-  `n_genes_negative`。
-- clusterProfiler 在 `pvalueCutoff = 1` 时会保留零重叠集合，现统一剔除
-  （`n_overlap > 0`），否则方向拆分后的表会被对面的零行污染。
-- 高级批量结果也接入富集块：`source.kind = "advanced"` 走
-  `batchScreenAdvanced()`，与单库同一套方向与图。
-- `matrix-cache.R` 与富集排名缓存的 key 改为 `rlang::hash()`。原先把
-  特征列表直接拼进 key，1,500 个特征时超过 R 变量名 10,000 字节上限，
-  API 返回 `variable names are limited to 10000 bytes`（本次实测复现并修复）。
-- `use_q` 只对 list 来源显式暴露；screen 来源保持筛选页的 p 值口径，
-  保证 ORA 命中数与批量结果的 `n_significant` 一致。
+- The direction explanation for ORA two-direction output goes into the plot
+  caption; long set names are truncated on the axis, while the table and CSV
+  keep the original id.
+- `meta.ora$n_genes` = the number of hits actually participating in ORA for
+  this request: up + down for `both`, the direction's hit count for a single
+  direction; `n_genes_positive` / `n_genes_negative` are also provided.
+- clusterProfiler keeps zero-overlap sets when `pvalueCutoff = 1`; these are
+  now uniformly removed (`n_overlap > 0`), otherwise the direction-split table
+  would be polluted by the opposite side's zero rows.
+- Advanced batch results are also wired into the enrichment block:
+  `source.kind = "advanced"` goes through `batchScreenAdvanced()`, using the
+  same direction and plot set as the single library.
+- The cache keys in `matrix-cache.R` and the enrichment ranking cache changed
+  to `rlang::hash()`. Previously the feature list was concatenated directly
+  into the key, and with 1,500 features this exceeded R's 10,000-byte variable
+  name limit, causing the API to return
+  `variable names are limited to 10000 bytes` (reproduced and fixed in this
+  work).
+- `use_q` is exposed explicitly only for list sources; screen sources keep the
+  filter page's p-value definition, ensuring ORA hit counts match the batch
+  results' `n_significant`.
 
-## 15. 2026-11-26 图改版：有符号单面板
+## 15. 2026-11-26 plot revision: signed single panel
 
-- ORA 双方向不再 `facet_wrap`：单面板，x = 有符号 gene ratio（down 取负，
-  落在 0 左侧；up 取正，落在右侧）。同集合两方向都显著时保留两行，用
-  虚线分隔两个方向块。`plot_data` 增加 `signed_ratio`，`ratio` 仍为原值。
-- GSEA 行按 NES 降序，红色块在上、蓝色块在下；点色按 NES 符号。
-- 两图统一 Up 红 `#B23A48`、Down 蓝 `#2C6E9B`（来自
-  `.droma_surface("light")` 的 `up` / `down`）；`-log10 FDR` 改由点
-  透明度编码，不再占色标。单方向 ORA 保留对应颜色但不出图例。
-- subtitle 把 collection 与计数拆成两行，避免 7 英寸画布裁切；
-  ORA 双方向图尺寸改为 7×7。
+- ORA two directions no longer use `facet_wrap`: a single panel, x = signed
+  gene ratio (down is negative and falls to the left of 0; up is positive and
+  falls to the right). When the same set is significant in both directions,
+  both rows are kept, with a dashed line separating the two direction blocks.
+  `plot_data` gains `signed_ratio`; `ratio` remains the original value.
+- GSEA rows are ordered by descending NES, with the red block on top and the
+  blue block below; point colour follows the sign of NES.
+- Both plots use Up red `#B23A48` and Down blue `#2C6E9B` (from
+  `.droma_surface("light")`'s `up` / `down`); `-log10 FDR` is now encoded by
+  point alpha and no longer occupies the colour scale. Single-direction ORA
+  keeps its corresponding colour but draws no legend.
+- The subtitle splits collection and counts into two lines to avoid clipping on
+  a 7-inch canvas; the ORA two-direction plot size changes to 7×7.

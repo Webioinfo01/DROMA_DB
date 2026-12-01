@@ -34,18 +34,18 @@ class SessionGuard(BaseHTTPMiddleware):
                           "/admin/static/login.js", "/admin/static/admin.js"}
         if request.method not in ("GET", "HEAD"):
             if request.headers.get("origin") != request.app.state.config.origin:
-                return self.protect(error("请求来源无效，请刷新后重试", 403))
+                return self.protect(error("Invalid request origin; refresh and try again", 403))
         if not public:
             token = request.cookies.get(COOKIE, "")
             session = request.app.state.store.session(token, touch=not path.startswith("/admin/api/"))
             if not session:
-                response = error("登录已过期，请重新登录", 401) if path.startswith("/admin/api/") else RedirectResponse("/admin/login", status_code=303)
+                response = error("Session expired; please sign in again", 401) if path.startswith("/admin/api/") else RedirectResponse("/admin/login", status_code=303)
                 return self.protect(response)
             request.state.session = session
             if request.method not in ("GET", "HEAD"):
                 supplied = request.headers.get("x-csrf-token", "")
                 if not hmac.compare_digest(supplied.encode(), session["csrf"].encode()):
-                    return self.protect(error("会话校验失败，请刷新后重试", 403))
+                    return self.protect(error("Session validation failed; refresh and try again", 403))
         response = await call_next(request)
         return self.protect(response)
 
@@ -102,7 +102,7 @@ def create_app(config=None, store=None):
 
     async def login(request):
         if request.headers.get("content-type", "").split(";")[0] != "application/json":
-            return error("请使用登录表单", 415)
+            return error("Use the login form", 415)
         try:
             data = await request.json()
             username, password = data["username"], data["password"]
@@ -111,7 +111,7 @@ def create_app(config=None, store=None):
                     or len(password) > 1024 or not isinstance(remember, bool)):
                 raise ValueError()
         except (ValueError, KeyError, TypeError):
-            return error("请输入账号和密码", 400)
+            return error("Enter a username and password", 400)
         peer = request.client.host if request.client else "unknown"
         ip = request.headers.get("x-real-ip", peer) if peer in ("127.0.0.1", "::1") else peer
         try:
@@ -123,11 +123,11 @@ def create_app(config=None, store=None):
                 result = await asyncio.to_thread(request.app.state.store.login, username, password, ip,
                                                  request.headers.get("user-agent", ""), remember)
         except LoginLimited:
-            response = error("尝试次数过多，请五分钟后重试", 429)
+            response = error("Too many attempts; try again in five minutes", 429)
             response.headers["Retry-After"] = "300"
             return response
         if result is None:
-            return error("账号或密码不正确", 401)
+            return error("Incorrect username or password", 401)
         token, csrf = result
         response = JSONResponse({"username": username, "csrf": csrf})
         lifetime = Store.lifetime(remember)[1]
@@ -169,13 +169,13 @@ def create_app(config=None, store=None):
         try:
             return JSONResponse(request.app.state.store.history(period(request)))
         except ValueError:
-            return error("时间范围无效", 400)
+            return error("Invalid time range", 400)
 
     async def usage(request):
         try:
             return JSONResponse(request.app.state.store.usage(period(request)))
         except ValueError:
-            return error("时间范围无效", 400)
+            return error("Invalid time range", 400)
 
     async def events(request):
         return JSONResponse(request.app.state.store.events())
@@ -185,7 +185,7 @@ def create_app(config=None, store=None):
 
     async def check(request):
         request.app.state.trigger.set()
-        return JSONResponse({"ok": True, "message": "已请求检测，结果将自动刷新"}, status_code=202)
+        return JSONResponse({"ok": True, "message": "Check requested; results will refresh automatically"}, status_code=202)
 
     async def logs(request):
         params = request.query_params
@@ -193,9 +193,9 @@ def create_app(config=None, store=None):
             lines = await asyncio.to_thread(read_logs, params.get("service", "api"), params.get("level", "all"),
                                             params.get("q", "")[:200], params.get("since", "1h"))
         except ValueError:
-            return error("日志筛选无效", 400)
+            return error("Invalid log filter", 400)
         except (OSError, RuntimeError):
-            return error("暂时无法读取该日志", 503)
+            return error("Log temporarily unavailable", 503)
         if params.get("download") == "1":
             return Response("\n".join(lines), media_type="text/plain", headers={"Content-Disposition": 'attachment; filename="droma-log.txt"'})
         return JSONResponse({"lines": lines})

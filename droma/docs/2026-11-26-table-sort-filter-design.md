@@ -1,243 +1,245 @@
-# 全站表格：排序、搜索、筛选
+# Site-wide tables: sorting, search, filtering
 
-日期：2026-11-26
-状态：已实现（2026-11-26）
-范围：`site.js` 的表格渲染层，以及少量需要引擎出力的接口
-（`/api/annotations` 排序、BATCH 表全量行）
+Date: 2026-11-26
+Status: Implemented (2026-11-26)
+Scope: the table rendering layer in `site.js`, plus a small number of endpoints that need
+work from the engine (`/api/annotations` sorting, full rows for the BATCH tables)
 
-## 1. 目标
+## 1. Goals
 
-1. 每张结果表都能按列排序。
-2. 每张表都能搜索：输入关键词缩小到关心的行。
-3. 常用维度能筛选：方向、模型类型、癌种、显著性阈值。
-4. 排序 / 筛选的语义全站一致：一套组件、一套排序规则、一套 CSV 行为。
-5. 交互在浏览器内完成，不重算统计量：不碰 R 包的统计与图形实现。
+1. Every result table can be sorted by column.
+2. Every table can be searched: type a keyword to narrow down to the rows you care about.
+3. Common dimensions can be filtered: direction, model type, tumor type, significance threshold.
+4. Sort / filter semantics are consistent site-wide: one component, one set of sort rules, one CSV behavior.
+5. Interaction happens inside the browser, with no recomputation of statistics: the R package's statistics and plotting implementations are not touched.
 
-## 2. 现状（代码事实）
+## 2. Current state (code facts)
 
-| 表 | 位置 | 行数来源 | 现排序 | 搜索 | 筛选 |
+| Table | Location | Row source | Current sort | Search | Filter |
 |---|---|---|---|---|---|
-| Over-representation / GSEA | `site.js:1146` `pagedDetails` | 全量（`pvalueCutoff=1`，`qvalueCutoff=1`） | ORA：方向分块（positive→negative），块内 p 升序；GSEA：p 升序 | 无 | 无 |
-| Dataset 清单 | `site.js:1307` `pagedDetails` | 全量（`/api/projects`） | 项目返回序 | 无 | 无 |
-| Samples / Drugs 注释表 | `site.js:5047` `renderBrowseTable` | **服务端分页**（`/api/annotations`，limit≤1000） | SQLite 自然序（无 `ORDER BY`） | 已有（`q`，服务端） | 已有（数据集、癌种，服务端） |
-| Batch screen 结果 | `site.js:3144` `pagedDetails` | **截断 25 行**（`top_n: 25`） | p 升序（`R/batch.R:127`） | 无 | 无 |
-| Advanced batch 结果 | `site.js:3569` `pagedDetails` | **截断 100 行**（`top_n: 100`） | p 升序（`R/meta.R:280`） | 无 | 无 |
-| Advanced batch 数据集清单 / 跳过组合 | `site.js:3582` / `3588` | 全量 | — | 无 | 无 |
-| Drug feature 样本值 | `site.js:4686` `pagedTable` | 全量（单数据集） | — | 无 | 无 |
-| Drug feature 数据集汇总 | `site.js:4645` `tableBlock` | 全量 | — | 无 | 无 |
-| Pair analysis 结果 | `site.js:2507` `tableBlock` | 全量 | — | 无 | 无 |
-| Clinical validation 结果 / 样本账 | `site.js:4225` / `4206` `tableBlock` | 全量 | — | 无 | 无 |
+| Over-representation / GSEA | `site.js:1146` `pagedDetails` | Full (`pvalueCutoff=1`, `qvalueCutoff=1`) | ORA: direction blocks (positive→negative), p ascending within a block; GSEA: p ascending | None | None |
+| Dataset list | `site.js:1307` `pagedDetails` | Full (`/api/projects`) | Order returned by the projects call | None | None |
+| Samples / Drugs annotation tables | `site.js:5047` `renderBrowseTable` | **Server-side pagination** (`/api/annotations`, limit≤1000) | SQLite natural order (no `ORDER BY`) | Present (`q`, server-side) | Present (dataset, tumor type, server-side) |
+| Batch screen results | `site.js:3144` `pagedDetails` | **Truncated to 25 rows** (`top_n: 25`) | p ascending (`R/batch.R:127`) | None | None |
+| Advanced batch results | `site.js:3569` `pagedDetails` | **Truncated to 100 rows** (`top_n: 100`) | p ascending (`R/meta.R:280`) | None | None |
+| Advanced batch dataset list / skipped combinations | `site.js:3582` / `3588` | Full | — | None | None |
+| Drug feature sample values | `site.js:4686` `pagedTable` | Full (single dataset) | — | None | None |
+| Drug feature dataset summary | `site.js:4645` `tableBlock` | Full | — | None | None |
+| Pair analysis results | `site.js:2507` `tableBlock` | Full | — | None | None |
+| Clinical validation results / sample accounting | `site.js:4225` / `4206` `tableBlock` | Full | — | None | None |
 
-关键事实：
+Key facts:
 
-- `table()`（`site.js:270`）只渲染 HTML 字符串，列定义 `{key, label, digits, format, wide}`。
-- `pagedTable()`（`site.js:2019`）在浏览器内切片分页，`PAGE_SIZES = [10, 20, 50]`，
-  CSV 导出的是**该表全部行**，不是当前页。
-- `tableBlock()`（`site.js:421`）是 `table()` + CSV 下载，无分页。
-- `renderBrowseTable()`（`site.js:5047`）是另一套实现：服务端分页 + 页码跳转 +
-  服务端筛选器（表单在 `index.html` 的 `.browse-filters`）。
-- `droma_api_annotations()`（`R/browse.R:360`）的 SQL **没有 `ORDER BY`**，
-  计数与分页的行序依赖 SQLite 自然序。
-- `sample_anno` 12,639 行、`drug_anno` 58,365 行（`DrugName|ProjectID` 唯一键
-  有 2 行重复）。
+- `table()` (`site.js:270`) only renders an HTML string; column definitions are `{key, label, digits, format, wide}`.
+- `pagedTable()` (`site.js:2019`) slices pages inside the browser, `PAGE_SIZES = [10, 20, 50]`;
+  the CSV export contains **all rows of that table**, not the current page.
+- `tableBlock()` (`site.js:421`) is `table()` + CSV download, with no pagination.
+- `renderBrowseTable()` (`site.js:5047`) is a separate implementation: server-side pagination + page-number
+  jumps + server-side filters (the form lives in `.browse-filters` in `index.html`).
+- The SQL in `droma_api_annotations()` (`R/browse.R:360`) has **no `ORDER BY`**;
+  the row order for counting and pagination depends on SQLite natural order.
+- `sample_anno` has 12,639 rows and `drug_anno` 58,365 rows (the `DrugName|ProjectID` unique key
+  has 2 duplicate rows).
 
-**两处必须先解决的口径问题：**
+**Two definitional issues that must be settled first:**
 
-1. **ORA 的排序不是全局 p 升序。** `.droma_enrich_ora_directions()`
-   （`R/enrich.R:308`）把 positive 方向和 negative 方向的结果 `rbind` 起来，
-   每块内部按 p 升序（实测）。所以「按 p 升序」不是现成的默认序；跨方向
-   排序会打散方向分块。用户看到的第一行 FDR=1.00，是 negative 块的开头，
-   不是全局最显著的一行。
-2. **Batch 两张表的行数被截断。** 普通版只回 25 行、高级版只回 100 行
-   （`site.js:3085`、`site.js:3483`）。在浏览器里搜索这 25 行，
-   「没搜到」等于「没进前 25」。
+1. **ORA's ordering is not a global p ascending.** `.droma_enrich_ora_directions()`
+   (`R/enrich.R:308`) `rbind`s the positive-direction and negative-direction results,
+   with p ascending inside each block (measured). So "sort by p ascending" is not a ready-made
+   default order; sorting across directions breaks up the direction blocks. The first row
+   the user sees, FDR=1.00, is the start of the negative block, not the globally most
+   significant row.
+2. **Both Batch tables are truncated.** The regular version returns only 25 rows and the advanced
+   version only 100 rows (`site.js:3085`, `site.js:3483`). Searching those 25 rows in the
+   browser means "not found" is the same as "not in the top 25".
 
-## 3. 设计
+## 3. Design
 
-### 3.1 一套表格组件
+### 3.1 One table component
 
-新增 `inst/web/tables.js`，导出一个 `dataTable()`，包住现有的
-`table()` / `pagedTable()` / `tableBlock()`。三套实现合并成一套：
+Add `inst/web/tables.js`, exporting a single `dataTable()` that wraps the existing
+`table()` / `pagedTable()` / `tableBlock()`. The three implementations merge into one:
 
 ```
 dataTable({
   rows, columns, label,
-  sort: {key, dir},            // 默认排序列
-  filters: [...],              // 筛选项声明
-  search: {key, placeholder},  // 搜索框
+  sort: {key, dir},            // default sort column
+  filters: [...],              // filter declarations
+  search: {key, placeholder},  // search box
   pageSize, filename, rowAction,
-  server: {fetch, total}       // 可选：服务端分页模式
+  server: {fetch, total}       // optional: server-side pagination mode
 })
 ```
 
-组件职责：
+Component responsibilities:
 
-- 渲染工具条（搜索框 + 筛选控件 + 匹配行数）。
-- 点表头排序：点一次升序，再点降序，第三次回到默认序。
-- 筛选 → 排序 → 分页，顺序固定。改筛选或排序后回到第一页。
-- 底部显示 `N / 总行数`；筛出 0 行时给出提示而不是空表。
-- CSV 导出**筛选 + 排序后的全部行**（不是当前页）。这一点沿用现有
-  `pagedTable` 的行为：文件里的表就是屏幕上的表。
+- Render the toolbar (search box + filter controls + match count).
+- Click a header to sort: first click ascending, second descending, third back to the default order.
+- Filter → sort → paginate, in that fixed order. Changing a filter or sort returns to page one.
+- Show `N / total rows` at the bottom; when a filter yields 0 rows, show a message instead of an empty table.
+- CSV export covers **all rows after filtering + sorting** (not the current page). This follows the
+  existing `pagedTable` behavior: the table in the file is the table on screen.
 
-### 3.2 排序规则
+### 3.2 Sort rules
 
-- 数字列按数值排，不按显示字符串排（`0.1` 与 `0.05` 的字符串序会错）。
-- 文本列按不区分大小写的字符串排。
-- 空值永远排在最后。
-- 稳定排序：相同键保持原有相对顺序。
-- 默认序 = 表声明的 `sort.key`。表未声明则保持到达顺序。
-- 表头加 `aria-sort`，排序状态对读屏可见。
+- Numeric columns sort by value, not by the displayed string (`0.1` vs `0.05` would come out wrong in string order).
+- Text columns sort as case-insensitive strings.
+- Empty values always sort last.
+- Stable sort: equal keys keep their original relative order.
+- Default order = the `sort.key` the table declares. If a table declares none, arrival order is kept.
+- Headers carry `aria-sort`, so sort state is visible to screen readers.
 
-### 3.3 筛选器
+### 3.3 Filters
 
-每个表声明自己的筛选器，组件只负责渲染与求值：
+Each table declares its own filters; the component only renders and evaluates them:
 
-| 筛选器 | 形态 | 用在哪 |
+| Filter | Form | Used in |
 |---|---|---|
-| 关键词 | 文本框 | 所有表 |
-| 枚举 | `<select>` | Direction（Up/Down/All）、Model type、Dataset、Tumor type、Status |
-| 阈值 | 文本框（数字） | FDR ≤ x、p ≤ x |
+| Keyword | Text box | All tables |
+| Enum | `<select>` | Direction (Up/Down/All), Model type, Dataset, Tumor type, Status |
+| Threshold | Text box (numeric) | FDR ≤ x, p ≤ x |
 
-关键词匹配的列逐表声明。搜索是子串匹配（大小写不敏感），不是前缀。
+The columns keyword matching applies to are declared per table. Search is substring matching (case-insensitive), not prefix.
 
-### 3.4 各表的具体配置
+### 3.4 Configuration per table
 
 ```
 Over-representation (ORA)
-  默认序    direction 块（Up 先、Down 后），块内 FDR 升序
-  搜索      Gene set、Genes
-  筛选      Direction（All/Up/Down）、FDR ≤
+  Default order    direction blocks (Up first, Down after), FDR ascending within a block
+  Search           Gene set, Genes
+  Filter           Direction (All/Up/Down), FDR ≤
 
 GSEA
-  默认序    FDR 升序
-  搜索      Gene set、Leading edge
-  筛选      FDR ≤
+  Default order    FDR ascending
+  Search           Gene set, Leading edge
+  Filter           FDR ≤
 
 Batch screen / Advanced batch
-  默认序    p-value 升序
-  搜索      Feature / Drug
-  筛选      Direction、p-value ≤
+  Default order    p-value ascending
+  Search           Feature / Drug
+  Filter           Direction, p-value ≤
 
-Advanced batch 数据集清单
-  默认序    保持到达序
-  搜索      两个数据集名
-  筛选      无
+Advanced batch dataset list
+  Default order    keep arrival order
+  Search           both dataset names
+  Filter           none
 
-Drug feature 样本值
-  默认序    响应值升序（低 = 更敏感）
-  搜索      Sample
-  筛选      Tumor type、Model type、Gender、Measured only
+Drug feature sample values
+  Default order    response value ascending (low = more sensitive)
+  Search           Sample
+  Filter           Tumor type, Model type, Gender, Measured only
 
-Dataset 清单（模型数据集 / 临床队列）
-  默认序    保持到达序
-  搜索      Dataset / Cohort 名
-  筛选      Model type / Tumor type
+Dataset list (model datasets / clinical cohorts)
+  Default order    keep arrival order
+  Search           Dataset / Cohort name
+  Filter           Model type / Tumor type
 
-Samples / Drugs 注释表
-  默认序    服务端排序，见 3.5
-  搜索      已有（q）
-  筛选      已有（数据集、癌种）
+Samples / Drugs annotation tables
+  Default order    server-side sort, see 3.5
+  Search           present (q)
+  Filter           present (dataset, tumor type)
 
 Pair analysis / Clinical validation
-  默认序    保持到达序
-  搜索      Cohort / 数据集名
-  筛选      Tumor type
+  Default order    keep arrival order
+  Search           Cohort / dataset name
+  Filter           Tumor type
 ```
 
-### 3.5 服务端排序（仅 Samples / Drugs 注释表）
+### 3.5 Server-side sorting (Samples / Drugs annotation tables only)
 
-这两张表 58,365 行，浏览器里没有全量，只能服务端排。
+These two tables hold 58,365 rows; the browser never has the full set, so sorting must be server-side.
 
-- `droma_api_annotations()`（`R/browse.R:360`）加 `order` 参数：
-  `"sample_id" | "tumor_type" | "age" | "drug_name" | "moa" | "targets"`，
-  加 `"asc" | "desc"`。SQL 里拼 `ORDER BY`，列名从白名单取，
-  不接受任意字符串（防注入）。
-- 默认排序：`sample_anno` 按 `SampleID, ProjectID`；
-  `drug_anno` 按 `DrugName, ProjectID`。这同时给分页一个稳定序，
-  修掉现在依赖 SQLite 自然序的问题。
-- 现有 `q` 搜索与 `project` / `tumor_type` 筛选不动。
-- `/api/annotations` 路由（`inst/api/plumber.R:212`）透传新参数。
-- MCP `search_annotations`（`droma/mcp/server.py:765`）加 `order` /
-  `order_dir`，docstring 列出合法值。
+- `droma_api_annotations()` (`R/browse.R:360`) gains an `order` parameter:
+  `"sample_id" | "tumor_type" | "age" | "drug_name" | "moa" | "targets"`,
+  plus `"asc" | "desc"`. The SQL concatenates `ORDER BY` with column names taken from a whitelist;
+  arbitrary strings are not accepted (injection prevention).
+- Default sort: `sample_anno` by `SampleID, ProjectID`;
+  `drug_anno` by `DrugName, ProjectID`. This also gives pagination a stable order,
+  fixing the current dependence on SQLite natural order.
+- The existing `q` search and `project` / `tumor_type` filters are unchanged.
+- The `/api/annotations` route (`inst/api/plumber.R:212`) passes the new parameters through.
+- MCP `search_annotations` (`droma/mcp/server.py:765`) gains `order` /
+  `order_dir`, with the legal values listed in the docstring.
 
-### 3.6 Batch 的搜索范围
+### 3.6 Search scope for Batch
 
-Batch 两张表只回 25 / 100 行。在浏览器里搜索是假搜索。
+Both Batch tables return only 25 / 100 rows. Searching in the browser is fake search.
 
-方案：**BATCH 表改为全量返回 + 浏览器内搜索**。
+Option: **make the BATCH tables return everything and search in the browser**.
 
-- `site.js:3085` 的 `top_n: 25` 与 `site.js:3483` 的 `top_n: 100` 去掉，
-  让 `res$data` 整表回来，由组件分页。
-- 代价：普通 batch 的 `res$data` 可能有上万行，一并回给浏览器会拖慢页面。
+- Drop `top_n: 25` at `site.js:3085` and `top_n: 100` at `site.js:3483`
+  so the whole `res$data` comes back and the component paginates it.
+- Cost: `res$data` for a regular batch can run to tens of thousands of rows; sending all of it back
+  to the browser would slow the page down.
 
-权衡后选**保留截断，但把搜索范围说清楚**：
+After weighing this, we chose to **keep the truncation but state the search scope clearly**:
 
-- 保留 `top_n`（页面上写着「Showing the 25 lowest p-values」，
-  `site.js:3100` 已经这么写了）。
-- 搜索框只在这 25 行内搜，搜索框旁写明「在显示的 N 行内搜索」。
-- 要找的行没进前 25 时，用户改用 CSV 下载（图卡的 Data (CSV) 是全量）
-  或调 `top_n`。
+- Keep `top_n` (the page says "Showing the 25 lowest p-values",
+  `site.js:3100` already says so).
+- The search box searches only within those 25 rows, and the text next to it says "search within the N displayed rows".
+- When the row the user wants is not in the top 25, they can use the CSV download (the figure card's Data (CSV) is complete)
+  or adjust `top_n`.
 
-这样不用动引擎，也不假装搜索是全量的。**若将来要全量搜索，**
-需要单独一次改动：给 `/api/batch` 加 `q` 参数，在 `R/batch.R` 的
-`res$data` 上过滤，并给 `top_n` 一个「全部」的取值。这条写进
-README 的待办，不在本次范围。
+This leaves the engine untouched and does not pretend the search covers everything. **If full search is wanted later,**
+it needs a separate change: add a `q` parameter to `/api/batch`, filter on
+`res$data` in `R/batch.R`, and give `top_n` an "all" value. This is recorded as a
+README TODO and is out of scope here.
 
-### 3.7 CSV 的口径
+### 3.7 CSV semantics
 
-- CSV 导出筛选 + 排序后的全部行，与屏幕一致。
-- 现有 `pagedTable` 的 CSV 已是全表，改动只是加上筛选与排序的影响。
-- `renderBrowseTable` 的 CSV 走服务端分页拉全部页（`site.js:5255`），
-  保持不变；但要带上当前的 `order`，否则文件里的行序与屏幕不一致。
+- CSV exports all rows after filtering + sorting, consistent with the screen.
+- The existing `pagedTable` CSV is already the full table; the change only adds the effect of filtering and sorting.
+- `renderBrowseTable`'s CSV pulls every page through server-side pagination (`site.js:5255`)
+  and stays as is; but it must carry the current `order`, otherwise the row order in the file will not match the screen.
 
-### 3.8 样式
+### 3.8 Styles
 
-`site.css` 增加：
+`site.css` gains:
 
-- `.table-toolbar`：工具条，flex 布局，搜索框 + 筛选控件 + 匹配数。
-- `.table-sort`：表头可排序标记（悬停出现箭头，排序后常显）。
-- `.table-empty`：筛选后无匹配时的提示。
-- 复用现有 `--accent` / `--line` / `--tint` 变量，不引入新色。
-- 窄屏（≤720px）工具条换行，筛选控件占满一行。
+- `.table-toolbar`: the toolbar, flex layout, search box + filter controls + match count.
+- `.table-sort`: sortable-header marker (arrow appears on hover, stays visible once sorted).
+- `.table-empty`: message shown when a filter matches nothing.
+- Reuse the existing `--accent` / `--line` / `--tint` variables; introduce no new colors.
+- On narrow screens (≤720px) the toolbar wraps and the filter controls take a full row.
 
-## 4. 三方对齐
+## 4. Three-way parity
 
-| 能力 | Web | R | HTTP | MCP |
+| Capability | Web | R | HTTP | MCP |
 |---|---|---|---|---|
-| 表内排序 / 搜索 / 筛选 | `dataTable()` 组件 | `droma_api_annotations(order=)` 供程序化排序；其余表本来就在 R 里排好序返回 | `GET /api/annotations?order=` | `search_annotations(order=)` |
-| 注释表的服务端排序 | 表头点击 → 参数 | `droma_api_annotations()` 新参数 | 同左 | `search_annotations` 新参数 |
+| In-table sort / search / filter | `dataTable()` component | `droma_api_annotations(order=)` for programmatic sorting; the other tables already come back sorted from R | `GET /api/annotations?order=` | `search_annotations(order=)` |
+| Server-side sorting for the annotation tables | header click → parameter | new `droma_api_annotations()` parameter | same as left | new `search_annotations` parameter |
 
-判据：用户会问的问题是「这 25 行里有没有我的基因」和「按效应量排一下」。
-排序与筛选是**读同一批数据的方式**，不产生新的统计量，所以
-**不需要新的 MCP 工具**，只需要在已有的 `search_annotations` 上加参数。
+Criterion: the questions users ask are "is my gene among these 25 rows" and "sort it by effect size".
+Sorting and filtering are **ways of reading the same batch of data** and produce no new statistics, so
+**no new MCP tool is needed**; parameters are only added to the existing `search_annotations`.
 
-其余表的排序不进 MCP：MCP 返回的本来就是排好序的整表，
-AI 客户端可以自己排。
+Sorting for the other tables does not go into MCP: MCP already returns the whole table sorted,
+and the AI client can sort it itself.
 
-## 5. 边界与错误
+## 5. Boundaries and errors
 
-| 场景 | 行为 |
+| Scenario | Behavior |
 |---|---|
-| `order` 非法值 | 400，列出合法值 |
-| `order_dir` 非法值 | 400 |
-| 筛选后 0 行 | 显示提示与「清除筛选」按钮，不显示空表头 |
-| 搜索无结果 | 同上 |
-| 数值列有空值 | 空值排最后，不参与数值比较 |
-| 关键词含正则字符 | 按字面子串匹配，不当正则 |
-| `droma_api_annotations` 排序列含特殊字符 | 白名单映射，不拼用户输入 |
+| Invalid `order` value | 400, listing the legal values |
+| Invalid `order_dir` value | 400 |
+| 0 rows after filtering | show a message and a "Clear filters" button; do not show empty headers |
+| Search returns nothing | same as above |
+| Empty values in a numeric column | sort last and take no part in numeric comparison |
+| Keyword contains regex characters | matched as a literal substring, not as a regex |
+| Sort column for `droma_api_annotations` contains special characters | mapped through a whitelist; user input is never concatenated |
 
-## 6. 测试与验收
+## 6. Tests and acceptance
 
-| 层 | 用例 |
+| Layer | Cases |
 |---|---|
-| `test-browse.R` | `order="sample_id"` 升序结果有序；`order_dir="desc"` 反序；非法 `order` 报错并列出合法值；默认序稳定（同一查询两次的行序一致） |
-| `test-web.R` | `droma_stamp_asset_versions` 对新增 `tables.js` 同样生效 |
-| 浏览器手工 | 每张表的表头点击三态（升 / 降 / 默认）；筛选后行数变化；改筛选后回到第一页；CSV 行数等于筛选后的行数；ORA 默认序仍是方向分块 |
+| `test-browse.R` | `order="sample_id"` ascending gives ordered results; `order_dir="desc"` reverses them; an invalid `order` errors and lists the legal values; the default order is stable (two runs of the same query give the same row order) |
+| `test-web.R` | `droma_stamp_asset_versions` applies to the new `tables.js` as well |
+| Manual in browser | three-state header click on every table (asc / desc / default); row count changes after filtering; changing a filter returns to page one; CSV row count equals the filtered row count; ORA's default order is still direction blocks |
 
-## 7. 不做
+## 7. Out of scope
 
-- 不给 Batch 表做全量搜索（见 3.6）。
-- 不给散列表加筛选器（只有一张表的目录页，筛了也没有第二个维度）。
-- 不改 R 包的统计与图形实现。
-- 不做多列排序（一次只排一列）。
-- 不把表格状态写进 URL（现在分页选择也是每次访问重置，保持一致）。
+- No full search for the Batch tables (see 3.6).
+- No filters on the miscellaneous tables (listing pages with a single table; filtering adds no second dimension).
+- No changes to the R package's statistics and plotting implementations.
+- No multi-column sorting (one column at a time).
+- Table state is not written into the URL (the page-size choice also resets on every visit today; keep it consistent).

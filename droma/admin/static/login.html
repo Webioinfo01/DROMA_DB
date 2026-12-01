@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231d302b'/%3E%3Ctext x='7' y='24' font-size='25' font-family='serif' fill='%23edf1e7'%3ED%3C/text%3E%3C/svg%3E">
-<title>管理员登录 · DROMA</title><link rel="stylesheet" href="/admin/static/admin.css"><script src="/admin/static/login.js" defer></script></head>
+<title>Administrator sign-in · DROMA</title><link rel="stylesheet" href="/admin/static/admin.css"><script src="/admin/static/login.js" defer></script></head>
 <body class="login-page">
 <main class="login-layout">
   <section class="login-intro"><a class="wordmark" href="/">DROMA<span class="private-label">OPERATIONS</span></a>
-    <div><p class="eyebrow">SERVICE OBSERVATORY</p><h1>让服务状态<br>清楚可见。</h1><p>网站、MCP 与服务器的运行记录，<br>集中在你的管理后台。</p></div>
-    <p class="intro-foot">droma.webioinfo.top <span>管理员专用</span></p>
+    <div><p class="eyebrow">SERVICE OBSERVATORY</p><h1>Service state,<br>made visible.</h1><p>Website, MCP and server activity,<br>in one admin console.</p></div>
+    <p class="intro-foot">droma.webioinfo.top <span>Administrators only</span></p>
   </section>
-  <section class="login-form-wrap"><div class="login-form-inner"><p class="eyebrow">ADMINISTRATOR</p><h2>登录管理后台</h2><p class="muted">使用管理员账号继续。</p>
-    <form id="login-form"><label for="username">账号</label><input id="username" name="username" autocomplete="username" required maxlength="100" autofocus>
-      <label for="password">密码</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="show-password" type="button" aria-label="显示密码">显示</button></div>
-      <label class="remember-row"><input id="remember" name="remember" type="checkbox"><span>在这台设备上记住我</span></label>
-      <p id="login-error" class="error-text" role="alert"></p><button class="button primary login-submit" id="login-submit" type="submit">登录 <span>→</span></button>
-    </form><p class="login-note">不勾选时会话闲置 30 分钟后过期；勾选后 30 天内免登录，闲置一周仍需重新登录。账号恢复通过服务器管理。</p><a class="quiet-link" href="/">← 返回 DROMA 网站</a>
+  <section class="login-form-wrap"><div class="login-form-inner"><p class="eyebrow">ADMINISTRATOR</p><h2>Sign in to the admin console</h2><p class="muted">Use your administrator account to continue.</p>
+    <form id="login-form"><label for="username">Username</label><input id="username" name="username" autocomplete="username" required maxlength="100" autofocus>
+      <label for="password">Password</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024"><button id="show-password" type="button" aria-label="Show password">Show</button></div>
+      <label class="remember-row"><input id="remember" name="remember" type="checkbox"><span>Remember this device</span></label>
+      <p id="login-error" class="error-text" role="alert"></p><button class="button primary login-submit" id="login-submit" type="submit">Sign in <span>→</span></button>
+    </form><p class="login-note">Without this option, the session expires after 30 minutes idle. With it, you stay signed in for 30 days, but must sign in again after 7 days idle. Account recovery is handled through server administration.</p><a class="quiet-link" href="/">← Back to DROMA</a>
   </div></section>
 </main></body></html>

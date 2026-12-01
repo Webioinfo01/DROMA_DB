@@ -1,128 +1,148 @@
-# 富集 / GSEA 与通路层（GSVA）
+# Enrichment / GSEA and the pathway layer (GSVA)
 
-日期：2026-11-22
-状态：待评审（设计稿）
-范围：droma 引擎新增两个能力层，plumber API / web / MCP 三个壳按 AGENTS
-四步链路同步；基因集来源支持内置 MSigDB、用户上传 GMT、手工输入基因。
+Date: 2026-11-22
+Status: awaiting review (design draft)
+Scope: the droma engine gains two capability layers; the three shells (plumber API /
+web / MCP) are kept in step along the four-step chain in AGENTS. Gene set sources
+support built-in MSigDB, user-uploaded GMT, and hand-entered genes.
 
-## 1. 目标
+## 1. Goals
 
-1. 任何产生「基因列表或基因排名」的分析结果，能一步接续到富集 / GSEA，
-   不复制粘贴、不重新选参数。
-2. 通路得分作为一种 feature type，直接复用现有 Pair / Cross / Batch /
-   Batch Advanced 流程，不新增分析面板。
-3. 基因集有三种来源，同一套登记与校验：内置 MSigDB（
-   `Input/others/gene/msigdb/`）、用户上传 `.gmt`、手工输入基因。
-4. 三方对齐：数字只在 R 包算一次，web 与 MCP 是壳。
+1. Any analysis result that produces a "gene list or gene ranking" can continue
+   into enrichment / GSEA in one step, with no copy-paste and no re-selecting of
+   parameters.
+2. Pathway scores are a feature type that directly reuses the existing Pair /
+   Cross / Batch / Batch Advanced flows, with no new analysis panel.
+3. Gene sets have three sources behind one registration and validation path:
+   built-in MSigDB (`Input/others/gene/msigdb/`), user-uploaded `.gmt`, and
+   hand-entered genes.
+4. Three-way parity: numbers are computed only once in the R package; web and
+   MCP are shells.
 
-## 2. 第一性原理
+## 2. First principles
 
-- **排名与基因列表是同一种东西的两种截断。** 显著基因 = 排名前段 + 阈值。
-  所以 ORA 与 GSEA 共享一个入口，差异只在取哪些行。
-- **通路得分就是连续特征。** GSVA 输出「集合 × 样本」，和 mRNA 矩阵同形。
-  它应该走现有的表解析、样本匹配、Spearman 与池化，而不是另起一套统计。
-- **基因集是数据，不是代码。** 内置集合只读；用户集合是用户数据，落文件、
-  不进 git、不进包。
-- **富集只在「被筛单元是基因」时成立。** 药物方向筛选（unit = drug）和
-  通路筛选（unit = gene set）都不出现富集入口。
+- **A ranking and a gene list are two truncations of the same thing.** Significant
+  genes = the top segment of a ranking plus a threshold. So ORA and GSEA share one
+  entry point, and differ only in which rows are taken.
+- **A pathway score is just a continuous feature.** GSVA outputs "set × sample",
+  the same shape as the mRNA matrix. It should go through the existing table
+  parsing, sample matching, Spearman, and pooling, rather than a separate set of
+  statistics.
+- **Gene sets are data, not code.** Built-in collections are read-only; user
+  collections are user data — they land on disk, never in git, never in the
+  package.
+- **Enrichment holds only when the screened unit is a gene.** Neither drug-direction
+  screens (unit = drug) nor pathway screens (unit = gene set) expose an enrichment
+  entry point.
 
-## 3. 现状（代码事实）
+## 3. Current state (code facts)
 
-- `site.js` 的 batch 结果止步于火山图 + 一张结果表；`top_n` 25（单库）/
-  100（Advanced）只是显示上限，排名本身是全量的。
-- Advanced batch 已池化：`batchScreenAdvanced()` 走
-  `droma_meta_concon_many()`，一特征一行（pooled rho / p / q /
-  n_datasets / n_total / I²），跳过组合进 `skipped`。
-- 四个分析（pair / cross / batch / batch_advanced）都有 `min_samples`
-  （默认 3），web 有输入框、MCP 工具有参数。
-- web 结果表 `pagedDetails(rows, columns, label, pageSize = 10, filename,
-  rowAction)`：自带 CSV 下载；`rowAction` 每行一个动作按钮，Advanced
-  batch 的「Inspect →」（`openAdvancedHitInCross`）已经实现「带上下文
-  跳到另一面板并自动开跑」。图侧同理：`showCrossPlots(…, options.figure)`
-  支持 `dataRequest` / `file` 懒取数与 SVG/CSV 下载（`plot_data: false`
-  默认不随响应携带）。
-- 组学解析接缝：`droma_resolve_omics_table()` → `droma_matrix_table()` →
-  `droma_load_matrix()`；feature type 枚举在
+- `site.js` batch results stop at a volcano plot plus one results table; `top_n` 25
+  (single library) / 100 (Advanced) is only a display cap — the ranking itself is
+  full.
+- Advanced batch is already pooled: `batchScreenAdvanced()` goes through
+  `droma_meta_concon_many()`, one row per feature (pooled rho / p / q /
+  n_datasets / n_total / I²), with skipped combinations going into `skipped`.
+- All four analyses (pair / cross / batch / batch_advanced) have `min_samples`
+  (default 3); web has an input box and the MCP tools have a parameter.
+- The web results table `pagedDetails(rows, columns, label, pageSize = 10, filename,
+  rowAction)`: ships its own CSV download; `rowAction` is one action button per row,
+  and Advanced batch's "Inspect →" (`openAdvancedHitInCross`) already implements
+  "jump to another panel with context and start it automatically". The figure side
+  is the same: `showCrossPlots(…, options.figure)` supports `dataRequest` / `file`
+  lazy fetching and SVG/CSV download (`plot_data: false` means it is not carried
+  in the response by default).
+- Omics resolution seams: `droma_resolve_omics_table()` → `droma_matrix_table()` →
+  `droma_load_matrix()`; the feature type enumeration lives in
   `.droma_screenable_feature_types()` / `.droma_available_feature_types()`
-  （CMP 分支已合并，`196b262`）。
-- 现有 GMT 由 `Input/scripts/make_msigdb_gmt.R` 从 `msigdbr` 生成
-  （官方格式，逐集合核对过：KEGG legacy 186/186、GO BP 7538/7538）：
-  `h.all.v2025.1` / `h.all.v2026.1`（各 50 集合，48K）、
-  `c2.cp.kegg_legacy.v2026.1`（186，128K）、`c2.cp.reactome.v2026.1`
-  （1,839，880K）、`c5.go.bp`（7,538，5.1M）、`c5.go.cc`（1,080）、
-  `c5.go.mf`（1,872）。
-- ref 实现：`runGO()` / `runKEGG()` 用 `clusterProfiler`；GSVA 用
-  `GSVA::gsva()`，按 `DromaSet` 对象设计，需按 connection 模式重写。
-- `DESCRIPTION` 现无 `clusterProfiler` / `GSVA` 依赖。
+  (CMP branch already merged, `196b262`).
+- The existing GMTs are generated from `msigdbr` by `droma/scripts/make-msigdb-gmt.R`
+  (official format, checked set by set: KEGG legacy 186/186, GO BP 7538/7538):
+  `h.all.v2025.1` / `h.all.v2026.1` (50 sets each, 48K),
+  `c2.cp.kegg_legacy.v2026.1` (186, 128K), `c2.cp.reactome.v2026.1`
+  (1,839, 880K), `c5.go.bp` (7,538, 5.1M), `c5.go.cc` (1,080),
+  `c5.go.mf` (1,872).
+- Reference implementation: `runGO()` / `runKEGG()` use `clusterProfiler`; GSVA uses
+  `GSVA::gsva()`, designed around `DromaSet` objects and needing a rewrite for
+  connection mode.
+- `DESCRIPTION` currently has no `clusterProfiler` / `GSVA` dependency.
 
-## 4. 基因集登记
+## 4. Gene set registry
 
-### 4.1 目录与发现
+### 4.1 Directory and discovery
 
-| 来源 | 目录 | 写权限 |
+| Source | Directory | Write access |
 |---|---|---|
-| 内置 | `$DROMA_MSIGDB_DIR`，默认 `<repo>/Input/others/gene/msigdb`，回落 `system.file("extdata/msigdb", package = "droma")` | 只读 |
-| 用户 | `$DROMA_GENESETS_DIR`，默认 `<MSIGDB_DIR>/custom` | 可写 |
+| Built-in | `$DROMA_MSIGDB_DIR`, defaults to `<repo>/Input/others/gene/msigdb`, falling back to `system.file("extdata/msigdb", package = "droma")` | read-only |
+| User | `$DROMA_GENESETS_DIR`, defaults to `<MSIGDB_DIR>/custom` | writable |
 
-- 一个 `.gmt` = 一个 collection。id = 文件名去 `.gmt`（如
-  `h.all.v2026.1.Hs`）。
-- 用户集合 id 不得与内置重名，冲突在创建时拒绝。
-- 默认集合：磁盘上最新的 Hallmark（当前 `h.all.v2026.1.Hs`）。
-- 列表接口返回 `n_sets`、`n_genes`、`source`、`version`。
+- One `.gmt` = one collection. id = the file name minus `.gmt` (e.g.
+  `h.all.v2026.1.Hs`).
+- A user collection id must not collide with a built-in one; conflicts are
+  rejected at creation.
+- Default collection: the newest Hallmark on disk (currently `h.all.v2026.1.Hs`).
+- The list endpoint returns `n_sets`, `n_genes`, `source`, `version`.
 
-### 4.2 格式
+### 4.2 Format
 
-**GMT（上传）**：UTF-8 文本，每行一个集合：
+**GMT (upload)**: UTF-8 text, one set per line:
 
 ```
 SET_NAME<TAB>description<TAB>GENE1<TAB>GENE2...
 ```
 
-至少 3 个字段；空行忽略；集合名重复、字段不足、空基因列表都报错并给行号；
-上限 20 MB。
+At least 3 fields; blank lines ignored; duplicate set names, too few fields, and
+empty gene lists all raise an error with a line number; 20 MB cap.
 
-**手工输入（UI 两种模式）**：
+**Hand entry (two UI modes)**:
 
-1. 单个集合：`Name` 输入框 + 基因文本框（换行 / 逗号 / 空格 / 分号分隔）。
-2. 多个集合：直接粘贴 GMT 格式文本，走同一个解析器。
+1. Single set: a `Name` input plus a gene text box (newline / comma / space /
+   semicolon separated).
+2. Multiple sets: paste GMT-format text directly, going through the same parser.
 
-校验规则统一：集合名限 `[A-Za-z0-9_.:-]`；基因符号统一转大写；去重；
-单集合空列表拒绝；错误信息带模式与行号。
+Validation rules are shared: set names limited to `[A-Za-z0-9_.:-]`; gene symbols
+uppercased; duplicates removed; an empty list for a single set is rejected; error
+messages carry the mode and the line number.
 
-### 4.3 增删与持久化
+### 4.3 Creation, deletion, and persistence
 
-- `POST /api/genesets` 创建：原子写临时文件后 rename；返回解析摘要。
-- `DELETE /api/genesets` 只允许删用户集合；内置集合删除返回 400。
-- 用户集合目录不写库、不进 git；Docker 部署挂 volume。
-- 写操作要求 `DROMA_API_KEY`（与现有鉴权一致）。
+- `POST /api/genesets` creates: atomic write to a temp file then rename; returns a
+  parse summary.
+- `DELETE /api/genesets` may only delete user collections; deleting a built-in
+  returns 400.
+- The user collection directory is not written to the database and not committed
+  to git; Docker deployments mount a volume.
+- Write operations require `DROMA_API_KEY` (consistent with the existing auth).
 
-## 5. 富集 / GSEA 引擎
+## 5. Enrichment / GSEA engine
 
-### 5.1 入口条件
+### 5.1 Entry conditions
 
-| 结果来源 | 富集入口 | 理由 |
+| Result source | Enrichment entry | Rationale |
 |---|---|---|
-| Batch screen，`direction = features` | 出现 | 排名单元是基因 |
-| Batch Advanced，同上 | 出现 | 已池化，一基因一行 |
-| Batch，`direction = drugs` | 不出现 | 排名单元是药物 |
-| 任何 pathway 筛选 | 不出现 | 排名单元是基因集 |
-| Pair / Cross / Clinical | 不出现 | 单点结果，无排名 |
-| 外部基因列表 | 出现（粘贴） | ORA 卡内提供「粘贴基因列表」 |
+| Batch screen, `direction = features` | appears | the ranking unit is a gene |
+| Batch Advanced, same | appears | already pooled, one gene per row |
+| Batch, `direction = drugs` | does not appear | the ranking unit is a drug |
+| Any pathway screen | does not appear | the ranking unit is a gene set |
+| Pair / Cross / Clinical | does not appear | single-point results, no ranking |
+| External gene list | appears (paste) | the ORA card offers "paste gene list" |
 
-### 5.2 统计口径
+### 5.2 Statistical conventions
 
-- **GSEA**：排名 = `sign(effect_size) × -log10(p_value)`，并列时按
-  `-|effect_size|` 排序。单库 batch 的 `effect_size` 是 Spearman ρ；
-  Advanced batch 是池化 rho（`droma_meta_concon_many` 口径，与
-  cross 的 meta 同源），排名直接用它。`direction = features` 下正 NES
-  表示该集合富集于「表达高 → 耐药」一端。非有限值剔除，少于 10 个基因
-  报错。
-- **ORA**：genes = 本次筛选中通过阈值的基因（与结果表「显著」口径一致）；
-  universe = 该次筛选实际检验且通过质控的全部基因（不是全基因组、不是
-  用户手填）。粘贴入口没有筛选背景，universe 回退为集合内全部基因，并在
-  meta 标注 `universe_source = "collection"`。
+- **GSEA**: ranking = `sign(effect_size) × -log10(p_value)`, with ties broken by
+  `-|effect_size|`. For single-library batch, `effect_size` is Spearman ρ; for
+  Advanced batch it is the pooled rho (the `droma_meta_concon_many` convention,
+  same source as cross's meta), and the ranking uses it directly. Under
+  `direction = features`, a positive NES means the set is enriched at the
+  "high expression → resistance" end. Non-finite values are dropped; fewer than 10
+  genes is an error.
+- **ORA**: genes = the genes passing the threshold in this screen (the same
+  convention as "significant" in the results table); universe = all genes actually
+  tested and passing QC in that screen (not the whole genome, not user-typed). The
+  paste entry has no screen background, so the universe falls back to all genes in
+  the collection, and the meta records `universe_source = "collection"`.
 
-`POST /api/enrich` 的两种 source：
+The two source shapes of `POST /api/enrich`:
 
 ```json
 {"source": {"kind": "screen", "direction": "features",
@@ -139,32 +159,37 @@ SET_NAME<TAB>description<TAB>GENE1<TAB>GENE2...
             "genes": ["VIM", "CDH2"], "universe": ["VIM", "CDH2", "FN1"]},
  "collection": "h.all.v2026.1.Hs", "method": "ora"}
 ```
-- 实现：`clusterProfiler::GSEA()` / `clusterProfiler::enricher()`，输入
-  `TERM2GENE` 来自登记的 GMT，不依赖 `org.Hs.eg.db` 与在线 KEGG。
-- 默认参数：`minGSSize = 5`、`maxGSSize = 500`、`pAdjustMethod = "BH"`。
+- Implementation: `clusterProfiler::GSEA()` / `clusterProfiler::enricher()`, with
+  `TERM2GENE` coming from the registered GMT, not depending on `org.Hs.eg.db` or
+  online KEGG.
+- Default parameters: `minGSSize = 5`, `maxGSSize = 500`, `pAdjustMethod = "BH"`.
 
-### 5.3 返回与图
+### 5.3 Return value and figures
 
-- 分析函数返回 `{data, meta, plots}`：`data$gsea`（set、NES、p、FDR、
-  size、leading_edge）、`data$ora`（set、gene ratio、p、FDR、overlap）。
-- `meta` 记录排名口径、universe 大小、集合版本、集合文件 sha。
-- 图由包内 ggplot 画：GSEA 用 NES lollipop，ORA 用 dotplot。不引入
-  `enrichplot`。
+- The analysis function returns `{data, meta, plots}`: `data$gsea` (set, NES, p, FDR,
+  size, leading_edge), `data$ora` (set, gene ratio, p, FDR, overlap).
+- `meta` records the ranking convention, universe size, collection version, and
+  collection file sha.
+- Figures are drawn with ggplot inside the package: an NES lollipop for GSEA, a
+  dotplot for ORA. `enrichplot` is not introduced.
 
-### 5.4 数据来源与缓存
+### 5.4 Data sources and caching
 
-- `POST /api/enrich` 支持两种 source：
-  - `screen`：传回筛选参数，服务端复用同一 engine 重算排名；进程内 LRU
-    缓存最近 2 份排名（`feature_id / effect_size / p_value`）。避免 web
-    依赖被 `top_n` 截断的表。缓存键含全部影响排名的参数：direction、
-    drug/feature、drug_project(s)、omic_project(s)、feature_type、metric、
-    `min_samples`、`max_features`、tumor_type。
-  - `list`：直接给排名数组或基因数组 + universe，供粘贴入口与 MCP 使用。
-- 富集本身毫秒级；缓存只解决重算，不改变统计口径。
+- `POST /api/enrich` supports two sources:
+  - `screen`: the screening parameters are sent back and the server recomputes the
+    ranking with the same engine; an in-process LRU caches the last 2 rankings
+    (`feature_id / effect_size / p_value`). This keeps web from depending on a table
+    truncated by `top_n`. The cache key includes every parameter that affects the
+    ranking: direction, drug/feature, drug_project(s), omic_project(s), feature_type,
+    metric, `min_samples`, `max_features`, tumor_type.
+  - `list`: a ranking array or gene array plus universe supplied directly, for the
+    paste entry and MCP.
+- Enrichment itself is millisecond-scale; the cache only avoids recomputation and
+  does not change the statistical conventions.
 
-## 6. 通路层（GSVA）
+## 6. Pathway layer (GSVA)
 
-### 6.1 引擎
+### 6.1 Engine
 
 ```r
 droma_gsva_scores(con, project, collection,
@@ -172,79 +197,93 @@ droma_gsva_scores(con, project, collection,
                    min_size = 5L, max_size = 500L)
 ```
 
-- 输入：该 project 的 mRNA 矩阵（`droma_load_matrix()` 读取，原尺度）。
-  z-score 数据集（HKUPDO、LICOB）不参与：GSVA 的核密度依赖样本内的表达
-  分布，z-score 已经把它抹掉；`droma_projects_with_pathway()`、四个分析
-  端点与 MCP 文档一致拒绝。
-- 基因匹配：GMT 符号与矩阵 `feature_id` 统一大写后取交集；匹配后小于
-  `min_size` 的集合丢弃，`meta` 记录 `n_sets_used` / `n_sets_dropped`。
-- 输出：`sets × samples` 数值矩阵 + meta（集合 id、版本、sha、尺度、
-  丢弃统计、计算耗时）。
-- 缓存：进程内 LRU，key = db + project + collection id + sha + method +
-  kcdf + min/max；容量 `DROMA_GSVA_CACHE_SIZE`（默认 6）。只缓存矩阵，
-  不落盘。
-- 并行：`GSVA::gsva()` 默认串行；集合之间互不依赖，按集合并行，
-  worker 数取 `min(8, 核数, 保留集合数)`，`DROMA_GSVA_WORKERS` 可覆盖
-  （`1` 强制串行）。实测（mac 10 核，CCLE × HALLMARK）：串行 120.6 s、
-  4 worker 38.0 s、8 worker 22.3 s，8 worker 与串行分数最大差 0；8 以上
-  未测。只读集合内基因不可行：分数最大差 0.35，核密度要用全基因背景。
-- **NA 口径（`use = "na.rm"`）**：GSVA 默认 `everything`，集合里只要有一个
-  缺失表达值，该集合在所有样本上的分数都是 NA——cmp_sanger 与 cmp_pdo 的
-  KEGG 各有 10 个集合因此整行空。改为 `na.rm` 后按基因逐个剔除，通路保留
-  分数：两张表 NA 分数从 4,400 / 2,550 降到 0，其余格子逐位不变；没有缺失
-  的数据集（CCLE）两种口径完全相同。`droma_gsva_scores()` 与预计算脚本
-  `Input/scripts/make_pathway_sqlite.R` 使用同一个值，改一处必须改两处。
-- **含缺失值时不并行**：`na.rm` 下按块 fork 会退化。实测 `cmp_pdo × GO MF`
-  串行 32 s、4 worker 20 分钟未完成；`cmp_sanger × GO MF` 4 worker 351 s
-  （串行约 56 s）。构建脚本对含缺失的数据集强制串行。
-- **整行无值的基因不算已测**：它不计入集合大小，集合低于 `minSize` 就丢弃。
-  `na.rm` 只剔除单个样本里的缺失值；一个基因在所有样本都无值时，集合仍会
-  因为「匹配基因数够」而被保留，最终整行 NA。`GOMF_MRNA_CDS_BINDING`
-  5 个基因里 2 个（MIR31、MIR485）在 cmp_broad 整行无值，就是这种情形。
-  改为按有值的基因计数后该集合被丢弃，其余 1,821 行分数逐位不变。
+- Input: that project's mRNA matrix (read by `droma_load_matrix()`, original scale).
+  z-score datasets (HKUPDO, LICOB) do not participate: GSVA's kernel density depends
+  on the within-sample expression distribution, which z-scoring has already erased;
+  `droma_projects_with_pathway()`, the four analysis endpoints, and the MCP docs
+  consistently reject them.
+- Gene matching: GMT symbols and the matrix `feature_id` are uppercased and
+  intersected; after matching, sets smaller than `min_size` are dropped, and `meta`
+  records `n_sets_used` / `n_sets_dropped`.
+- Output: a `sets × samples` numeric matrix plus meta (collection id, version, sha,
+  scale, drop statistics, computation time).
+- Cache: in-process LRU, key = db + project + collection id + sha + method + kcdf +
+  min/max; capacity `DROMA_GSVA_CACHE_SIZE` (default 6). Only the matrix is cached;
+  nothing is written to disk.
+- Parallelism: `GSVA::gsva()` is serial by default; sets do not depend on each other,
+  so parallelize across sets, with worker count `min(8, cores, retained sets)`,
+  overridable via `DROMA_GSVA_WORKERS` (`1` forces serial). Measured (mac 10 cores,
+  CCLE × HALLMARK): serial 120.6 s, 4 workers 38.0 s, 8 workers 22.3 s, and the
+  maximum score difference between 8 workers and serial is 0; more than 8 was not
+  tested. Restricting to the genes within the sets is not viable: the maximum score
+  difference is 0.35, because the kernel density needs the whole-gene background.
+- **NA convention (`use = "na.rm"`)**: GSVA defaults to `everything`, so a single
+  missing expression value in a set makes that set's scores NA across all samples —
+  10 KEGG sets each in cmp_sanger and cmp_pdo are blank rows for this reason. With
+  `na.rm`, values are dropped gene by gene and the pathway keeps its score: the NA
+  scores in the two tables drop from 4,400 / 2,550 to 0, with every other cell
+  bit-for-bit unchanged; for a dataset without missing data (CCLE) the two
+  conventions are exactly identical. `droma_gsva_scores()` and the precomputation
+  script `Input/scripts/make_pathway_sqlite.R` use the same value — changing one
+  requires changing the other.
+- **No parallelism when missing values are present**: under `na.rm`, forking by block
+  degrades. Measured `cmp_pdo × GO MF`: serial 32 s, 4 workers unfinished after
+  20 minutes; `cmp_sanger × GO MF` 4 workers 351 s (serial about 56 s). The build
+  script forces serial for datasets with missing values.
+- **A gene with no value in the entire row does not count as tested**: it does not
+  count toward set size, and a set below `minSize` is dropped. `na.rm` only removes
+  missing values within a single sample; when a gene has no value in any sample, the
+  set is still retained because "enough genes matched", and ends up an all-NA row.
+  `GOMF_MRNA_CDS_BINDING` is that case: 2 of its 5 genes (MIR31, MIR485) are blank
+  across all rows in cmp_broad. Counting only genes with values drops that set, and
+  the other 1,821 rows are bit-for-bit unchanged.
 
-### 6.2 接入现有分析
+### 6.2 Wiring into existing analyses
 
-- 新参数：`feature_type = "pathway"` + `gene_set_collection = "<id>"`。
-  Pair / Cross / Batch / Batch Advanced 全部支持。
-- 接缝：`droma_resolve_omics_table()` 与 `droma_matrix_table()` 在
-  pathway 时返回带 class 的虚拟表对象
-  （`droma_pathway_table`，字段 project / collection），
-  `droma_load_matrix()` 增加一个分支消费它。调用方不感知差异。
-- `.droma_available_feature_types()` 保持不变（只反映数据库物理表）；
-  pathway 能力由 API 层在 `pair_sides` / `feature_catalog` / `features`
-  里按「该 project 有 mRNA 表」追加。
-- pathway 的 `n_matched` 与同 project 的 mRNA 相同（分数由同一批样本算出）。
-- Pair 的 `zscore` 选项对通路分数同样适用（连续值，按样本 z-score）。
-- pathway 与事件类型互斥：事件筛选不接受 pathway，反之亦然。
+- New parameters: `feature_type = "pathway"` + `gene_set_collection = "<id>"`.
+  Pair / Cross / Batch / Batch Advanced all support them.
+- Seam: `droma_resolve_omics_table()` and `droma_matrix_table()` return a classed
+  virtual table object for pathway (`droma_pathway_table`, fields project /
+  collection), and `droma_load_matrix()` gains one branch that consumes it. Callers
+  do not perceive the difference.
+- `.droma_available_feature_types()` stays unchanged (it only reflects physical
+  database tables); pathway capability is appended by the API layer in `pair_sides` /
+  `feature_catalog` / `features` when "that project has an mRNA table".
+- `n_matched` for pathway equals that of mRNA in the same project (the scores are
+  computed from the same set of samples).
+- Pair's `zscore` option applies to pathway scores too (continuous values, z-scored
+  per sample).
+- pathway and event types are mutually exclusive: event screens do not accept
+  pathway, and vice versa.
 
-### 6.3 明确不做
+### 6.3 Explicitly out of scope
 
-- **Clinical pathway**：CTRDB 每个 cohort 独立矩阵，需另设 loader 与
-  缺失处理；v1 不做，web 里 clinical 面板不出现通路选项。
-- 多个 collection 求并集打分。
-- GSVA 分数落盘缓存。
-- 自动更新 MSigDB。
+- **Clinical pathway**: each CTRDB cohort has its own matrix, requiring a separate
+  loader and missing-data handling; not in v1, and the clinical panel in web shows
+  no pathway option.
+- Scoring the union of multiple collections.
+- Persisting GSVA scores to disk as a cache.
+- Automatic MSigDB updates.
 
 ## 7. API
 
-| 端点 | 方法 | 说明 |
+| Endpoint | Method | Description |
 |---|---|---|
-| `/api/genesets` | GET | 列 collections；`?collection=` 列集合；`&set=` 返回成员基因 |
-| `/api/genesets` | POST | 创建用户集合：`{mode: "gmt"\|"single"\|"multi", name?, genes?, gmt?, description?}` |
-| `/api/genesets` | DELETE | `?collection=` 删用户集合 |
-| `/api/enrich` | POST | `{source, collection, method: "gsea"\|"ora"\|"both"}`；source 形状见 5.4 |
-| `/api/pair` `/api/cross` `/api/batch` `/api/batch_advanced` | POST | 新增 `feature_type="pathway"`、`gene_set_collection` |
-| `/api/pair_sides` `/api/feature_catalog` `/api/features` | GET | 有 mRNA 的 project 追加 pathway 行与集合列表 |
+| `/api/genesets` | GET | list collections; `?collection=` lists sets; `&set=` returns member genes |
+| `/api/genesets` | POST | create a user collection: `{mode: "gmt"\|"single"\|"multi", name?, genes?, gmt?, description?}` |
+| `/api/genesets` | DELETE | `?collection=` deletes a user collection |
+| `/api/enrich` | POST | `{source, collection, method: "gsea"\|"ora"\|"both"}`; source shape see 5.4 |
+| `/api/pair` `/api/cross` `/api/batch` `/api/batch_advanced` | POST | adds `feature_type="pathway"`, `gene_set_collection` |
+| `/api/pair_sides` `/api/feature_catalog` `/api/features` | GET | projects with mRNA get a pathway row and the collection list appended |
 
-- 写接口沿用 Bearer key；GET 只读接口沿用现有鉴权。
-- 错误统一 `{status:"error", message}`，消息指出缺哪个参数 / 哪个集合 /
-  哪一行。
+- Write endpoints keep the Bearer key; GET read-only endpoints keep the existing auth.
+- Errors are uniformly `{status:"error", message}`, and the message says which
+  parameter / which collection / which line is missing.
 
 ## 8. Web UX
 
-### 8.1 基因集选择器（一个组件，四处复用：Pair / Cross / Batch / Batch
-Advanced 的 pathway 表单，以及富集块）
+### 8.1 Gene set picker (one component, reused in four places: the pathway forms of
+Pair / Cross / Batch / Batch Advanced, plus the enrichment block)
 
 ```
 Gene set collection   [ HALLMARK · 50 sets          ▾ ]   [＋ Add…]
@@ -259,11 +298,13 @@ Gene set collection   [ HALLMARK · 50 sets          ▾ ]   [＋ Add…]
                       └───────────────────────────────────┘
 ```
 
-- 当前集合的 `n_sets` 直接显示在下拉标签里，不用点开才知道规模。
-- Custom 分组在前、内置在后；内置不提供删除。
-- 新集合保存后自动选中并刷新下游集合列表，无需重新进入表单。
+- The current collection's `n_sets` is shown right in the dropdown label, so you do
+  not have to open it to learn the scale.
+- Custom group first, built-in after; built-ins offer no delete.
+- After a new collection is saved it is selected automatically and the downstream set
+  list refreshes, without re-entering the form.
 
-### 8.2 添加面板（内联展开，不用弹窗）
+### 8.2 Add panel (expands inline, no modal)
 
 ```
 ┌ Add gene sets ─────────────────────────────────────────────┐
@@ -275,19 +316,22 @@ Gene set collection   [ HALLMARK · 50 sets          ▾ ]   [＋ Add…]
 │  Type:     Name   [ MY_SIGNATURE                ]          │
 │            Genes  [ CD44 VIM CDH1 …             ]          │
 │                   newline / comma / space separated        │
-│            [ ] 多个集合（粘贴 GMT 格式）                   │
+│            [ ] Multiple sets (paste GMT format)            │
 │                                                            │
 │  [ Save ]   status: line 7: empty gene set "FOO"           │
 └────────────────────────────────────────────────────────────┘
 ```
 
-- 上传走 `FileReader` 读文本再 POST JSON：与粘贴共用同一条后端校验路径，
-  不需要 multipart 解析。
-- 保存前显示解析摘要（集合数、基因数）；保存后摘要留一行在状态区。
-- 校验失败显示行号与原因，不关闭面板，不清空已输入内容。
-- 删除需二次确认（inline confirm，不用浏览器 `confirm()`）。
+- Upload uses `FileReader` to read text and then POSTs JSON: it shares the same
+  backend validation path as paste and needs no multipart parsing.
+- A parse summary (set count, gene count) is shown before saving; after saving, one
+  summary line stays in the status area.
+- A validation failure shows the line number and the reason, does not close the
+  panel, and does not clear what has already been entered.
+- Deletion requires a second confirmation (inline confirm, not the browser
+  `confirm()`).
 
-### 8.3 富集接续块（只出现在 batch 结果）
+### 8.3 Enrichment continuation block (appears only in batch results)
 
 ```
 ┌ Results ───────────────────────────────────────────────────┐
@@ -306,17 +350,19 @@ Gene set collection   [ HALLMARK · 50 sets          ▾ ]   [＋ Add…]
 └─────────────────────────────────────────────────────────────┘
 ```
 
-- 块内没有任何需要重选的参数：数据集、药、metric、阈值、min_samples、
-  universe 全部来自产生这张结果的筛选。
-- ORA 卡带「粘贴基因列表」链接，供外部列表使用；粘贴后 universe 回退为
-  集合内全部基因并在 meta 标注。
-- 结果原地展开：NES lollipop / ORA dotplot + 表；图沿用
-  `showCrossPlots(…, options.figure)` 的下载约定（SVG/CSV、懒取数）。
-  表用 `pagedDetails(…, rowAction)`：每行「Inspect →」跳 pathway Pair，
-  复用 Advanced batch 现成的 `openAdvancedHitInCross` 模式（带上下文
-  填表单并自动开跑）；行展开显示 leading-edge / 成员基因。
-  带药物上下文时该动作预选药物、数据集、集合与 set。
-- 筛选方向为 drugs 或 feature_type 为 pathway 时，整块不渲染。
+- No parameter in the block needs re-selection: dataset, drug, metric, thresholds,
+  min_samples, and universe all come from the screen that produced this result.
+- The ORA card carries a "paste gene list" link for external lists; after pasting,
+  the universe falls back to all genes in the collection and is marked in meta.
+- Results expand in place: NES lollipop / ORA dotplot plus a table; figures follow
+  the download conventions of `showCrossPlots(…, options.figure)` (SVG/CSV, lazy
+  fetching). The table uses `pagedDetails(…, rowAction)`: each row's "Inspect →"
+  jumps to pathway Pair, reusing the `openAdvancedHitInCross` pattern already in
+  Advanced batch (fill the form with context and start it automatically); expanding
+  a row shows the leading-edge / member genes. With drug context, that action
+  preselects the drug, dataset, collection, and set.
+- When the screen direction is drugs or feature_type is pathway, the whole block is
+  not rendered.
 
 ### 8.4 Pathway feature type
 
@@ -326,134 +372,152 @@ Feature type  [ Pathway score (Hallmark)   ▾ ]
                 …
                 Gene fusions
                 ──────────────────────
-                Pathway score (Hallmark)     ← 有 mRNA 才出现
+                Pathway score (Hallmark)     ← only when mRNA exists
 Gene set      [ HALLMARK · 50 sets     ▾ ] [＋ Add…]
 Feature       [ Search gene sets (EMT, apoptosis…) ]
 ```
 
-- 选项只在「该 omics project 有 mRNA 表」时出现，沿用「列出来的都能算」。
-  pathway 枚举加在 API 层，不进 `.droma_screenable_feature_types()`
-  （那是数据库物理表枚举）。
-- 选择器出现在 `data-pair-mode-panel`（single / cross）与
-  `data-batch-mode-panel`（single / advanced）四张表单的 omics 组里，
-  与 `pair-ftype` / `cross-ftype` / `batch-ftype` / `batch-adv-ftype`
-  联动：切到 pathway 时 Feature 字段变 Gene set 搜索。
-- 首次用某 project 的 GSVA 时，状态区显示
-  `Computing pathway scores for CCLE (first use of this dataset)…`；
-  之后再选即时返回。
-- 事件类型筛选（mutation/fusion）不出现 pathway 选项。
+- The option appears only when "that omics project has an mRNA table", following
+  "everything listed can be computed". The pathway enumeration is added at the API
+  layer and does not go into `.droma_screenable_feature_types()` (that is the
+  physical table enumeration).
+- The picker appears in the omics group of the four forms `data-pair-mode-panel`
+  (single / cross) and `data-batch-mode-panel` (single / advanced), coupled with
+  `pair-ftype` / `cross-ftype` / `batch-ftype` / `batch-adv-ftype`: switching to
+  pathway turns the Feature field into a Gene set search.
+- The first time GSVA is used for a project, the status area shows
+  `Computing pathway scores for CCLE (first use of this dataset)…`; afterwards
+  selections return immediately.
+- Event-type screens (mutation/fusion) show no pathway option.
 
 ## 9. MCP
 
-| 工具 | 说明 |
+| Tool | Description |
 |---|---|
-| `list_gene_sets(collection=None, query=None)` | 列 collections；给 collection 时列集合名与大小 |
-| `gene_set_genes(collection, set)` | 成员基因 |
-| `save_gene_set(name, genes, description=None)` | 手工输入的单集合；等价 web 的 Type genes |
-| `enrich(collection, method, source…)` | 支持 screen 参数或直接 ranking / genes |
+| `list_gene_sets(collection=None, query=None)` | list collections; given a collection, list set names and sizes |
+| `gene_set_genes(collection, set)` | member genes |
+| `save_gene_set(name, genes, description=None)` | a single hand-entered set; equivalent to web's Type genes |
+| `enrich(collection, method, source…)` | accepts screen parameters or a direct ranking / genes |
 
-- 扩展 `drug_omic_pair` / `cross_dataset_pair` / `batch_screen` /
-  `batch_screen_advanced`：新增 `feature_type="pathway"` 与
-  `gene_set_collection`，docstring 列出合法值与「集合文件不存在时的报错」。
-- **不提供删除工具。** 删除是破坏性操作，MCP 侧没有确认机制；删除只在
-  web 做。写进对照文档。
-- 文件上传在 MCP 没有对应物，`save_gene_set` 用文本覆盖同一能力。
+- Extend `drug_omic_pair` / `cross_dataset_pair` / `batch_screen` /
+  `batch_screen_advanced`: add `feature_type="pathway"` and
+  `gene_set_collection`, with docstrings listing the legal values and "the error
+  raised when the collection file does not exist".
+- **No delete tool.** Deletion is destructive and MCP has no confirmation mechanism;
+  deletion is done only in web. Record this in the parity document.
+- File upload has no MCP counterpart; `save_gene_set` covers the same capability
+  with text.
 
-## 10. 配置与部署
+## 10. Configuration and deployment
 
-| 变量 | 默认 | 用途 |
+| Variable | Default | Purpose |
 |---|---|---|
-| `DROMA_MSIGDB_DIR` | `Input/others/gene/msigdb` → `system.file` | 内置集合目录 |
-| `DROMA_GENESETS_DIR` | `<MSIGDB_DIR>/custom` | 用户集合目录 |
-| `DROMA_GSVA_CACHE_SIZE` | `6` | GSVA 矩阵缓存条数 |
-| `DROMA_GSVA_WORKERS` | `min(8, 核数, 集合数)` | GSVA 并行 worker 数；`1` 串行 |
+| `DROMA_MSIGDB_DIR` | `Input/others/gene/msigdb` → `system.file` | built-in collection directory |
+| `DROMA_GENESETS_DIR` | `<MSIGDB_DIR>/custom` | user collection directory |
+| `DROMA_GSVA_CACHE_SIZE` | `6` | number of cached GSVA matrices |
+| `DROMA_GSVA_WORKERS` | `min(8, cores, sets)` | GSVA parallel worker count; `1` = serial |
 
-- Dockerfile：构建时把 `Input/others/gene/msigdb` 复制进镜像（或挂 volume），
-  用户集合目录挂 volume。
-- 内置集合用 `Input/scripts/make_msigdb_gmt.R` 从 `msigdbr` 再生成
-  （官方格式，脚本自检逐集合一致），升级 MSigDB 版本走同一脚本。
-- 许可：MSigDB 为 CC BY 4.0，需保留归属；`KEGG_LEGACY` / `KEGG_MEDICUS`
-  子集有额外条款。`droma/README.md` 与 `deploy/README.md` 各补一段。
+- Dockerfile: copy `Input/others/gene/msigdb` into the image at build time (or mount
+  a volume), and mount a volume for the user collection directory.
+- Built-in collections are regenerated from `msigdbr` with
+`droma/scripts/make-msigdb-gmt.R` (official format, the script self-checks
+  set-by-set equality); upgrading the MSigDB version goes through the same script.
+- Licensing: MSigDB is CC BY 4.0 and requires attribution; the `KEGG_LEGACY` /
+  `KEGG_MEDICUS` subsets carry additional terms. Add a paragraph to each of
+  `droma/README.md` and `deploy/README.md`.
 
-## 11. 测试
+## 11. Tests
 
-| 层 | 内容 |
+| Layer | Content |
 |---|---|
-| 单元 | GMT 解析（空行、重复集合、字段不足、行号）；三种手输模式；集合名冲突；大小上限；LRU 命中 |
-| 单元 | GSVA 形状与 meta（`skip_if_not_installed("GSVA")`）；匹配丢弃统计 |
-| 单元 | GSEA 方向（构造集合在排名顶端 → 正 NES）；ORA universe；命中过少报错 |
-| API | `/api/genesets` CRUD（临时目录）；`/api/enrich` 的 screen source 与 batch 结果同源同值（含 min_samples）；pathway pair 等于手工 GSVA + Spearman |
-| MCP | smoke 覆盖四个新工具与 pathway 参数 |
-| Web | 手工清单：上传、手输、删除、pathway 首次计算状态、接续块隐藏条件 |
+| Unit | GMT parsing (blank lines, duplicate sets, too few fields, line numbers); the three hand-entry modes; set name collisions; size cap; LRU hits |
+| Unit | GSVA shape and meta (`skip_if_not_installed("GSVA")`); match/drop statistics |
+| Unit | GSEA direction (a constructed set at the top of the ranking → positive NES); ORA universe; error when too few hits |
+| API | `/api/genesets` CRUD (temp directory); `/api/enrich`'s screen source matches batch results from the same source and values (including min_samples); pathway pair equals manual GSVA + Spearman |
+| MCP | smoke covers the four new tools and the pathway parameters |
+| Web | manual checklist: upload, hand entry, delete, pathway first-computation status, continuation block hide conditions |
 
-## 12. 实施顺序
+## 12. Implementation order
 
-1. **提交一**：`R/genesets.R` + `R/enrich.R` + `/api/genesets*` +
-   `/api/enrich` + web 富集块与基因集选择器（仅富集块内使用） +
-   MCP 四个工具 + README 矩阵行。
-2. **提交二**：`R/pathway.R`（GSVA + 虚拟表）+ resolver 分支 + 四个分析
-   端点参数 + web pathway 选项 + MCP docstring + 测试。
-3. **提交三**：部署 env、许可说明、文档收尾。
+1. **Commit one**: `R/genesets.R` + `R/enrich.R` + `/api/genesets*` +
+   `/api/enrich` + web enrichment block and gene set picker (used only inside the
+   enrichment block) + the four MCP tools + README matrix row.
+2. **Commit two**: `R/pathway.R` (GSVA + virtual table) + resolver branch +
+   parameters on the four analysis endpoints + web pathway option + MCP docstring +
+   tests.
+3. **Commit three**: deployment env, license notes, docs wrap-up.
 
-每步独立可回滚；每步按 AGENTS 走完 R 函数、端点、壳、README 矩阵。
+Each step is independently revertible; each step walks R function, endpoint, shell,
+and README matrix per AGENTS.
 
-## 13. 风险与取舍
+## 13. Risks and trade-offs
 
-| 风险 | 处理 |
+| Risk | Handling |
 |---|---|
-| GSVA 首次计算慢（秒级到分钟级） | 进程内缓存 + 状态文案；不阻塞其他请求以外的事情 |
-| GO BP 7,538 集合直接跑 GSVA 很慢 | 默认 Hallmark；GO BP 定位为富集与 GSEA 集合，不设为 GSVA 默认 |
-| 排名口径有争议 | 固定 `sign(ρ) × -log10(p)`，写入 meta 与结果页脚注 |
-| plumber 单进程串行 | 缓存天然一致；无需并发锁 |
-| 基因别名与大小写 | 统一大写、不猜别名；匹配数低于阈值时提示 |
-| 用户上传非法文件 | 解析前置校验 + 行号错误 + 不落盘 |
+| GSVA is slow on first computation (seconds to minutes) | in-process cache + status text; nothing other than other requests is blocked |
+| Running GSVA directly on 7,538 GO BP sets is very slow | Hallmark is the default; GO BP is positioned as an enrichment and GSEA collection and is not made the GSVA default |
+| The ranking convention is debatable | fixed at `sign(ρ) × -log10(p)`, recorded in meta and in the results footnote |
+| plumber is single-process and serial | the cache is naturally consistent; no concurrency lock needed |
+| Gene aliases and case | uppercase uniformly, do not guess aliases; warn when the match count is below the threshold |
+| Users upload invalid files | validation before parsing + line-numbered errors + nothing written to disk |
 
-## 14. 验收标准
+## 14. Acceptance criteria
 
-1. Batch 结果到 GSEA 结果 ≤ 2 次点击，过程中零文本输入。
-2. Pathway pair 的 ρ 与「手工 `droma_gsva_scores()` + Spearman」一致。
-3. 上传 GMT 后 5 秒内出现在选择器并被任何分析使用。
-4. 三个壳同一数字；MCP smoke 全绿。
-5. README 能力矩阵新增行三列填齐。
+1. Batch result to GSEA result in ≤ 2 clicks, with zero text input along the way.
+2. Pathway pair's ρ matches "manual `droma_gsva_scores()` + Spearman".
+3. An uploaded GMT appears in the picker within 5 seconds and can be used by any
+   analysis.
+4. The three shells produce the same numbers; MCP smoke is all green.
+5. The new README capability matrix row has all three columns filled.
 
-## 13. 2026-11-24 补记：添加弹窗返工
+## 13. 2026-11-24 addendum: add dialog rework
 
-8.2 的"内联展开"实际实现成了 `<dialog>`，并在使用中暴露四个问题，本次改壳层
-（`index.html` / `site.js` / `site.css`），引擎与 API 不动：
+The "inline expansion" of 8.2 was in fact implemented as a `<dialog>`, and four
+problems surfaced in use; this change is shell-only (`index.html` / `site.js` /
+`site.css`), with the engine and API untouched:
 
-- **三种输入各自成页签**：Paste genes / Upload GMT / Paste GMT。原先
-  "More than one set" 复选框叠在 Type genes 里，切换后共用一条状态文案，
-  隐藏的集合名还会被上传分支读取。现在每页有独立草稿、预览与错误位。
-- **保存只作用于发起入口**：原先保存后四个分析表单全部切到新集合，而富集
-  块的下拉框不刷新。现在 `data-collection-context` 标记入口，保存后仅该
-  入口选中并触发 `change` 重校验；删除同理，其余入口保持原选择。
-- **管理移出添加弹窗**：`Manage` 按钮放在集合下拉旁，有自定义集合时出现，
-  弹窗内切换到管理视图。
-- **布局**：文件输入改自定义按钮 + 文件名，集合名可编辑（文件名带空格时
-  预填合法形式）；textarea 纳入站内表单样式；GMT 示例允许断行，390 px 下
-  保存按钮不再被裁；保存期间按钮禁用防重复提交。
+- **Three inputs become three separate tabs**: Paste genes / Upload GMT / Paste GMT.
+  Previously the "More than one set" checkbox was stacked inside Type genes, all of
+  them shared one status line after switching, and the hidden set name was still
+  read by the upload branch. Now each tab has its own draft, preview, and error slot.
+- **Save affects only the entry that initiated it**: previously, saving switched all
+  four analysis forms to the new collection while the enrichment block's dropdown did
+  not refresh. Now `data-collection-context` marks the entry, and after saving only
+  that entry selects it and fires `change` for revalidation; deletion works the same,
+  and the other entries keep their selection.
+- **Management moved out of the add dialog**: the `Manage` button sits next to the
+  collection dropdown, appears when custom collections exist, and switches the dialog
+  to the manage view.
+- **Layout**: the file input becomes a custom button plus file name, the set name is
+  editable (prefilled with a legal form when the file name contains spaces); the
+  textarea adopts the site form styling; the GMT example may wrap, and the Save
+  button is no longer clipped at 390 px; the button is disabled during saving to
+  prevent double submission.
 
-本地预览（`parseGmtPreview`）复刻 `droma_parse_gmt()` 的规则与行号，
-最终校验仍在服务端。
+The local preview (`parseGmtPreview`) replicates the rules and line numbers of
+`droma_parse_gmt()`; final validation still happens on the server.
 
-## 14. 2026-11-25 补记：ORA 方向筛选与图导出
+## 14. 2026-11-25 addendum: ORA direction screening and figure export
 
-详细设计见 `2026-11-25-enrichment-ora-direction-design.md`，本节只记与本文
-原则的衔接。
+The detailed design is in `2026-11-25-enrichment-ora-direction-design.md`; this
+section only records how it connects to the principles in this document.
 
-- **方向是效应符号，不是差异表达。** `positive` = 特征值越高响应越高
-  （AUC / log10 IC50 高 = 耐药端），`negative` = 敏感端。GSEA 不设方向，
-  NES 符号即结果。
-- **背景 universe 不缩。** 分方向只缩小命中集；每个方向各自 BH，
-  `meta.ora.p_adjust_scope = "within_direction"`，图与表都注明。
-- **命中口径统一。** screen 来源改为只传 ranking，由引擎用
-  `getSignificantFeatures()` 推导命中（p 值默认，`use_q` 可选），不再有
-  screen 用 p、list 用 q 的两套规则。
-- **图与全站一致。** `plotEnrichGsea()` / `plotEnrichOra()` 改用
-  `.droma_theme()`。`/api/enrich` 支持 `format`（png/svg/pdf）与
-  `plot_data`，web 用 `figures()` 出 PNG / SVG / PDF / CSV 按钮。
-- **2026-11-26 图改版。** ORA 双方向不再 facet：单面板 x 轴用有符号
-  gene ratio（down 负 / 左，up 正 / 右）；GSEA 点色按 NES 符号。两图统一
-  Up 红 `#B23A48`、Down 蓝 `#2C6E9B`，透明度编码 `-log10 FDR`。
-- **MCP** `enrich(ora_direction=)` 与 API 同值；粘贴 `genes` 无符号，
-  只接受 `both`。
+- **Direction is the sign of the effect, not differential expression.** `positive` =
+  higher feature value means higher response (high AUC / log10 IC50 = resistant end),
+  `negative` = sensitive end. GSEA sets no direction; the sign of NES is the result.
+- **The background universe does not shrink.** Splitting by direction only shrinks
+  the hit set; each direction gets its own BH,
+  `meta.ora.p_adjust_scope = "within_direction"`, and both figures and tables note
+  this.
+- **One hit convention.** The screen source now sends only the ranking, and the
+  engine derives hits with `getSignificantFeatures()` (p value by default, `use_q`
+  optional), so the two rule sets — screen using p, list using q — are gone.
+- **Figures match the rest of the site.** `plotEnrichGsea()` / `plotEnrichOra()`
+  switch to `.droma_theme()`. `/api/enrich` supports `format` (png/svg/pdf) and
+  `plot_data`, and web uses `figures()` to produce PNG / SVG / PDF / CSV buttons.
+- **2026-11-26 figure revision.** ORA's two directions are no longer faceted: a
+  single panel uses a signed gene ratio on the x axis (down negative / left, up
+  positive / right); GSEA point colour follows the NES sign. Both figures use Up red
+  `#B23A48` and Down blue `#2C6E9B` uniformly, with `-log10 FDR` encoded as opacity.
+- **MCP** `enrich(ora_direction=)` takes the same values as the API; pasted `genes`
+  carry no sign, so only `both` is accepted.

@@ -216,7 +216,7 @@ def probe_mcp(url):
             if summary.get("status") != "ok":
                 raise ValueError("MCP coverage probe failed")
             return {"ok": True, "ms": round((time.monotonic() - started) * 1000), "tools": len(tools["tools"]),
-                    "message": "握手、工具发现与数据库查询成功"}
+                    "message": "Handshake, tool discovery and database query succeeded"}
         finally:
             if session_id:
                 try:
@@ -239,7 +239,7 @@ def probe_http(url, homepage=False):
             if health.get("status") != "ok":
                 raise ValueError("Health status is not ok")
     return {"ok": True, "ms": round((time.monotonic() - started) * 1000), "health": health,
-            "message": "首页可访问" if homepage else "健康检查成功"}
+            "message": "Homepage is reachable" if homepage else "Health check succeeded"}
 
 
 def certificate(origin):
@@ -305,7 +305,7 @@ class Monitor:
             previous = old["components"].get(name)
             if previous and result["state"] != previous["state"]:
                 self.store.event("health", f"{name}: {previous['state']} → {result['state']} · {result['message']}")
-        for source, importer in (("访问日志", lambda: import_access(self.store, self.config.access_log)), ("MCP 调用日志", self.import_journal)):
+        for source, importer in (("Access log", lambda: import_access(self.store, self.config.access_log)), ("MCP call log", self.import_journal)):
             try:
                 importer()
             except (OSError, RuntimeError, ValueError) as exc:
