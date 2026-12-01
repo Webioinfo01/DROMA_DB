@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -15,7 +16,7 @@ from starlette.staticfiles import StaticFiles
 
 from .config import Config
 from .monitor import Monitor, read_logs
-from .store import LoginLimited, Store, SESSION_SECONDS
+from .store import LoginLimited, Store
 
 COOKIE = "__Secure-droma_admin"
 STATIC = Path(__file__).parent / "static"
@@ -105,7 +106,9 @@ def create_app(config=None, store=None):
         try:
             data = await request.json()
             username, password = data["username"], data["password"]
-            if not isinstance(username, str) or not isinstance(password, str) or len(username) > 100 or len(password) > 1024:
+            remember = data.get("remember", False)
+            if (not isinstance(username, str) or not isinstance(password, str) or len(username) > 100
+                    or len(password) > 1024 or not isinstance(remember, bool)):
                 raise ValueError()
         except (ValueError, KeyError, TypeError):
             return error("请输入账号和密码", 400)
@@ -117,7 +120,8 @@ def create_app(config=None, store=None):
             ip = peer
         try:
             async with request.app.state.login_lock:
-                result = await asyncio.to_thread(request.app.state.store.login, username, password, ip, request.headers.get("user-agent", ""))
+                result = await asyncio.to_thread(request.app.state.store.login, username, password, ip,
+                                                 request.headers.get("user-agent", ""), remember)
         except LoginLimited:
             response = error("尝试次数过多，请五分钟后重试", 429)
             response.headers["Retry-After"] = "300"
@@ -126,13 +130,17 @@ def create_app(config=None, store=None):
             return error("账号或密码不正确", 401)
         token, csrf = result
         response = JSONResponse({"username": username, "csrf": csrf})
-        response.set_cookie(COOKIE, token, max_age=SESSION_SECONDS, path="/admin/", secure=True, httponly=True, samesite="strict")
+        lifetime = Store.lifetime(remember)[1]
+        response.set_cookie(COOKIE, token, max_age=lifetime,
+                            expires=datetime.now(timezone.utc) + timedelta(seconds=lifetime),
+                            path="/admin/", secure=True, httponly=True, samesite="strict")
         return response
 
     async def me(request):
         session = request.state.session
+        idle, absolute = Store.lifetime(session["remember"])
         return JSONResponse({"username": session["username"], "csrf": session["csrf"],
-                             "expires": session["created"] + SESSION_SECONDS})
+                             "expires": session["created"] + absolute, "remember": bool(session["remember"])})
 
     async def logout(request):
         request.app.state.store.revoke(request.cookies.get(COOKIE))

@@ -35,7 +35,10 @@ SHA-256 hashes stored server-side. Cookies are Secure, HttpOnly, SameSite=Strict
 host-only and scoped to `/admin/`. All private HTML/API/log routes share the
 same authentication guard. State-changing requests check Origin and CSRF.
 
-Idle expiry is 30 minutes and absolute expiry 12 hours. Automatic polling does
+Idle expiry is 30 minutes and absolute expiry 12 hours. With "remember me"
+ticked at login the cookie is persistent, idle expiry is 7 days and absolute
+expiry 30 days; the account page shows which kind the current session is.
+Automatic polling does
 not extend idle expiry; actual browser interaction sends a keepalive. Password
 reset and revoke-all invalidate stored sessions. Five failed logins from one
 source within five minutes trigger a temporary block; nginx also limits login

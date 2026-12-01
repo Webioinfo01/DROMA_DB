@@ -111,6 +111,46 @@ def test_idle_expiry_absolute_expiry_and_password_reset(tmp_path):
     assert store.session(token) is None
 
 
+def test_remembered_session_survives_a_closed_browser_and_a_week_off(tmp_path):
+    now = [10000.0]
+    store = Store(tmp_path / "state.sqlite", clock=lambda: now[0])
+    store.set_admin("testadmin", PASSWORD)
+    short, _ = store.login("testadmin", PASSWORD, "local", "browser")
+    long_, _ = store.login("testadmin", PASSWORD, "local", "browser", remember=True)
+    # a week away is too long for an ordinary session and fine for a remembered one
+    now[0] += 6 * 86400
+    assert store.session(short, touch=False) is None
+    assert store.session(long_, touch=False) is not None
+    # eight days without use ends even a remembered session
+    now[0] += 2 * 86400
+    assert store.session(long_, touch=False) is None
+    # thirty days from login is the hard end, however often it is used
+    long_, _ = store.login("testadmin", PASSWORD, "local", "browser", remember=True)
+    for _ in range(28):
+        now[0] += 86400
+        assert store.session(long_) is not None
+    now[0] += 3 * 86400
+    assert store.session(long_) is None
+    # a password reset still ends remembered sessions
+    long_, _ = store.login("testadmin", PASSWORD, "local", "browser", remember=True)
+    store.set_admin("testadmin", "a-different-long-test-password")
+    assert store.session(long_) is None
+
+
+def test_login_cookie_remembers_only_when_asked(setup):
+    client, _ = setup
+    payload = {"username": "testadmin", "password": PASSWORD}
+    response = client.post("/admin/api/login", json=payload, headers={"Origin": ORIGIN})
+    assert "max-age=43200" in response.headers["set-cookie"].lower()
+    response = client.post("/admin/api/login", json={**payload, "remember": True}, headers={"Origin": ORIGIN})
+    cookie = response.headers["set-cookie"].lower()
+    assert f"max-age={30 * 86400}" in cookie and "expires=" in cookie
+    # a remembered session is reported as such, so the page can say so
+    assert client.get("/admin/api/me").json()["remember"] is True
+    assert client.post("/admin/api/login", json={**payload, "remember": "yes"},
+                       headers={"Origin": ORIGIN}).status_code == 400
+
+
 def test_history_is_persistent_and_expired_records_are_removed(tmp_path):
     path = tmp_path / "history.sqlite"
     store = Store(path)

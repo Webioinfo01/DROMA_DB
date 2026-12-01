@@ -16,6 +16,10 @@ from argon2.exceptions import VerificationError
 HASHER = PasswordHasher(memory_cost=32768, time_cost=3, parallelism=2)
 IDLE_SECONDS = 1800
 SESSION_SECONDS = 43200
+# "Remember me": the cookie outlives the browser, the session a week without
+# use, and thirty days from login however often it is used.
+REMEMBER_IDLE_SECONDS = 7 * 86400
+REMEMBER_SECONDS = 30 * 86400
 RETENTION_SECONDS = 30 * 86400
 
 
@@ -32,7 +36,7 @@ class Store:
             db.executescript("""
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS administrator(username TEXT PRIMARY KEY, password_hash TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, username TEXT, csrf TEXT, created REAL, seen REAL, ip TEXT, agent TEXT);
+                CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, username TEXT, csrf TEXT, created REAL, seen REAL, ip TEXT, agent TEXT, remember INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS failures(ip TEXT, ts REAL);
                 CREATE INDEX IF NOT EXISTS failure_lookup ON failures(ip,ts);
                 CREATE TABLE IF NOT EXISTS samples(ts REAL PRIMARY KEY, payload TEXT);
@@ -42,6 +46,10 @@ class Store:
                 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
             """)
             db.execute("INSERT OR IGNORE INTO meta VALUES('started',?)", (str(clock()),))
+            # the live database predates remembered sessions
+            columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
+            if "remember" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 0")
         self.path.chmod(0o600)
 
     @contextmanager
@@ -69,7 +77,7 @@ class Store:
             db.execute("DELETE FROM failures")
         self.event("account", "管理员密码已设置；旧会话已撤销")
 
-    def login(self, username, password, ip, agent):
+    def login(self, username, password, ip, agent, remember=False):
         now = self.clock()
         with self.connect() as db:
             failures = db.execute("SELECT COUNT(*) FROM failures WHERE ip=? AND ts>?", (ip, now - 300)).fetchone()[0]
@@ -89,13 +97,21 @@ class Store:
             self.event("auth", "管理员登录失败")
             return None
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        idle, absolute = self.lifetime(remember)
         with self.connect() as db:
             db.execute("DELETE FROM sessions WHERE seen<? OR created<?", (now - IDLE_SECONDS, now - SESSION_SECONDS))
+            db.execute("DELETE FROM sessions WHERE remember=1 AND (seen<? OR created<?)",
+                       (now - REMEMBER_IDLE_SECONDS, now - REMEMBER_SECONDS))
             db.execute("DELETE FROM failures WHERE ip=?", (ip,))
-            db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?)", (
-                self.token_hash(token), admin["username"], csrf, now, now, ip[:100], agent[:250]))
-        self.event("auth", "管理员登录成功")
+            db.execute("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?)", (
+                self.token_hash(token), admin["username"], csrf, now, now, ip[:100], agent[:250],
+                1 if remember else 0))
+        self.event("auth", "管理员登录成功" + ("（记住此设备）" if remember else ""))
         return token, csrf
+
+    @staticmethod
+    def lifetime(remember):
+        return (REMEMBER_IDLE_SECONDS, REMEMBER_SECONDS) if remember else (IDLE_SECONDS, SESSION_SECONDS)
 
     @staticmethod
     def token_hash(token):
@@ -109,7 +125,8 @@ class Store:
             row = db.execute("SELECT * FROM sessions WHERE token_hash=?", (hashed,)).fetchone()
             if not row:
                 return None
-            if now - row["seen"] > IDLE_SECONDS or now - row["created"] > SESSION_SECONDS:
+            idle, absolute = self.lifetime(row["remember"])
+            if now - row["seen"] > idle or now - row["created"] > absolute:
                 db.execute("DELETE FROM sessions WHERE token_hash=?", (hashed,))
                 return None
             if touch:
@@ -127,9 +144,13 @@ class Store:
     def sessions(self, token):
         now = self.clock()
         with self.connect() as db:
-            rows = db.execute("SELECT * FROM sessions WHERE seen>? AND created>? ORDER BY seen DESC", (now - IDLE_SECONDS, now - SESSION_SECONDS)).fetchall()
-        return [{"created": r["created"], "seen": r["seen"], "ip": r["ip"],
-                 "agent": r["agent"], "current": r["token_hash"] == self.token_hash(token)} for r in rows]
+            rows = db.execute("SELECT * FROM sessions ORDER BY seen DESC").fetchall()
+        live = [r for r in rows
+                if now - r["seen"] <= self.lifetime(r["remember"])[0]
+                and now - r["created"] <= self.lifetime(r["remember"])[1]]
+        return [{"created": r["created"], "seen": r["seen"], "ip": r["ip"], "agent": r["agent"],
+                 "remember": bool(r["remember"]),
+                 "current": r["token_hash"] == self.token_hash(token)} for r in live]
 
     def event(self, kind, message):
         with self.connect() as db:
@@ -193,4 +214,5 @@ class Store:
             for table in ("samples", "events", "requests"):
                 db.execute(f"DELETE FROM {table} WHERE ts<?", (now - RETENTION_SECONDS,))
             db.execute("DELETE FROM failures WHERE ts<?", (now - 300,))
-            db.execute("DELETE FROM sessions WHERE seen<? OR created<?", (now - IDLE_SECONDS, now - SESSION_SECONDS))
+            db.execute("DELETE FROM sessions WHERE (remember=0 AND (seen<? OR created<?)) OR (remember=1 AND (seen<? OR created<?))",
+                       (now - IDLE_SECONDS, now - SESSION_SECONDS, now - REMEMBER_IDLE_SECONDS, now - REMEMBER_SECONDS))

@@ -156,6 +156,8 @@ for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus']) 
   try {
     const me = await api('me'); csrf = me.csrf;
     $('admin-name').textContent = me.username; $('account-name').textContent = me.username;
+    $('session-kind').textContent = me.remember ? '已记住此设备' : '临时会话';
+    $('session-length').textContent = me.remember ? '30 天（闲置 7 天过期）' : '12 小时（闲置 30 分钟过期）';
     await route(); await refresh(); setInterval(refresh, 10000);
   } catch (error) { notice(error.message, true); }
 })();

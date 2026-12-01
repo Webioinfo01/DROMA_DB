@@ -11,7 +11,8 @@ form.addEventListener('submit', async event => {
   document.querySelector('#login-error').textContent = '';
   try {
     const response = await fetch('/admin/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: form.username.value.trim(), password: password.value }) });
+      body: JSON.stringify({ username: form.username.value.trim(), password: password.value,
+        remember: document.querySelector('#remember').checked }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '登录失败');
     password.value = '';
