@@ -135,6 +135,18 @@ MCP tool docstring lists valid values and the discovery tools return them with
 counts; the tool schemas also carry those choices as enums and the numeric
 bounds, so a client validates an argument before the call reaches the API.
 
+### About page
+
+`#about` is the site's own front matter and deliberately has no MCP
+counterpart: it answers "what is this, who made it, how do I cite it,
+how do I connect an agent", which an agent already connected through MCP has
+no reason to ask. The page holds no analysis and reads two endpoints the
+landing page already uses: `/api/coverage`, shared with the landing
+counters so the two cannot disagree, and `/api/health`, whose
+`droma_version` is the only place the version label comes from (it is never
+typed into the HTML). The MCP client configuration block, the R example and
+the archive links mirror the project README; change both together.
+
 ## Analysis form layout
 
 Pair analysis offers **Single comparison** (`#pair`) and **Advanced**

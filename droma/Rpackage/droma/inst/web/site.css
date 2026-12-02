@@ -1075,6 +1075,74 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   font-size: 0.93rem;
 }
 .footer-inner strong { margin-inline-end: 8px; color: var(--ink); }
+.footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.footer-links a { color: var(--muted); text-decoration: none; }
+.footer-links a:hover { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.footer-version { color: var(--muted); font-variant-numeric: tabular-nums; }
+.footer-version:empty { display: none; }
+
+/* ---- About page ---- */
+.about-page .page-heading .intro { max-width: 78ch; }
+.about-section { padding-block: 30px 34px; border-top: 1px solid var(--line); }
+.about-section h2 { font-size: clamp(1.5rem, 2.1vw, 1.875rem); margin-bottom: 14px; }
+.about-section h3 { font-size: 1.1rem; margin: 22px 0 8px; }
+.about-section p { max-width: 78ch; line-height: 1.6; }
+.about-section .note, .about-section .metric-note { max-width: none; }
+
+.about-ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+.about-way {
+  display: flex;
+  flex-direction: column;
+  /* A <pre> refuses to wrap, and a grid item defaults to min-width:auto, so
+     without this the code block would widen the column instead of scrolling. */
+  min-width: 0;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.about-way h3 { margin: 0; font: 500 1.25rem/1.2 var(--serif); letter-spacing: -0.02em; }
+.about-way p { max-width: none; margin: 0; font-size: 0.97rem; color: var(--muted); }
+.about-way .button { align-self: flex-start; min-height: 40px; margin-top: auto; font-size: 0.95rem; }
+.about-code {
+  margin: 4px 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font: 0.82rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+}
+.about-way .about-way-links { font-size: 0.9rem; }
+
+.about-coverage { margin: 18px 0 6px; }
+.about-coverage div { padding-inline: 0; border-inline-start: 0; }
+.about-files { margin: 0; padding-left: 22px; line-height: 1.6; }
+.about-files li + li { margin-top: 6px; }
+.about-metrics { margin-top: 18px; color: var(--ink); }
+.about-more { margin-top: 18px; }
+
+.about-quote {
+  margin: 0 0 14px;
+  padding: 14px 18px;
+  border-inline-start: 3px solid var(--accent);
+  background: var(--tint);
+  color: var(--ink);
+  line-height: 1.6;
+}
+.about-version { font-size: 0.93rem; color: var(--muted); }
+
+@media (max-width: 850px) {
+  .about-ways { grid-template-columns: 1fr; }
+  .about-coverage { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 580px) {
+  .about-coverage { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
+}
 
 @media (max-width: 850px) {
   .hero { grid-template-columns: 1fr; gap: 32px; }
@@ -1095,7 +1163,9 @@ th[aria-sort="descending"] .table-sort-icon { color: var(--accent); }
   .brand { gap: 6px; font-size: 1.15rem; letter-spacing: 0.05em; }
   .brand img { width: 36px; height: 36px; }
   .site-nav { gap: 1px; }
-  .site-nav a { padding-inline: 8px; font-size: 1rem; }
+  /* Four entries (Overview, Browse Data, Analysis, About) must still fit a
+     phone row beside the brand at 390px without widening the page. */
+  .site-nav a { padding-inline: 6px; font-size: 0.95rem; }
   .hero { padding-block: 34px; }
   .hero h1 { font-size: clamp(2.25rem, 10vw, 2.9rem); }
   .hero-actions { margin-top: 20px; }

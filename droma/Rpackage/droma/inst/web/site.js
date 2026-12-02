@@ -6552,7 +6552,8 @@ const routes = {
   cross: { page: "analysis", tool: "pair", pairMode: "cross", title: "cross" },
   batch: { page: "analysis", tool: "batch", batchMode: "single", title: "batch" },
   batch_advanced: { page: "analysis", tool: "batch", batchMode: "advanced", title: "batch-advanced" },
-  clinical: { page: "analysis", tool: "clinical", title: "clinical" }
+  clinical: { page: "analysis", tool: "clinical", title: "clinical" },
+  about: { page: "about", title: "about" }
 };
 
 function renderNavigation(focus = false) {
@@ -6651,7 +6652,9 @@ function ensurePairFields() {
 
 function ensureViewData() {
   const view = routes[location.hash.slice(1)] || routes.overview;
-  if (view.page === "overview") return;
+  // The landing page and About read the coverage counts that are already
+  // loading; neither needs the dataset inventory.
+  if (view.page === "overview" || view.page === "about") return;
   ensureProjects().catch(reportProjectsError);
   if (view.page !== "analysis") return;
   if (view.tool === "pair" || view.tool === "batch") {
@@ -6663,9 +6666,33 @@ function ensureViewData() {
 }
 
 ensureViewData();
-api("/api/coverage").then(renderCoverage).catch(error => {
+// One coverage request feeds both the landing page and the About page, so
+// the two cannot show different counts.
+function renderAboutCoverage(coverage) {
+  for (const node of document.querySelectorAll("[data-about-count]")) {
+    const value = coverage[node.dataset.aboutCount];
+    node.textContent = value != null ? fmt(value) : "–";
+  }
+  el("about-coverage-status").hidden = true;
+  el("about-coverage").hidden = false;
+}
+coverageRequest = api("/api/coverage").then(coverage => {
+  renderCoverage(coverage);
+  renderAboutCoverage(coverage);
+}).catch(error => {
   setStatus("coverage-status", `Coverage counts are currently unavailable. ${error.message}`, true);
+  setStatus("about-coverage-status", `Coverage counts are currently unavailable. ${error.message}`, true);
 });
+
+// The footer names the engine version the service is running; the health
+// endpoint reads it from the loaded package, so it is never typed by hand.
+api("/api/health").then(health => {
+  const version = health.droma_version;
+  if (!version) return;
+  const text = `Version ${version}`;
+  el("footer-version").textContent = text;
+  el("about-version").textContent = text;
+}).catch(() => { /* The page works without a version label. */ });
 
 // The datasets view's coverage matrix is loaded on first visit (see
 // maybeLoadBrowseFigures): it is the heaviest figure in the app and must

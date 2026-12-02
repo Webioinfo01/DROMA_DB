@@ -23,6 +23,7 @@
         <a href="#overview" data-page-link="overview" aria-current="page">Overview</a>
         <a href="#datasets" data-page-link="datasets">Browse Data</a>
         <a href="#analysis" data-page-link="analysis">Analysis</a>
+        <a href="#about" data-page-link="about">About</a>
       </nav>
     </div>
   </header>
@@ -639,6 +640,103 @@
       </section>
     </section>
 
+    <section class="wrap page about-page" data-page="about" aria-labelledby="about-title" hidden>
+      <header class="page-heading">
+        <p class="eyebrow">About</p>
+        <h1 id="about-title" tabindex="-1">One engine, three ways in</h1>
+        <p class="intro">DROMA (Drug Response Omics association MAp) connects drug sensitivity with molecular profiles across cancer cell lines, patient-derived models and clinical cohorts. Every statistic and every figure is computed once, in the <code>droma</code> R package; the website and the MCP service are shells around that one engine, so a number on screen and the same number returned to an AI agent cannot disagree.</p>
+      </header>
+
+      <section class="about-section" aria-labelledby="about-ways-title">
+        <h2 id="about-ways-title">Three ways to use it</h2>
+        <div class="about-ways">
+          <article class="about-way">
+            <h3>Website</h3>
+            <p>Interactive browsing, analysis and figure export, with nothing to install.</p>
+            <p><a class="button secondary" href="#analysis">Run an analysis</a></p>
+          </article>
+          <article class="about-way">
+            <h3>MCP service</h3>
+            <p>Let an AI agent query the same engine. Add one entry to any MCP-compatible client; no key is needed.</p>
+            <pre class="about-code"><code>{
+  "mcpServers": {
+    "droma": {
+      "url": "https://droma.webioinfo.top/mcp"
+    }
+  }
+}</code></pre>
+            <p class="about-way-links">Nineteen tools cover discovery, pair analysis, screening, enrichment and clinical validation. Tool list and local mode: <a href="https://github.com/Webioinfo01/DROMA_DB/blob/main/droma/mcp/README.md" rel="noopener">MCP README</a>.</p>
+          </article>
+          <article class="about-way">
+            <h3>R package</h3>
+            <p>Programmatic analysis with the full function surface, in R 4.3 or newer.</p>
+            <pre class="about-code"><code>library(droma)
+con &lt;- droma_connect("Input/droma.sqlite")
+result &lt;- analyzeDrugOmicPair(
+  con, "CCLE", "CACNA1H", "Paclitaxel", metric = "auc"
+)
+result$data
+plotCorrelation(result$pairs$CCLE)
+DBI::dbDisconnect(con)</code></pre>
+            <p class="about-way-links">Install and run locally: <a href="https://github.com/Webioinfo01/DROMA_DB#run-locally" rel="noopener">project README</a> &middot; <a href="https://github.com/Webioinfo01/DROMA_DB/blob/main/droma/README.md" rel="noopener">technical README</a> &middot; <a href="https://github.com/Webioinfo01/DROMA_DB/blob/main/droma/deploy/README.md" rel="noopener">Docker deployment</a></p>
+          </article>
+        </div>
+      </section>
+
+      <section class="about-section" aria-labelledby="about-what-title">
+        <h2 id="about-what-title">What you can do</h2>
+        <ul class="workflow-list">
+          <li><a href="#datasets"><strong>Browse and explore</strong><span>Search datasets, sample annotations and drugs; compare response distributions.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+          <li><a href="#pair"><strong>Pair analysis</strong><span>Relate response to a molecular feature or recorded event, within or across datasets.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+          <li><a href="#batch"><strong>Batch screening</strong><span>Screen features for one drug, or drugs for one feature; pool associations across datasets.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+          <li><a href="#batch"><strong>Pathway interpretation</strong><span>Analyze GSVA pathway scores and run directional ORA or pre-ranked GSEA on a screen.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+          <li><a href="#clinical"><strong>Clinical validation</strong><span>Compare responders and non-responders in CTRDB cohorts and assess ROC discrimination.</span><span class="arrow" aria-hidden="true">&rarr;</span></a></li>
+        </ul>
+        <p class="note">Export any figure as PNG, SVG or PDF, together with the data used to draw it.</p>
+      </section>
+
+      <section class="about-section" aria-labelledby="about-data-title">
+        <h2 id="about-data-title">Data</h2>
+        <p>The SQLite databases are archived on Zenodo (DOI <a href="https://doi.org/10.5281/zenodo.24709485" rel="noopener">10.5281/zenodo.24709485</a>). The same files serve the website, the MCP service and the R package.</p>
+        <div class="coverage-stats about-coverage" id="about-coverage" hidden>
+          <div><dt>Samples</dt><dd data-about-count="n_samples"></dd></div>
+          <div><dt>Models with response</dt><dd data-about-count="n_response_samples"></dd></div>
+          <div><dt>Drugs</dt><dd data-about-count="n_drugs"></dd></div>
+          <div><dt>Datasets</dt><dd data-about-count="n_datasets"></dd></div>
+          <div><dt>Omics feature types</dt><dd data-about-count="n_omics_types"></dd></div>
+          <div><dt>Clinical samples</dt><dd data-about-count="n_clinical_samples"></dd></div>
+        </div>
+        <p class="status" id="about-coverage-status" role="status">Loading database coverage&hellip;</p>
+        <h3>Database files</h3>
+        <ul class="about-files">
+          <li><code>droma.sqlite</code> &mdash; harmonized pharmacogenomic measurements, drug and sample annotations, response labels and the registered resources</li>
+          <li><code>ctrdb.sqlite</code> &mdash; treatment-annotated clinical expression matrices for 46 cohorts</li>
+          <li><code>pathway.sqlite</code> &mdash; precomputed GSVA scores for the expression projects across six MSigDB 2026.1 collections</li>
+          <li>Schemas, checksums and provenance tables ship with the archive; see the <a href="https://github.com/Webioinfo01/DROMA_DB/blob/main/Input/README.md" rel="noopener">data guide</a> for download and verification.</li>
+        </ul>
+        <p class="metric-note about-metrics">Lower dose-response AUC and log10(IC50) values indicate greater drug sensitivity. The two metrics have different units and are analyzed separately. Expression scales vary by source; z-score matrices cannot be converted back to absolute expression.</p>
+        <p class="about-more"><a class="button secondary" href="#datasets">Browse all datasets <span aria-hidden="true">&rarr;</span></a></p>
+      </section>
+
+      <section class="about-section" aria-labelledby="about-cite-title">
+        <h2 id="about-cite-title">Cite</h2>
+        <p>For the dataset:</p>
+        <blockquote class="about-quote">Peng, Yuzhong. (2026). <em>DROMA database snapshot (2026-12-01): pharmacogenomics, clinical expression and pathway scores</em> [Data set]. Zenodo. <a href="https://doi.org/10.5281/zenodo.24709485" rel="noopener">10.5281/zenodo.24709485</a></blockquote>
+        <p>For the software, use the metadata in <a href="https://github.com/Webioinfo01/DROMA_DB/blob/main/CITATION.cff" rel="noopener">CITATION.cff</a>. A manuscript describing DROMA is in preparation.</p>
+      </section>
+
+      <section class="about-section" aria-labelledby="about-license-title">
+        <h2 id="about-license-title">License</h2>
+        <p>The code is released under the <a href="https://github.com/Webioinfo01/DROMA_DB/blob/main/LICENSE" rel="noopener">MIT License</a>. Reused datasets and gene sets retain their source-specific terms; see the Zenodo record and the upstream providers before redistributing derived data.</p>
+      </section>
+
+      <section class="about-section" aria-labelledby="about-contact-title">
+        <h2 id="about-contact-title">Contact &amp; feedback</h2>
+        <p>Built and maintained by <a href="https://github.com/Webioinfo01" rel="noopener">Webioinfo01</a>. Questions, bug reports and feature requests go to <a href="https://github.com/Webioinfo01/DROMA_DB/issues" rel="noopener">GitHub Issues</a>.</p>
+        <p class="about-version">Source: <a href="https://github.com/Webioinfo01/DROMA_DB" rel="noopener">Webioinfo01/DROMA_DB</a> &middot; <span id="about-version">Version &hellip;</span></p>
+      </section>
+    </section>
+
     <div class="picker-backdrop" id="picker-backdrop" hidden>
       <div class="picker" role="dialog" aria-modal="true" aria-labelledby="picker-title">
         <header class="picker-head">
@@ -768,6 +866,13 @@
   <footer class="site-footer">
     <div class="wrap footer-inner">
       <p><strong>DROMA</strong> <span>(Drug Response Omics association MAp)</span></p>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="#about" data-page-link="about">About</a>
+        <a href="https://github.com/Webioinfo01/DROMA_DB" rel="noopener">GitHub</a>
+        <a href="https://doi.org/10.5281/zenodo.24709485" rel="noopener">Zenodo data</a>
+        <a href="https://droma.webioinfo.top/mcp" rel="noopener">MCP</a>
+        <span id="footer-version" class="footer-version"></span>
+      </nav>
     </div>
   </footer>
 </body>
